@@ -22,6 +22,7 @@ import {
   cssColor,
   inkText
 } from '@/render/typography'
+import { drawCornerBrackets } from '@/render/items'
 
 export * from '@/render/typography'
 export * from '@/render/items'
@@ -31,7 +32,7 @@ export * from '@/render/effects'
 // ===== 绘制助手 =====
 
 /**
- * 宣纸背景：纸底色 + 数枚淡墨晕染
+ * 宣纸背景：澄心堂宣纸底色 + 远山云水淡墨意境 + 四隅淡墨微晕
  */
 export function drawPaperBackground(scene: Phaser.Scene): void {
   scene.cameras.main.setBackgroundColor(cssColor(InkColor.paper))
@@ -39,18 +40,61 @@ export function drawPaperBackground(scene: Phaser.Scene): void {
   const w = scene.cameras.main.width
   const h = scene.cameras.main.height
   const g = scene.add.graphics()
+  g.setDepth(0)
 
-  // 极轻微的边缘宣纸晕染（避免在正中央或文字背后形成明显圆圈印记）
+  // 1. 四隅宣纸纤维自然微晕
   const cornerBlots = [
-    { x: w * 0.05, y: h * 0.08, r: 100 },
-    { x: w * 0.95, y: h * 0.92, r: 120 },
-    { x: w * 0.92, y: h * 0.08, r: 80 },
-    { x: w * 0.08, y: h * 0.92, r: 90 }
+    { x: w * 0.05, y: h * 0.08, r: 110 },
+    { x: w * 0.95, y: h * 0.92, r: 130 },
+    { x: w * 0.92, y: h * 0.08, r: 90 },
+    { x: w * 0.08, y: h * 0.92, r: 100 }
   ]
   for (const blot of cornerBlots) {
-    g.fillStyle(InkColor.ink, 0.012)
+    g.fillStyle(InkColor.ink, 0.014)
     g.fillCircle(blot.x, blot.y, blot.r)
   }
+
+  // 2. 极远层：宋明写意淡墨远山（极低浓度，不抢前景信息，却赋予全站画院通透感）
+  const drawHorizonMountain = (pts: [number, number][], alpha: number) => {
+    g.fillStyle(InkColor.ink, alpha)
+    g.beginPath()
+    g.moveTo(0, h)
+    for (const [px, py] of pts) {
+      g.lineTo(px, py)
+    }
+    g.lineTo(w, h)
+    g.closePath()
+    g.fillPath()
+  }
+
+  drawHorizonMountain(
+    [
+      [0, h - 150],
+      [w * 0.16, h - 205],
+      [w * 0.34, h - 145],
+      [w * 0.54, h - 195],
+      [w * 0.76, h - 138],
+      [w * 0.9, h - 180],
+      [w, h - 135]
+    ],
+    0.024
+  )
+
+  drawHorizonMountain(
+    [
+      [0, h - 82],
+      [w * 0.24, h - 118],
+      [w * 0.48, h - 76],
+      [w * 0.74, h - 108],
+      [w, h - 72]
+    ],
+    0.036
+  )
+
+  // 3. 远水汀渚细纹
+  g.lineStyle(1, InkColor.ink, 0.05)
+  g.lineBetween(72, h - 34, 310, h - 34)
+  g.lineBetween(w - 340, h - 24, w - 88, h - 24)
 }
 
 export interface InkPanelOptions {
@@ -62,7 +106,7 @@ export interface InkPanelOptions {
 }
 
 /**
- * 圆角面板容器。
+ * 圆角古籍面板容器（外实内虚双墨框 + 四角回纹抱角）。
  * 注意：容器锚点 = 面板左上角 (x, y)，子对象坐标均相对面板左上角。
  */
 export function createPanel(
@@ -81,20 +125,25 @@ export function createPanel(
     radius = InkRadius.md
   } = options
 
-  const panel = scene.add.container(x, y)
+  const panel = scene.add.container(Math.round(x), Math.round(y))
   const bg = scene.add.graphics()
   bg.fillStyle(fill, alpha)
   bg.fillRoundedRect(0, 0, w, h, radius)
   if (strokeWidth > 0) {
-    bg.lineStyle(strokeWidth, stroke, 1)
+    bg.lineStyle(strokeWidth, stroke, 0.78)
     bg.strokeRoundedRect(0, 0, w, h, radius)
+    if (w >= 80 && h >= 48) {
+      bg.lineStyle(1, InkColor.inkFaint, 0.28)
+      bg.strokeRoundedRect(3.5, 3.5, w - 7, h - 7, Math.max(2, radius - 2))
+      drawCornerBrackets(bg, 4, 4, w - 8, h - 8, 8, stroke, 0.45)
+    }
   }
   panel.add(bg)
   return panel
 }
 
 /**
- * 水平墨线。
+ * 水平墨线（中锋浓淡自然过渡）。
  * parent 为容器时加入容器（x, y 为容器局部坐标）；为 null 时画进场景。
  */
 export function inkRule(
@@ -113,7 +162,7 @@ export function inkRule(
 }
 
 /**
- * 分节标题：粗体标签 + 其右侧一条淡墨细线。
+ * 分节标题：朱砂小竖印 + 粗体标签 + 其右侧一条淡墨细线。
  * parent 为容器时加入容器（x, y 为容器局部坐标）；为 null 时画进场景。
  * 返回占用高度（24）。
  */
@@ -125,13 +174,25 @@ export function sectionHeader(
   label: string,
   width: number
 ): number {
-  const labelObj = inkText(scene, x, y + 12, label, {
+  const mark = scene.add.graphics()
+  mark.fillStyle(InkColor.cinnabar, 0.85)
+  mark.fillRect(x, y + 6, 3, 12)
+  if (parent) parent.add(mark)
+
+  const labelObj = inkText(scene, x + 9, y + 12, label, {
     size: InkFontSize.md,
-    color: InkText.wash,
+    color: InkText.strong,
     bold: true
   })
   if (parent) parent.add(labelObj)
-  inkRule(scene, parent, x + labelObj.width + 12, y + 12, Math.max(0, width - labelObj.width - 12), 0.35)
+  inkRule(
+    scene,
+    parent,
+    x + labelObj.width + 20,
+    y + 12,
+    Math.max(0, width - labelObj.width - 20),
+    0.28
+  )
   return 24
 }
 
@@ -146,8 +207,8 @@ export interface InkButtonOptions {
 }
 
 /**
- * 页面头部横幅：左侧大标题 + 印章红方块 + 副标，下方一条墨线。
- * 与武将页页眉像素一致，供所有页面场景复用。
+ * 页面头部横幅：左侧大标题 + 金石朱印 + 副标，下方一条双层古墨线。
+ * 供所有页面场景复用。
  */
 export function renderPageHeader(
   scene: Phaser.Scene,
@@ -156,42 +217,54 @@ export function renderPageHeader(
 ): void {
   const L = InkSpacing.xl // 32，页边距
 
-  const titleObj = inkText(scene, L, 40, title, {
+  const titleObj = inkText(scene, L, 38, title, {
     size: InkFontSize.title,
     color: InkText.strong,
     bold: true
   })
-  // 印章红方块
-  scene.add.rectangle(L + titleObj.width + 18, 40, 14, 14, InkColor.cinnabar)
+
+  // 古典朱砂闲章
+  const sealX = Math.round(L + titleObj.width + 18)
+  const sealG = scene.add.graphics()
+  sealG.fillStyle(InkColor.cinnabar, 0.92)
+  sealG.fillRoundedRect(sealX - 8, 30, 16, 16, 2)
+  sealG.lineStyle(1, 0xf8f4ea, 0.65)
+  sealG.strokeRect(sealX - 6, 32, 12, 12)
+
   if (subtitle) {
-    inkText(scene, L + titleObj.width + 36, 40, subtitle, {
-      size: 18,
-      color: InkText.faint
+    const cleanSub = subtitle.replace(/^[·\s]+/, '')
+    inkText(scene, sealX + 16, 38, cleanSub, {
+      size: 15,
+      color: InkText.wash
     })
   }
 
-  inkRule(scene, null, L, 68, scene.cameras.main.width - L * 2, 0.4)
+  const ruleW = scene.cameras.main.width - L * 2
+  inkRule(scene, null, L, 66, ruleW, 0.35)
+  const subRule = scene.add.graphics()
+  subRule.lineStyle(0.8, 0xa0782f, 0.22)
+  subRule.lineBetween(L, 69, L + ruleW * 0.45, 69)
 }
 
 /**
- * 页面右上角返回按钮（中心 1192,40，112×36）。
+ * 页面右上角返回按钮（中心 1200,38，96×32）。
  */
 export function createPageBackButton(
   scene: Phaser.Scene,
   onClick: () => void
 ): Phaser.GameObjects.Container {
-  return createInkButton(scene, 1192, 40, 112, 36, '返回', {
+  return createInkButton(scene, 1200, 38, 96, 32, '返回', {
     fill: InkColor.paperPanel,
     hoverFill: InkColor.paperDeep,
     textColor: InkText.ink,
-    fontSize: InkFontSize.md,
+    fontSize: 15,
     stroke: InkColor.ink,
     onClick
   })
 }
 
 /**
- * 居中墨块消息提示：圆角墨底 + 纸色字，1.5 秒后自动销毁。
+ * 居中墨块消息提示：外实内金丝墨底 + 宣纸字，1.4 秒后自动淡出销毁。
  * 返回容器（调用方可提前手动销毁）。
  */
 export function inkToast(
@@ -199,24 +272,27 @@ export function inkToast(
   content: string,
   y: number = 626
 ): Phaser.GameObjects.Container {
-  const toast = scene.add.container(scene.cameras.main.width / 2, y)
+  const toast = scene.add.container(Math.round(scene.cameras.main.width / 2), Math.round(y))
   toast.setDepth(InkDepth.toast)
 
   const text = inkText(scene, 0, 0, content, {
-    size: InkFontSize.md,
+    size: 14,
     color: InkText.paper,
+    bold: true,
     originX: 0.5
   })
-  const padX = 12
-  const padY = 6
-  const w = text.width + padX * 2
-  const h = text.height + padY * 2
+  const padX = 16
+  const padY = 7
+  const w = Math.round(text.width + padX * 2)
+  const h = Math.round(text.height + padY * 2)
   const bg = scene.add.graphics()
-  bg.fillStyle(InkColor.ink, 0.92)
+  bg.fillStyle(InkColor.inkStrong, 0.92)
   bg.fillRoundedRect(-w / 2, -h / 2, w, h, InkRadius.sm)
+  bg.lineStyle(1, 0xa0782f, 0.65)
+  bg.strokeRoundedRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 2)
   toast.add([bg, text])
 
-  scene.time.delayedCall(1500, () => toast.destroy())
+  scene.time.delayedCall(1400, () => toast.destroy())
   return toast
 }
 
@@ -247,7 +323,7 @@ export function createInkDialog(
   const width = scene.cameras.main.width
   const height = scene.cameras.main.height
 
-  const overlay = scene.add.rectangle(width / 2, height / 2, width, height, InkColor.ink, 0.2)
+  const overlay = scene.add.rectangle(width / 2, height / 2, width, height, InkColor.ink, 0.35)
   overlay.setInteractive()
   overlay.setDepth(InkDepth.overlay)
 
@@ -258,8 +334,8 @@ export function createInkDialog(
 }
 
 /**
- * 水墨风按钮。(x, y) 为按钮中心。
- * 自带手型光标、悬停换色与点击回调。
+ * 水墨风古籍牌匾按钮。(x, y) 为按钮中心。
+ * 保持子元素索引约定：index 0 = bg (Rectangle)，index 1 = text (Text)，index 2 = 抱角细线层。
  */
 export function createInkButton(
   scene: Phaser.Scene,
@@ -280,12 +356,11 @@ export function createInkButton(
     debounceMs = 250
   } = options
 
-  const btn = scene.add.container(x, y)
+  const btn = scene.add.container(Math.round(x), Math.round(y))
 
   const bg = scene.add.rectangle(0, 0, w, h, fill)
-  if (stroke !== undefined) {
-    bg.setStrokeStyle(1, stroke)
-  }
+  const borderCol = stroke !== undefined ? stroke : InkColor.inkFaint
+  bg.setStrokeStyle(1.2, borderCol, stroke !== undefined ? 0.88 : 0.45)
   bg.setInteractive({ useHandCursor: true })
 
   const text = inkText(scene, 0, 0, label, {
@@ -295,7 +370,16 @@ export function createInkButton(
     originX: 0.5
   })
 
-  btn.add([bg, text])
+  // 古风内嵌折角与丝线层（置于索引 2，不影响 getAt(0)/getAt(1)）
+  const trim = scene.add.graphics()
+  if (w >= 52 && h >= 22) {
+    const isDarkFill = fill === InkColor.cinnabar || fill === InkColor.inkStrong || fill < 0x999999
+    const innerCol = isDarkFill ? 0xf6f0e4 : borderCol
+    const innerAlpha = isDarkFill ? 0.38 : 0.32
+    drawCornerBrackets(trim, -w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 4, innerCol, innerAlpha)
+  }
+
+  btn.add([bg, text, trim])
 
   let lastClickTime = 0
 

@@ -322,7 +322,10 @@ export class HeroBattleManager {
     const skillConfig = getActiveSkill(activeSkillId)
     if (!skillConfig) return
 
-    const range = skillConfig.effect.range || 200
+    const hasEmptyCity = Boolean(this.augmentManager?.hasSpecialAugment('aug_empty_city'))
+    const skillRangeMul = hasEmptyCity ? 1.55 : 1.0
+    const skillDmgMul = hasEmptyCity ? 1.55 : 1.0
+    const range = Math.round((skillConfig.effect.range || 200) * skillRangeMul)
     const deployedData = hero.getDeployedData()
     const enemiesInRange: EnemyEntity[] = this.enemyManager.getEnemiesInRange(deployedData.position, range)
     if (!enemiesInRange || enemiesInRange.length === 0) return
@@ -341,7 +344,9 @@ export class HeroBattleManager {
     const res = this.skillExecutor.executeSkill(
       activeSkillId,
       deployedData.position,
-      hero
+      hero,
+      undefined,
+      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul }
     )
     if (res !== null) {
       this.recordDirectDamage(heroData.id, res.damageDealt, res.killedEnemies.length)
@@ -349,6 +354,7 @@ export class HeroBattleManager {
         // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
         this.augmentManager.addEnergy(8)
       }
+      this.tryTriggerLongzhongSynergySkill(hero)
     }
   }
 
@@ -374,16 +380,93 @@ export class HeroBattleManager {
     const skillState = this.skillManager.getSkillState(activeSkillId)
     if (!skillState || !skillState.isReady) return false
 
+    const hasEmptyCity = Boolean(this.augmentManager?.hasSpecialAugment('aug_empty_city'))
+    const skillRangeMul = hasEmptyCity ? 1.55 : 1.0
+    const skillDmgMul = hasEmptyCity ? 1.55 : 1.0
+
     const deployedData = heroEntity.getDeployedData()
-    const result = this.skillExecutor.executeSkill(activeSkillId, deployedData.position, heroEntity)
+    const result = this.skillExecutor.executeSkill(
+      activeSkillId,
+      deployedData.position,
+      heroEntity,
+      undefined,
+      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul }
+    )
     if (result !== null) {
       this.recordDirectDamage(heroData.id, result.damageDealt, result.killedEnemies.length)
       if ((heroData.star ?? 1) >= 5 && this.augmentManager) {
         // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
         this.augmentManager.addEnergy(8)
       }
+      this.tryTriggerLongzhongSynergySkill(heroEntity)
     }
     return result !== null
+  }
+
+  /**
+   * 《隆中三分》：当任意武将释放主动战法时，场上与其存在「五行相生关系」的另一名武将有 60% 概率立即零冷却协同释放一次主动战法
+   */
+  private tryTriggerLongzhongSynergySkill(caster: HeroEntity): void {
+    if (!this.augmentManager?.hasSpecialAugment('aug_longzhong_plan')) return
+    if (Math.random() > 0.60) return
+
+    const casterWuXing = caster.getHeroData().wuXing
+    const casterId = caster.getDeployedData().instanceId
+    const candidates: HeroEntity[] = []
+
+    for (const [id, otherHero] of this.deployedHeroes.entries()) {
+      if (id === casterId) continue
+      const wx = otherHero.getHeroData().wuXing
+      if (WuXingGenerate[casterWuXing] === wx || WuXingGenerate[wx] === casterWuXing) {
+        candidates.push(otherHero)
+      }
+    }
+
+    if (candidates.length === 0) return
+    const partner = candidates[Math.floor(Math.random() * candidates.length)]
+    const partnerData = partner.getHeroData()
+    if (!partnerData.activeSkillId) return
+
+    const hasEmptyCity = Boolean(this.augmentManager?.hasSpecialAugment('aug_empty_city'))
+    const skillRangeMul = hasEmptyCity ? 1.55 : 1.0
+    const skillDmgMul = hasEmptyCity ? 1.55 : 1.0
+    const partnerPos = partner.getDeployedData().position
+
+    const synRes = this.skillExecutor.executeSkill(
+      partnerData.activeSkillId,
+      partnerPos,
+      partner,
+      undefined,
+      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul, ignoreCooldown: true }
+    )
+    if (synRes) {
+      this.recordDirectDamage(partnerData.id, synRes.damageDealt, synRes.killedEnemies.length)
+      this.attackFX.damageText({ x: partnerPos.x, y: partnerPos.y - 32 }, '【隆中合击】', { color: '#ffd54f' })
+    }
+  }
+
+  /**
+   * 缩减所有在场武将的主动战法剩余冷却时间（如《草船借箭》每次相生反应缩减 1.2s）
+   */
+  public reduceAllActiveSkillCooldowns(amountMs: number): void {
+    for (const hero of this.deployedHeroes.values()) {
+      const activeSkillId = hero.getHeroData().activeSkillId
+      if (activeSkillId) {
+        this.skillManager.reduceCooldown(activeSkillId, amountMs)
+      }
+    }
+  }
+
+  /**
+   * 立即重置所有在场武将的主动战法冷却（如《八门金锁》破盾瞬间全军战法刷新）
+   */
+  public resetAllActiveSkillCooldowns(): void {
+    for (const hero of this.deployedHeroes.values()) {
+      const activeSkillId = hero.getHeroData().activeSkillId
+      if (activeSkillId) {
+        this.skillManager.reduceCooldown(activeSkillId, 999999)
+      }
+    }
   }
 
   public setAugmentManager(augmentManager: AugmentManager): void {
@@ -406,8 +489,11 @@ export class HeroBattleManager {
     const heroData = hero.getHeroData()
     const stats = hero.getEffectiveStats()
 
-    // 计算攻击间隔（考虑锦囊攻速加成 + 马超 3★ 特质射程内流血敌军攻速加成 + 军情加成）
+    // 计算攻击间隔（考虑锦囊攻速加成 + 马超 3★ 特质射程内流血敌军攻速加成 + 军情加成 + 《空城抚琴》普攻攻速 -20%）
     let speedBonus = this.augmentManager ? this.augmentManager.getAttackSpeedBonus() : 0
+    if (this.augmentManager?.hasSpecialAugment('aug_empty_city')) {
+      speedBonus -= 0.20
+    }
 
     // 马超 3★ 特质【神威天将】：射程内每有 1 名处于【金·裂】流血状态的敌军，攻击速度提升 +6%（最高 6 层 +36%）
     if (heroData.id === 'hero_machao' && (heroData.star ?? 1) >= 3) {
@@ -513,11 +599,45 @@ export class HeroBattleManager {
     // 3. 易伤加成区 (Vulnerability Bucket: Boss破壁瘫痪易伤 + 锦囊易伤)
     const enemyVulnerability = typeof target.isVulnerabilityBroken === 'function' && target.isVulnerabilityBroken() ? 0.50 : 0
     const augmentVulnerability = this.augmentManager ? this.augmentManager.getVulnerabilityBonus() : 0
-    const vulnerabilityBonus = enemyVulnerability + augmentVulnerability
+    let vulnerabilityBonus = enemyVulnerability + augmentVulnerability
 
     // 4. 暴击与暴伤加成 (Crit Bucket)
     let critRate = (stats.critRate ?? 0.10) + (this.augmentManager ? this.augmentManager.getCritRateBonus() : 0)
     let critDamage = (stats.critDamage ?? 0.50) + (this.augmentManager ? this.augmentManager.getCritDamageBonus() : 0)
+
+    // 《七擒孟获》：将目标敌军 100% 的【韧性】反转为额外暴击几率，100% 的【刚毅】反转为额外暴击伤害
+    const hasSevenCaptures = Boolean(this.augmentManager?.hasSpecialAugment('aug_seven_captures'))
+    if (hasSevenCaptures) {
+      critRate += Math.max(0, targetData.tenacity ?? 0)
+      critDamage += Math.max(0, targetData.fortitude ?? 0)
+    }
+
+    // 《定军斩渊》：每超出 120 码的攻击范围，每 10 码转化为 4% 防御穿透与 6% 暴伤；对防御 > 50 的重甲敌军伤害额外 +30%
+    let extraDefenseIgnore = 0
+    if (this.augmentManager?.hasSpecialAugment('aug_huangzhong_bow')) {
+      const rangeBonus = this.augmentManager.getAttackRangeBonus()
+      const totalRange = stats.attackRange + rangeBonus
+      const extraRangeSteps = Math.max(0, Math.floor((totalRange - 120) / 10))
+      if (extraRangeSteps > 0) {
+        extraDefenseIgnore += extraRangeSteps * 0.04
+        critDamage += extraRangeSteps * 0.06
+      }
+      if ((targetData.defense ?? 0) > 50) {
+        damageIncreaseBonus += 0.30
+      }
+    }
+
+    // 《长坂单骑》：敌军移速每超出基准(65) 10%，受击易伤加深 15%；我方每 10% 攻速加成同步提供 15% 攻击力加成
+    if (this.augmentManager?.hasSpecialAugment('aug_zhaoyun_dragon')) {
+      const enemySpeedRatio = Math.max(0, ((targetData.speed ?? 65) - 65) / 65)
+      if (enemySpeedRatio > 0) {
+        vulnerabilityBonus += (enemySpeedRatio / 0.10) * 0.15
+      }
+      const allySpeedBonus = Math.max(0, this.augmentManager.getAttackSpeedBonus())
+      if (allySpeedBonus > 0) {
+        attackPercentBonus += (allySpeedBonus / 0.10) * 0.15
+      }
+    }
 
     // 五行生克表现标识
     const counterBonus = this.augmentManager ? this.augmentManager.getCounterMultiplierBonus() : 0
@@ -624,6 +744,7 @@ export class HeroBattleManager {
 
     // 四独立乘区结算（含敌方防御/韧性/刚毅 ≥40% 下限保底）
     const baseTenacityRed = typeof target.getTenacityReductionRatio === 'function' ? target.getTenacityReductionRatio() : 0
+    const baseDefenseRed = typeof target.getDefenseReductionRatio === 'function' ? target.getDefenseReductionRatio() : 0
     const fourBucketResult = DamageCalculator.calculateFourBucketDamage({
       baseValue: stats.attack,
       attackBoostSum: attackPercentBonus,
@@ -632,10 +753,10 @@ export class HeroBattleManager {
       critRate,
       critDamage,
       enemyInitialDefense: targetData.defense ?? 0,
-      defenseReductionRatio: typeof target.getDefenseReductionRatio === 'function' ? target.getDefenseReductionRatio() : 0,
-      enemyInitialTenacity: targetData.tenacity ?? 0,
+      defenseReductionRatio: baseDefenseRed + extraDefenseIgnore,
+      enemyInitialTenacity: hasSevenCaptures ? 0 : (targetData.tenacity ?? 0),
       tenacityReductionRatio: baseTenacityRed + extraTenacityIgnore,
-      enemyInitialFortitude: targetData.fortitude ?? 0,
+      enemyInitialFortitude: hasSevenCaptures ? 0 : (targetData.fortitude ?? 0),
       fortitudeReductionRatio: typeof target.getFortitudeReductionRatio === 'function' ? target.getFortitudeReductionRatio() : 0
     })
 
@@ -698,7 +819,8 @@ export class HeroBattleManager {
           leylinePartnerWuXing: leylinePartner ? leylinePartner.getHeroData().wuXing : undefined,
           weatherDamageBonus: weatherBonus,
           vulnerabilityBonus,
-          aegisBreakBonus: getStarAegisBreakBonus(heroData.star ?? 1)
+          aegisBreakBonus: getStarAegisBreakBonus(heroData.star ?? 1),
+          statusDurationMultiplier: this.augmentManager?.hasSpecialAugment('aug_empty_city') ? 1.45 : 1.0
         }
       )
     }

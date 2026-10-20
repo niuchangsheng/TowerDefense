@@ -203,12 +203,12 @@ export default class EquipmentScene extends Phaser.Scene {
 
     const resText = inkText(
       this,
-      836,
-      40,
-      `玄铁 ${iron}   ·   神材 ${matCount}/5   ·   灵砂 ${dust}`,
+      780,
+      38,
+      `玄铁 ${iron}  ·  神材 ${matCount}/5  ·  灵砂 ${dust}`,
       { size: 13, color: InkText.wash, originX: 1, originY: 0.5 }
     )
-    const matrixBtn = createInkButton(this, 898, 40, 96, 32, '灵石图鉴', {
+    const matrixBtn = createInkButton(this, 842, 38, 92, 32, '灵石图鉴', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.ink,
@@ -216,7 +216,7 @@ export default class EquipmentScene extends Phaser.Scene {
       stroke: InkColor.ink,
       onClick: () => this.showGemCompendiumMatrixDialog()
     })
-    const synthBtn = createInkButton(this, 1004, 40, 96, 32, '灵石升阶', {
+    const synthBtn = createInkButton(this, 944, 38, 92, 32, '灵石升阶', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.cinnabar,
@@ -224,7 +224,7 @@ export default class EquipmentScene extends Phaser.Scene {
       stroke: InkColor.cinnabar,
       onClick: () => this.showGemSynthesisPanel()
     })
-    const forgeBtn = createInkButton(this, 1110, 40, 96, 32, '蒲元铸剑', {
+    const forgeBtn = createInkButton(this, 1046, 38, 92, 32, '蒲元铸剑', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.cinnabar,
@@ -375,7 +375,7 @@ export default class EquipmentScene extends Phaser.Scene {
         tipBox.lineStyle(1, 0xa0782f, 0.45)
         tipBox.strokeRoundedRect(L, cursorY, EquipmentScene.LEFT_W, 56, 6)
 
-        const tipTitle = inkText(this, L + 10, cursorY + 8, '💡 本命神兵获取途径', {
+        const tipTitle = inkText(this, L + 10, cursorY + 8, '◆ 本命神兵铸造', {
           size: 12,
           color: InkText.gold,
           bold: true,
@@ -385,7 +385,7 @@ export default class EquipmentScene extends Phaser.Scene {
           this,
           L + 10,
           cursorY + 26,
-          '击败战役第15波守关统帅必掉对应宿命主材，于顶部【蒲元铸剑】定向铸造（一生仅需1把）。',
+          '击败第15波守关统帅必掉宿命主材，于顶部【蒲元铸剑】定向锻造（一生仅需1把）。',
           { size: 12, color: InkText.wash, originY: 0, wrapWidth: EquipmentScene.LEFT_W - 20 }
         )
         this.listContainer.add([tipBox, tipTitle, tipDesc])
@@ -885,7 +885,7 @@ export default class EquipmentScene extends Phaser.Scene {
         row1Y,
         152,
         26,
-        `📜 前往${exclusiveName}页佩带 →`,
+        `前往${exclusiveName}页佩带 →`,
         {
           fill: InkColor.paper,
           hoverFill: InkColor.paperPanel,
@@ -913,7 +913,7 @@ export default class EquipmentScene extends Phaser.Scene {
     const skillName = resCfg?.hiddenSkillName || '《本命神兵技》'
     const skillDesc =
       resCfg?.evolvedSkillDesc || detail.description || '佩带后强化本命主动战法形态与威力'
-    const sTitle = inkText(this, textX + 12, skillBoxTop + 6, `⚔️ 神兵技能 · ${skillName}`, {
+    const sTitle = inkText(this, textX + 12, skillBoxTop + 6, `◆ 神兵技能 · ${skillName}`, {
       size: 13,
       color: InkText.cinnabar,
       bold: true,
@@ -948,7 +948,7 @@ export default class EquipmentScene extends Phaser.Scene {
     leftPanelBg.setStrokeStyle(1, InkColor.inkFaint, 0.7)
     const leftHeaderBg = this.add.rectangle(pad + leftW / 2, y + 18, leftW, 36, InkColor.paperDeep, 0.95)
     leftHeaderBg.setStrokeStyle(1, InkColor.inkFaint, 0.6)
-    const leftHeaderTitle = inkText(this, pad + 14, y + 18, '⚒️ 五大基础属性洗练', {
+    const leftHeaderTitle = inkText(this, pad + 14, y + 18, '◆ 五大基础属性洗练', {
       size: 14,
       color: InkText.strong,
       bold: true,
@@ -1041,7 +1041,7 @@ export default class EquipmentScene extends Phaser.Scene {
     // 3. 右栏上半：双槽灵石机制 + Lv.1~Lv.5 交互游标切换器
     const dualHeaderBg = this.add.rectangle(rightX + rightW / 2, y + 18, rightW, 36, InkColor.paperDeep, 0.95)
     dualHeaderBg.setStrokeStyle(1, InkColor.inkFaint, 0.6)
-    const dualHeaderTitle = inkText(this, rightX + 12, y + 18, '☯️ 双槽灵石 · 阶位预览', {
+    const dualHeaderTitle = inkText(this, rightX + 12, y + 18, '◆ 双槽灵石 · 阶位预览', {
       size: 14,
       color: InkText.strong,
       bold: true,
@@ -1078,8 +1078,8 @@ export default class EquipmentScene extends Phaser.Scene {
         wxStyle: sameWxStyle,
         slotTag: '同源槽',
         reqTag: sameGem
-          ? `【已嵌 Lv.${sameGem.level} · 当前预览 Lv.${lv}】`
-          : `【当前预览 Lv.${lv} 生效档位 · ${sameWxStyle.label}系】`,
+          ? `【已嵌 Lv.${sameGem.level}】`
+          : `【预览 Lv.${lv} · ${sameWxStyle.label}系】`,
         title: resCfg?.sameEffectTitle || '【同源强化】',
         desc: this.highlightPreviewTierInDesc(
           resCfg?.sameEffectDesc || '强化本系基础元素状态持续与威力',
@@ -1090,8 +1090,8 @@ export default class EquipmentScene extends Phaser.Scene {
         wxStyle: synWxStyle,
         slotTag: '相生槽',
         reqTag: generatingGem
-          ? `【已嵌 Lv.${generatingGem.level} · 当前预览 Lv.${lv}】`
-          : `【当前预览 Lv.${lv} 生效档位 · ${synWxStyle.label}生${sameWxStyle.label}】`,
+          ? `【已嵌 Lv.${generatingGem.level}】`
+          : `【预览 Lv.${lv} · ${synWxStyle.label}生${sameWxStyle.label}】`,
         title: resCfg?.generatingEffectTitle || '【相生质变】',
         desc: this.highlightPreviewTierInDesc(
           resCfg?.generatingEffectDesc || '强化跨属性五行相生反应机制',
@@ -1175,7 +1175,7 @@ export default class EquipmentScene extends Phaser.Scene {
     )
 
     const ultName = resCfg?.ultimateName || resCfg?.hiddenSkillName || '《圣兽法相》'
-    const ultTitle = inkText(this, rightX + 12, ultY + 16, `🐉 5★ 终极大招 · ${ultName}`, {
+    const ultTitle = inkText(this, rightX + 12, ultY + 16, `◆ 5★ 终极大招 · ${ultName}`, {
       size: 13,
       color: isLv5Active ? '#fff8e1' : InkText.strong,
       bold: true,
@@ -1183,8 +1183,8 @@ export default class EquipmentScene extends Phaser.Scene {
       originY: 0.5
     })
     const ultCondText = isLv5Active
-      ? '【双 Lv.5 圣兽法相 · 预览已激活】'
-      : '【需双槽均达 Lv.5 激活（点击上方 Lv.5 预览）】'
+      ? '【双 Lv.5 圣兽法相】'
+      : '【双槽 Lv.5 激活】'
     const ultCond = inkText(this, rightX + rightW - 10, ultY + 16, ultCondText, {
       size: 12,
       color: isLv5Active ? '#ffe082' : InkText.cinnabar,
@@ -1303,7 +1303,7 @@ export default class EquipmentScene extends Phaser.Scene {
     this.detailPanel.add(summaryBg)
 
     this.detailPanel.add(
-      inkText(this, pad + 14, y + summaryH / 2, '💎 灵石总属性：', {
+      inkText(this, pad + 14, y + summaryH / 2, '◆ 灵石总属性：', {
         size: 13,
         color: wxStyle.text,
         bold: true,
@@ -1341,8 +1341,8 @@ export default class EquipmentScene extends Phaser.Scene {
 
     y += summaryH + 14
 
-    const maxSlots = gem.level === 5 ? 5 : 2
-    const headerTitle = gem.level === 5 ? `灵石属性（已开槽 ${affixes.length}/5）` : '灵石属性'
+    const maxSlots = 2
+    const headerTitle = '灵石属性（2条基础词条）'
     sectionHeader(this, this.detailPanel, pad, y, headerTitle, contentW - 160)
 
     const rangeBtn = createInkButton(
@@ -1351,7 +1351,7 @@ export default class EquipmentScene extends Phaser.Scene {
       y + 12,
       144,
       26,
-      '📊 Lv.1~5 属性区间表',
+      'Lv.1~5 属性区间表',
       {
         fill: InkColor.paperDeep,
         hoverFill: InkColor.paperPanel,
@@ -1365,8 +1365,8 @@ export default class EquipmentScene extends Phaser.Scene {
 
     y += 32
 
-    const rowH = gem.level === 5 ? 54 : 64
-    const rowGap = gem.level === 5 ? 7 : 10
+    const rowH = 64
+    const rowGap = 10
 
     for (let idx = 0; idx < maxSlots; idx++) {
       const ry = y + idx * (rowH + rowGap)
@@ -1452,7 +1452,7 @@ export default class EquipmentScene extends Phaser.Scene {
           this,
           pad + 18,
           ry + rowH / 2,
-          `🔒 属性槽 ${idx + 1}（5级灵石专属扩孔 · 开启后新增 1 条 Lv.5 基础属性）`,
+          `属性槽 ${idx + 1}（5级灵石专属扩孔 · 开启后新增 1 条 Lv.5 基础属性）`,
           {
             size: 13,
             color: isNextUnlock ? InkText.ink : InkText.wash,
@@ -1470,7 +1470,7 @@ export default class EquipmentScene extends Phaser.Scene {
             ry + rowH / 2,
             116,
             28,
-            '✨ 开槽 (25灵砂)',
+            '开槽 (25灵砂)',
             {
               fill: InkColor.paperDeep,
               hoverFill: InkColor.paper,

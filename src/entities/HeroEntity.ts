@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { Hero, DeployedHero, Point, HeroStats } from '@/types'
-import { InkColor, INK_WUXING, InkRadius, inkText, InkText } from '@/ui/InkTheme'
+import { InkColor, INK_WUXING } from '@/ui/InkTheme'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
 import { getStatMultiplier } from '@/data/heroes/levelConfig'
 import { EquipmentManager } from '@/core/equipment/EquipmentManager'
@@ -18,14 +18,11 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   private baseScaleX: number = 1
   private baseScaleY: number = 1
   private readonly baseImageX: number = 0
-  private readonly baseImageY: number = -2
-  private heroNameText: Phaser.GameObjects.Text  // 英雄名称
-  private wuXingText: Phaser.GameObjects.Text   // 五行属性
+  private readonly baseImageY: number = 0
   private rangeIndicator: Phaser.GameObjects.Graphics
-  private skillCooldownBar: Phaser.GameObjects.Graphics  // 技能冷却进度条
-  private skillCooldownOverlay: Phaser.GameObjects.Graphics  // 技能冷却遮罩
-  private skillReadyIndicator: Phaser.GameObjects.Container  // 技能就绪提示
-  private skillReadyText: Phaser.GameObjects.Text
+  private skillCooldownBar: Phaser.GameObjects.Graphics  // 技能蓄势外弧
+  private skillCooldownOverlay: Phaser.GameObjects.Graphics
+  private skillReadyIndicator: Phaser.GameObjects.Container  // 绝技就绪朱砂印点
 
   // 技能冷却状态（主动技能）
   private activeSkillCooldownPercent: number = 0
@@ -44,33 +41,35 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
     const wuxing = INK_WUXING[hero.wuXing]
 
-    // 1. 战术将印底座（微阴影 + 宣纸圆盘 + 五行属性边框，适配 40px 单格）
+    // 1. 战术将印底座（宣纸玉盘 + 本命五行内晕 + 浓墨金石边，去文字化极简战棋质感）
     const tokenBg = scene.add.graphics()
-    tokenBg.fillStyle(0x000000, 0.12)
-    tokenBg.fillCircle(1, 0, 16)
-    tokenBg.fillStyle(InkColor.paperPanel, 1)
-    tokenBg.fillCircle(0, -2, 15)
-    tokenBg.lineStyle(2, wuxing.border, 1)
-    tokenBg.strokeCircle(0, -2, 15)
-    tokenBg.lineStyle(0.8, InkColor.ink, 0.35)
-    tokenBg.strokeCircle(0, -2, 12)
+    tokenBg.fillStyle(0x000000, 0.14)
+    tokenBg.fillCircle(1, 2, 16)
+    tokenBg.fillStyle(InkColor.paperPanel, 0.98)
+    tokenBg.fillCircle(0, 0, 15.5)
+    tokenBg.fillStyle(wuxing.fill, 0.55)
+    tokenBg.fillCircle(0, 0, 13)
+    tokenBg.lineStyle(2, wuxing.border, 0.95)
+    tokenBg.strokeCircle(0, 0, 15.5)
+    tokenBg.lineStyle(0.8, InkColor.ink, 0.3)
+    tokenBg.strokeCircle(0, 0, 12.5)
 
     // 第10章 §2：② 专属神兵常驻器灵金环 + ③ 同源/相生双色护体灵魄
     const resonance = EquipmentManager.getInstance().getHeroResonance(hero.id, hero.name)
     if (resonance.isExclusive) {
-      tokenBg.lineStyle(1.8, 0xd97706, 0.9)
-      tokenBg.strokeCircle(0, -2, 17.5)
+      tokenBg.lineStyle(1.6, 0xc89b3c, 0.9)
+      tokenBg.strokeCircle(0, 0, 18)
     }
     this.add(tokenBg)
 
     if (resonance.hasResonance) {
       const orbG = scene.add.graphics()
       const sameColor = wuxing.border
-      const genColor = resonance.generatingGem ? INK_WUXING[resonance.generatingGem.wuXing].border : 0xfbbf24
+      const genColor = resonance.generatingGem ? INK_WUXING[resonance.generatingGem.wuXing].border : 0xc89b3c
       orbG.fillStyle(sameColor, 0.95)
-      orbG.fillCircle(-16, -2, 3)
+      orbG.fillCircle(-17, 0, 2.8)
       orbG.fillStyle(genColor, 0.95)
-      orbG.fillCircle(16, -2, 3)
+      orbG.fillCircle(17, 0, 2.8)
       this.add(orbG)
       scene.tweens.add({
         targets: orbG,
@@ -80,66 +79,41 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       })
     }
 
-    // 2. 英雄头像（规范为 24x24 紧凑尺寸，完全容纳在 1 格 40px 内）
+    // 2. 英雄水墨武姿剪影（居中于玉盘内，无常驻名牌遮挡）
     const imageKey = this.getHeroImageKey(hero.id)
     this.heroImage = scene.add.image(this.baseImageX, this.baseImageY, imageKey)
-    this.heroImage.setDisplaySize(24, 24)
+    this.heroImage.setDisplaySize(26, 26)
     this.baseScaleX = this.heroImage.scaleX
     this.baseScaleY = this.heroImage.scaleY
     this.add(this.heroImage)
 
-    // 3. 紧凑名牌（圆角宣纸底，置于下方 y = 13，完全收敛在 40px 单格内）
-    const nameY = 13
-    this.heroNameText = inkText(scene, 0, nameY, hero.name, {
-      size: 9,
-      color: InkText.strong,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const nameBg = this.makeChipBg(this.heroNameText, 3, 1)
-    this.add([nameBg, this.heroNameText])
+    // 3. 左上角五行色微印点（纯图形色标，不塞小字）
+    const wxDot = scene.add.graphics()
+    wxDot.fillStyle(wuxing.border, 0.96)
+    wxDot.fillRoundedRect(-14, -14, 7, 7, 1.5)
+    wxDot.lineStyle(1, 0xf8f4ea, 0.85)
+    wxDot.strokeRoundedRect(-14, -14, 7, 7, 1.5)
+    this.add(wxDot)
 
-    // 4. 五行属性角印（置于圆徽左上方 (-11, -12)，不占用额外空间）
-    const wxBadge = scene.add.graphics()
-    wxBadge.fillStyle(wuxing.fill, 0.95)
-    wxBadge.fillCircle(-11, -12, 5.5)
-    wxBadge.lineStyle(1, wuxing.border, 1)
-    wxBadge.strokeCircle(-11, -12, 5.5)
-    this.add(wxBadge)
-
-    this.wuXingText = inkText(scene, -11, -12, wuxing.label, {
-      size: 8,
-      color: wuxing.text,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    this.add(this.wuXingText)
-
-    // 5. 创建范围指示器
+    // 4. 创建范围指示器
     this.rangeIndicator = scene.add.graphics()
     this.addAt(this.rangeIndicator, 0)
     this.hideRangeIndicator()
 
-    // 6. 技能冷却进度条与遮罩
+    // 5. 技能蓄气圆弧与遮罩
     this.skillCooldownBar = scene.add.graphics()
     this.add(this.skillCooldownBar)
 
     this.skillCooldownOverlay = scene.add.graphics()
     this.add(this.skillCooldownOverlay)
 
-    // 7. 技能就绪提示
-    this.skillReadyText = inkText(scene, 0, 0, '令', {
-      size: 8,
-      color: InkText.paper,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const readyBg = scene.add.rectangle(0, 0, 11, 11, InkColor.cinnabar)
-    readyBg.setStrokeStyle(1, 0x6e1b15)
-    this.skillReadyIndicator = scene.add.container(11, -12, [readyBg, this.skillReadyText])
+    // 6. 绝技就绪朱砂宝珠（无字图形微光点）
+    const readyG = scene.add.graphics()
+    readyG.fillStyle(InkColor.cinnabar, 0.96)
+    readyG.fillCircle(0, 0, 4)
+    readyG.lineStyle(1, 0xfdfbf7, 0.9)
+    readyG.strokeCircle(0, 0, 4)
+    this.skillReadyIndicator = scene.add.container(11, -11, [readyG])
     this.skillReadyIndicator.setAlpha(0)
     this.add(this.skillReadyIndicator)
 
@@ -154,22 +128,6 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       hitAreaCallback: Phaser.Geom.Rectangle.Contains,
       useHandCursor: true
     })
-  }
-
-  /**
-   * 为居中文字做圆角宣纸底（返回 Graphics，需加到文字之前）
-   */
-  private makeChipBg(text: Phaser.GameObjects.Text, padX: number, padY: number): Phaser.GameObjects.Graphics {
-    const g = this.scene.add.graphics()
-    const w = text.width + padX * 2
-    const h = text.height + padY * 2
-    // 文字以 origin(0.5, 0.5) 居中于 (0, y)，底衬同中心
-    const cy = text.y
-    g.fillStyle(InkColor.paperPanel, 0.9)
-    g.fillRoundedRect(-w / 2, cy - h / 2, w, h, InkRadius.sm)
-    g.lineStyle(1, InkColor.ink, 0.55)
-    g.strokeRoundedRect(-w / 2, cy - h / 2, w, h, InkRadius.sm)
-    return g
   }
 
   /**
@@ -299,41 +257,26 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   updateSkillCooldownDisplay(cooldownPercent: number): void {
     this.activeSkillCooldownPercent = cooldownPercent
 
-    // 更新冷却进度条（底部）
     this.skillCooldownBar.clear()
-    const barWidth = 28
-    const barHeight = 2.5
-    const barY = this.useFullbody ? 90 : 18
-
-    // 背景（墨底）
-    this.skillCooldownBar.fillStyle(InkColor.ink, 0.35)
-    this.skillCooldownBar.fillRect(-barWidth / 2, barY, barWidth, barHeight)
-
-    // 进度（未就绪淡墨，就绪印章红）
-    const progressColor = cooldownPercent >= 1 ? InkColor.cinnabar : InkColor.inkFaint
-    this.skillCooldownBar.fillStyle(progressColor, 0.9)
-    this.skillCooldownBar.fillRect(-barWidth / 2, barY, barWidth * cooldownPercent, barHeight)
-
-    // 更新冷却遮罩（覆盖图片）
     this.skillCooldownOverlay.clear()
-    if (cooldownPercent < 1) {
-      // 冷却中：显示半透明遮罩
-      const overlaySize = this.useFullbody ? { width: 120, height: 150 } : { width: 32, height: 32 }
-      this.skillCooldownOverlay.fillStyle(0x000000, 0.3 * (1 - cooldownPercent))
-      this.skillCooldownOverlay.fillRect(
-        -overlaySize.width / 2,
-        -overlaySize.height / 2 - 2,
-        overlaySize.width,
-        overlaySize.height
-      )
-    }
 
-    // 更新技能就绪提示
-    if (cooldownPercent >= 1) {
+    const clamped = Math.max(0, Math.min(1, cooldownPercent))
+    if (clamped >= 1) {
+      // 绝技就绪：外圈朱砂气韵光环 + 右上角朱砂宝珠点亮
+      this.skillCooldownBar.lineStyle(1.8, InkColor.cinnabar, 0.92)
+      this.skillCooldownBar.strokeCircle(0, 0, 16.5)
       this.skillReadyIndicator.setAlpha(1)
-      this.skillReadyText.setText('令')
     } else {
+      // 蓄气中：顺时针水墨蓄气圆弧（去除生硬黑方框遮罩）
       this.skillReadyIndicator.setAlpha(0)
+      if (clamped > 0.02) {
+        const startAngle = -Math.PI / 2
+        const endAngle = startAngle + Math.PI * 2 * clamped
+        this.skillCooldownBar.lineStyle(1.6, InkColor.ink, 0.55)
+        this.skillCooldownBar.beginPath()
+        this.skillCooldownBar.arc(0, 0, 16.5, startAngle, endAngle, false)
+        this.skillCooldownBar.strokePath()
+      }
     }
   }
 

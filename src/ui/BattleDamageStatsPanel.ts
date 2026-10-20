@@ -23,14 +23,14 @@ export class BattleDamageStatsPanel {
     this.rootContainer = scene.add.container(Math.round(x), Math.round(y))
     this.rootContainer.setDepth(28)
 
-    // 顶部折叠切换按钮（右对齐于 x, y）
-    const btnW = 104
+    // 顶部折叠切换按钮（右对齐于 x, y，无现代Emoji，采用朱砂小印风格）
+    const btnW = 96
     const btnH = 26
-    this.toggleBtnBg = scene.add.rectangle(-btnW / 2, btnH / 2, btnW, btnH, InkColor.paperPanel, 0.94)
-    this.toggleBtnBg.setStrokeStyle(1.2, InkColor.ink, 0.75)
+    this.toggleBtnBg = scene.add.rectangle(-btnW / 2, btnH / 2, btnW, btnH, InkColor.paperPanel, 0.92)
+    this.toggleBtnBg.setStrokeStyle(1.2, InkColor.ink, 0.7)
     this.toggleBtnBg.setInteractive({ useHandCursor: true })
 
-    this.toggleBtnText = inkText(scene, -btnW / 2, btnH / 2, '📊 战功榜 ▸', {
+    this.toggleBtnText = inkText(scene, -btnW / 2, btnH / 2, '战功录 ▸', {
       size: 12,
       color: InkText.strong,
       bold: true,
@@ -62,7 +62,7 @@ export class BattleDamageStatsPanel {
 
   public toggle(): void {
     this.isExpanded = !this.isExpanded
-    this.toggleBtnText.setText(this.isExpanded ? '📊 战功榜 ▾' : '📊 战功榜 ▸')
+    this.toggleBtnText.setText(this.isExpanded ? '战功录 ▾' : '战功录 ▸')
     this.bodyContainer.setVisible(this.isExpanded)
     this.lastSignature = ''
   }

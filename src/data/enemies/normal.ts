@@ -174,8 +174,8 @@ export const bossEnemies: EnemyConfig[] = [
     baseTenacity: 0.20,
     baseFortitude: 0.35,
     maxAegisGrids: 4,
-    weaknessReactions: ['spikes'],
-    mechanicDesc: '【八门金锁】：60%重甲减伤，需马超【金·裂】破甲与【土生金·淬刃】击碎其4格玄铁壁！',
+    weaknessReactions: ['shatter'],
+    mechanicDesc: '【八门金锁】：60%重甲减伤，需马超【金·裂】破甲与【金生水·碎冰】击碎其4格玄铁壁！',
     rewardCost: 10,
     dropTable: []
   },
@@ -222,8 +222,8 @@ export const bossEnemies: EnemyConfig[] = [
     baseTenacity: 0.30,
     baseFortitude: 0.60,
     maxAegisGrids: 5,
-    weaknessReactions: ['shatter', 'wildfire', 'nourish', 'magma', 'spikes'],
-    mechanicDesc: '【无双飞将】：五维全能统帅，身披5格无双铁壁，需相生阵脉高频连锁破壁方可克敌！',
+    weaknessReactions: ['spikes'],
+    mechanicDesc: '【无双飞将】：五维全能统帅，身披5格无双铁壁，任意相生削1格，【土生金·锋芒】破2格铁壁！',
     rewardCost: 15,
     dropTable: []
   }

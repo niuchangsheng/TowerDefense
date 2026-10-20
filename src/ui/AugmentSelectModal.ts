@@ -155,7 +155,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
 
   private createHeader(width: number): void {
     const pickedCount = this.augmentManager.getActiveAugments().length
-    const title = inkText(this.scene, width / 2, 42, '【天命锦囊 · 三选一】', {
+    const title = inkText(this.scene, width / 2, 44, '天 命 锦 囊', {
       size: 26,
       color: '#fdfbf7',
       bold: true,
@@ -166,16 +166,16 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const subtitle = inkText(
       this.scene,
       width / 2,
-      72,
-      `保底 1 张当前阵容契合卡  ·  已选 ${pickedCount}/5 策`,
+      74,
+      `点击画策即选  ·  已修 ${pickedCount}/5 策`,
       {
-        size: 14,
+        size: 13,
         color: '#e8dbbe',
         originX: 0.5
       }
     )
 
-    const closeBtn = createInkButton(this.scene, width - 84, 48, 108, 34, '✕ 暂缓返回', {
+    const closeBtn = createInkButton(this.scene, width - 84, 48, 96, 32, '暂存返回', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
@@ -227,12 +227,12 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     }
     this.cardContainers = []
 
-    const cardW = 326
-    const cardH = 440
-    const spacing = 28
+    const cardW = 316
+    const cardH = 380
+    const spacing = 32
     const totalW = this.currentOptions.length * cardW + (this.currentOptions.length - 1) * spacing
     const startX = (width - totalW) / 2 + cardW / 2
-    const cardY = height / 2 - 4
+    const cardY = height / 2 - 6
 
     this.currentOptions.forEach((aug, index) => {
       const cx = startX + index * (cardW + spacing)
@@ -240,14 +240,14 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.cardContainers.push(card)
       this.add(card)
 
-      card.setY(cardY + 32)
+      card.setY(cardY + 28)
       card.setAlpha(0)
       this.scene.tweens.add({
         targets: card,
         y: cardY,
         alpha: 1,
-        duration: 320,
-        delay: index * 75,
+        duration: 300,
+        delay: index * 70,
         ease: 'Cubic.easeOut'
       })
     })
@@ -261,32 +261,35 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     aug: Augment
   ): Phaser.GameObjects.Container {
     const scene = this.scene
-    const c = scene.add.container(x, y)
+    const c = scene.add.container(Math.round(x), Math.round(y))
     const style = getStratagemStyle(aug)
 
-    // 1. 宣纸底板与策系边框
+    // 1. 宣纸立轴底板与双线古墨边框（极简三层结构，点击整卡即选）
     const bg = scene.add.graphics()
     const drawCardFrame = (hover: boolean) => {
       bg.clear()
       bg.fillStyle(hover ? 0xfbf8f1 : style.tint, 0.98)
       bg.fillRoundedRect(-w / 2, -h / 2, w, h, InkRadius.md)
-      bg.lineStyle(hover ? 3 : 2, hover ? 0xd4af37 : style.stroke, 0.95)
+      bg.lineStyle(hover ? 2.5 : 1.8, hover ? 0xd4af37 : style.stroke, 0.95)
       bg.strokeRoundedRect(-w / 2, -h / 2, w, h, InkRadius.md)
 
-      bg.lineStyle(1, style.stroke, 0.25)
+      bg.lineStyle(1, style.stroke, hover ? 0.45 : 0.25)
       bg.strokeRoundedRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 4)
+
+      // 顶部朱砂天杆细饰
+      bg.fillStyle(style.badgeBg, 0.92)
+      bg.fillRoundedRect(-w / 2 + 16, -h / 2 + 16, w - 32, 26, 3)
     }
     drawCardFrame(false)
     c.add(bg)
 
-    // 2. 第一眼：顶部策系印章横幅
-    const topBanner = scene.add.rectangle(0, -h / 2 + 24, w - 24, 28, style.badgeBg, 0.92)
-    topBanner.setStrokeStyle(1, 0x1a1a1a, 0.5)
+    // 第一层：策系朱印与大字策名 + 四字词头
+    const cleanCat = style.label.replace(/[【】]/g, '')
     const catLabel = inkText(
       scene,
       0,
-      -h / 2 + 24,
-      `${style.label} · ${aug.targetDimension || '全局奇谋'}`,
+      -h / 2 + 29,
+      `${cleanCat} · ${aug.targetDimension || '奇谋'}`,
       {
         size: 12,
         color: '#fdfbf7',
@@ -294,41 +297,28 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
         originX: 0.5
       }
     )
-    c.add([topBanner, catLabel])
 
-    // 3. 大字锦囊名称与四字爽点词头
     const displayName = aug.name.startsWith('《') ? aug.name : `《${aug.name}》`
-    const nameText = inkText(scene, 0, -h / 2 + 66, displayName, {
-      size: 25,
+    const nameText = inkText(scene, 0, -h / 2 + 78, displayName, {
+      size: 26,
       color: InkText.strong,
       bold: true,
       originX: 0.5
     })
-    c.add(nameText)
 
-    const mechStr = aug.mechanismTitle || aug.subtitle || '【军师奇谋】'
-    const mechText = inkText(scene, 0, -h / 2 + 98, mechStr, {
-      size: 15,
+    const mechStr = (aug.mechanismTitle || aug.subtitle || '军师奇谋').replace(/[【】]/g, '')
+    const mechText = inkText(scene, 0, -h / 2 + 114, `· ${mechStr} ·`, {
+      size: 14,
       color: InkText.cinnabar,
       bold: true,
       originX: 0.5
     })
-    c.add(mechText)
+    c.add([catLabel, nameText, mechText])
 
-    // 1行浅墨典故题跋
-    const loreOneLine = aug.historicalLore || aug.subtitle || ''
-    const loreShort = loreOneLine.length > 22 ? `${loreOneLine.slice(0, 22)}…` : loreOneLine
-    const loreText = inkText(scene, 0, -h / 2 + 124, `📜 ${loreShort}`, {
-      size: 12,
-      color: InkText.faint,
-      originX: 0.5
-    })
-    c.add(loreText)
-
-    // 4. 第二眼：核心效果框（去繁就简，只展示精炼后的核心效果，绝不堆叠“改写前”长文）
-    const ruleY = -h / 2 + 216
-    const ruleBox = scene.add.rectangle(0, ruleY, w - 28, 128, 0xfdfaf2, 0.92)
-    ruleBox.setStrokeStyle(1.5, style.stroke, 0.5)
+    // 第二层：中央留白画心（仅1句精炼核心机制，大面积宣纸呼吸感）
+    const ruleY = 12
+    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, 148, 0xfdfaf2, 0.9)
+    ruleBox.setStrokeStyle(1, style.stroke, 0.35)
     c.add(ruleBox)
 
     const conciseEffect = (aug.ruleAfter || aug.description || '')
@@ -337,57 +327,29 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       .replace(/（严格归入[^）]*）/g, '')
       .trim()
 
-    const descText = inkText(scene, -w / 2 + 24, ruleY, conciseEffect, {
+    const descText = inkText(scene, -w / 2 + 28, ruleY, conciseEffect, {
       size: 14,
       bold: true,
       color: '#1e1b18',
-      wrapWidth: w - 48,
-      lineSpacing: 5,
+      wrapWidth: w - 56,
+      lineSpacing: 6,
       originX: 0,
       originY: 0.5
     })
     c.add(descText)
 
-    // 5. 醒目加成胶囊条
+    // 第三层：地脚金石数值题跋（无Emoji，纯书法词条）
     const bucketSummary = this.buildBucketSummary(aug)
-    const bucketBox = scene.add.rectangle(0, h / 2 - 114, w - 28, 32, 0xfbf5e6, 0.95)
-    bucketBox.setStrokeStyle(1.2, 0xa0782f, 0.7)
-    const bucketText = inkText(scene, 0, h / 2 - 114, bucketSummary, {
+    const footerY = h / 2 - 42
+    const bucketBox = scene.add.rectangle(0, footerY, w - 32, 34, 0xf6efe0, 0.95)
+    bucketBox.setStrokeStyle(1, 0xa0782f, 0.55)
+    const bucketText = inkText(scene, 0, footerY, bucketSummary, {
       size: 13,
       color: '#8a5a14',
       bold: true,
       originX: 0.5
     })
     c.add([bucketBox, bucketText])
-
-    // 6. 第三眼：1行克制/顺天提示
-    const bossMatch = (aug.counterBoss || '').match(/【([^】]+)】/)
-    const weatherMatch = (aug.synergyWeather || '').match(/【([^】]+)】/)
-    const quickGuide = [
-      weatherMatch ? `🌦️ ${weatherMatch[1]}` : '',
-      bossMatch ? `👹 克${bossMatch[1]}` : '👹 破铁壁通用'
-    ]
-      .filter(Boolean)
-      .join('   |   ')
-
-    const tipText = inkText(scene, 0, h / 2 - 74, quickGuide, {
-      size: 12,
-      color: InkText.ink,
-      bold: true,
-      originX: 0.5
-    })
-    c.add(tipText)
-
-    // 7. 底部确认按钮
-    const selectBtn = createInkButton(scene, 0, h / 2 - 30, 156, 34, '◆ 选用此策 ◆', {
-      fill: style.badgeBg,
-      hoverFill: 0x1a1a1a,
-      textColor: '#ffffff',
-      fontSize: 13.5,
-      stroke: 0xd4af37,
-      onClick: () => this.handlePickAugment(aug)
-    })
-    c.add(selectBtn)
 
     c.setSize(w, h)
     c.setInteractive({ useHandCursor: true })
@@ -424,17 +386,17 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   private buildBucketSummary(aug: Augment): string {
     const ef = aug.effects
     const items: string[] = []
-    if (ef.attackPercentBonus) items.push(`⚔️ 攻击+${Math.round(ef.attackPercentBonus * 100)}%`)
-    if (ef.damageIncreaseBonus) items.push(`🔥 增伤+${Math.round(ef.damageIncreaseBonus * 100)}%`)
-    if (ef.reactionDamageMultiplier) items.push(`🔗 相生+${Math.round(ef.reactionDamageMultiplier * 100)}%`)
-    if (ef.vulnerabilityBonus) items.push(`🩸 易伤+${Math.round(ef.vulnerabilityBonus * 100)}%`)
-    if (ef.critRateBonus) items.push(`🎯 暴率+${Math.round(ef.critRateBonus * 100)}%`)
-    if (ef.critDamageBonus) items.push(`💥 暴伤+${Math.round(ef.critDamageBonus * 100)}%`)
-    if (ef.attackSpeedBonus) items.push(`⚡ 攻速+${Math.round(ef.attackSpeedBonus * 100)}%`)
-    if (ef.attackRangeBonus) items.push(`🎯 射程+${ef.attackRangeBonus}px`)
-    if (ef.costGainBonus) items.push(`🪙 军费+${Math.round(ef.costGainBonus * 100)}%`)
-    if (ef.baseMaxHealthBonus) items.push(`🏯 城防+${ef.baseMaxHealthBonus}`)
-    return items.slice(0, 3).join('   ') || `✨ ${aug.mechanismTitle || '专属机制质变'}`
+    if (ef.attackPercentBonus) items.push(`攻击 +${Math.round(ef.attackPercentBonus * 100)}%`)
+    if (ef.damageIncreaseBonus) items.push(`增伤 +${Math.round(ef.damageIncreaseBonus * 100)}%`)
+    if (ef.reactionDamageMultiplier) items.push(`相生 +${Math.round(ef.reactionDamageMultiplier * 100)}%`)
+    if (ef.vulnerabilityBonus) items.push(`易伤 +${Math.round(ef.vulnerabilityBonus * 100)}%`)
+    if (ef.critRateBonus) items.push(`暴率 +${Math.round(ef.critRateBonus * 100)}%`)
+    if (ef.critDamageBonus) items.push(`暴伤 +${Math.round(ef.critDamageBonus * 100)}%`)
+    if (ef.attackSpeedBonus) items.push(`攻速 +${Math.round(ef.attackSpeedBonus * 100)}%`)
+    if (ef.attackRangeBonus) items.push(`射程 +${ef.attackRangeBonus}`)
+    if (ef.costGainBonus) items.push(`军费 +${Math.round(ef.costGainBonus * 100)}%`)
+    if (ef.baseMaxHealthBonus) items.push(`帅营 +${ef.baseMaxHealthBonus}`)
+    return items.slice(0, 3).join('  ·  ') || (aug.mechanismTitle || '专属机制质变').replace(/[【】]/g, '')
   }
 
   private createBottomBar(width: number, height: number): void {
@@ -445,42 +407,26 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const count = this.augmentManager.getRerollCount()
     const canReroll = count > 0
     const hasWoodenOx = this.augmentManager.hasSpecialAugment('aug_wooden_ox')
-    const oxBonusNote = hasWoodenOx ? ` [木牛流马: 换牌+3%攻/速]` : ''
+    const oxBonusNote = hasWoodenOx ? ' · 木牛+3%' : ''
 
     const rerollBtn = createInkButton(
       this.scene,
-      width / 2 - 115,
-      height - 36,
-      210,
+      width / 2,
+      height - 44,
+      200,
       36,
-      `🎲 易策令换牌 (余 ${count} 枚)${oxBonusNote}`,
+      `◆ 易策换牌（余 ${count}）${oxBonusNote} ◆`,
       {
         fill: canReroll ? InkColor.paperDeep : 0x666666,
         hoverFill: canReroll ? InkColor.paper : 0x666666,
         textColor: canReroll ? InkText.strong : '#cccccc',
-        fontSize: 12,
+        fontSize: 13,
         stroke: canReroll ? 0xa0782f : 0x444444,
         onClick: () => this.handleReroll()
       }
     )
 
-    const deferBtn = createInkButton(
-      this.scene,
-      width / 2 + 115,
-      height - 36,
-      170,
-      36,
-      '暂存军令 · 返回',
-      {
-        fill: InkColor.paperDeep,
-        hoverFill: InkColor.paper,
-        textColor: InkText.faint,
-        fontSize: 12,
-        onClick: () => this.closeModal()
-      }
-    )
-
-    this.bottomBarContainer.add([rerollBtn, deferBtn])
+    this.bottomBarContainer.add(rerollBtn)
   }
 
   private handleReroll(): void {

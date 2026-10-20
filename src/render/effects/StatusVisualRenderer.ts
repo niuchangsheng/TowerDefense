@@ -37,12 +37,12 @@ const REACTION_BANNER_META: Record<
   ElementalReactionType,
   { title: string; colorHex: number; textColor: string }
 > = {
-  nourish: { title: '水生木·滋养定身', colorHex: 0x2e7d32, textColor: '#e8f5e9' },
-  wildfire: { title: '木生火·燎原焚尽', colorHex: 0xc62828, textColor: '#ffebee' },
-  magma: { title: '火生土·熔岩焦土', colorHex: 0xd84315, textColor: '#fbe9e7' },
-  spikes: { title: '土生金·淬刃锋芒', colorHex: 0xf9a825, textColor: '#fffde7' },
-  shatter: { title: '金生水·寒芒碎冰', colorHex: 0x0277bd, textColor: '#e1f5fe' },
-  vaporize: { title: '水火交融·蒸汽', colorHex: 0x0288d1, textColor: '#e1f5fe' }
+  nourish: { title: '滋养', colorHex: 0x2e6b47, textColor: '#f4f9f5' },
+  wildfire: { title: '燎原', colorHex: 0x9e2b25, textColor: '#fdf6f5' },
+  magma: { title: '熔岩', colorHex: 0xb85b22, textColor: '#fcf5f0' },
+  spikes: { title: '锋芒', colorHex: 0xa0782f, textColor: '#fdfaf0' },
+  shatter: { title: '碎冰', colorHex: 0x2b5b84, textColor: '#f2f7fb' },
+  vaporize: { title: '云蒸', colorHex: 0x2b5b84, textColor: '#f2f7fb' }
 }
 
 /**
@@ -215,14 +215,14 @@ export function playDualSealReactionBanner(
   const srcStyle = INK_WUXING[sourceWuXing] || INK_WUXING.wood
   const tgtStyle = INK_WUXING[targetWuXing] || INK_WUXING.fire
 
-  // 1. 中央微横幅底衬（初始缩放 0，双印合璧瞬间展开）
-  const ribbonW = 128
-  const ribbonH = 22
+  // 1. 中央微印匾底衬（紧凑 48×20 两字古印，双印合璧瞬间展开，绝不遮挡周围怪群）
+  const ribbonW = 48
+  const ribbonH = 20
   const ribbonBg = scene.add.graphics()
   ribbonBg.fillStyle(0x1e1b16, 0.92)
-  ribbonBg.fillRoundedRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 4)
-  ribbonBg.lineStyle(1.5, meta.colorHex, 0.95)
-  ribbonBg.strokeRoundedRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 4)
+  ribbonBg.fillRoundedRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 3)
+  ribbonBg.lineStyle(1.4, meta.colorHex, 0.95)
+  ribbonBg.strokeRoundedRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 3)
   ribbonBg.setScale(0.2, 1)
   ribbonBg.setAlpha(0)
   container.add(ribbonBg)
@@ -242,9 +242,9 @@ export function playDualSealReactionBanner(
     const seal = scene.add.container(startX, 0)
     const g = scene.add.graphics()
     g.fillStyle(wxStyle.border, 0.95)
-    g.fillRoundedRect(-9, -9, 18, 18, 3)
+    g.fillRoundedRect(-8, -8, 16, 16, 2)
     g.lineStyle(1, 0xfdfbf7, 0.85)
-    g.strokeRoundedRect(-9, -9, 18, 18, 3)
+    g.strokeRoundedRect(-8, -8, 16, 16, 2)
     const t = inkText(scene, 0, 0, wxStyle.label, {
       size: 12,
       color: '#fdfbf7',
@@ -257,20 +257,20 @@ export function playDualSealReactionBanner(
     return seal
   }
 
-  const leftSeal = createMiniSeal(srcStyle, -36)
-  const rightSeal = createMiniSeal(tgtStyle, 36)
+  const leftSeal = createMiniSeal(srcStyle, -26)
+  const rightSeal = createMiniSeal(tgtStyle, 26)
 
-  // 阶段 A（0 ~ 90ms）：双印疾驰合璧碰撞
+  // 阶段 A（0 ~ 80ms）：双印疾驰合璧碰撞
   scene.tweens.add({
     targets: leftSeal,
-    x: -ribbonW / 2 - 4,
-    duration: 90,
+    x: -ribbonW / 2 - 9,
+    duration: 80,
     ease: 'Back.easeOut'
   })
   scene.tweens.add({
     targets: rightSeal,
-    x: ribbonW / 2 + 4,
-    duration: 90,
+    x: ribbonW / 2 + 9,
+    duration: 80,
     ease: 'Back.easeOut',
     onComplete: () => {
       if (!container.active) return

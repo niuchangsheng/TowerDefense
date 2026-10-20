@@ -10,7 +10,7 @@ import { EnemyEntity } from '@/entities/EnemyEntity'
 import { EnemyManager } from '@/core/enemy/EnemyManager'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { DamageCalculator } from '@/core/battle/DamageCalculator'
-import { INK_FONT, playDualSealReactionBanner } from '@/ui/InkTheme'
+import { playDualSealReactionBanner } from '@/ui/InkTheme'
 
 export interface HandleAttackOptions {
   /** 攻击者武将ID */
@@ -29,6 +29,8 @@ export interface HandleAttackOptions {
   critDamage?: number
   /** 4★ 将星命盘或神兵赋予的额外破铁壁效率加成 */
   aegisBreakBonus?: number
+  /** 元素状态持续时间倍率（如《空城抚琴》延长 +45%，即 1.45） */
+  statusDurationMultiplier?: number
 }
 
 /**
@@ -291,9 +293,10 @@ export class ElementalReactionManager {
     options?: HandleAttackOptions
   ): void {
     const enemyId = this.getEnemyKey(target)
-    const duration = options?.inLeylineOverlap
+    const baseDur = options?.inLeylineOverlap
       ? Math.round(this.attachmentDurationMs * 1.3)
       : this.attachmentDurationMs
+    const duration = Math.round(baseDur * (options?.statusDurationMultiplier ?? 1))
 
     let statusType: ElementalStatusType
 
@@ -450,11 +453,10 @@ export class ElementalReactionManager {
           }
         }
 
-        this.showReactionBanner(targetPos, '【水生木·滋养】', '#00e676')
         result = {
           reactionType: 'nourish',
           reactionName: '水生木·滋养',
-          color: '#00e676',
+          color: '#2e6b47',
           extraDamage: extraDmg,
           baseReactionAttack: optimalBaseAttack,
           leylineBoosted: Boolean(options?.inLeylineOverlap),
@@ -485,11 +487,10 @@ export class ElementalReactionManager {
           }
         }
 
-        this.showReactionBanner(targetPos, '【木生火·燎原】', '#ff3d00')
         result = {
           reactionType: 'wildfire',
           reactionName: '木生火·燎原',
-          color: '#ff3d00',
+          color: '#9e2b25',
           extraDamage: extraDmg,
           baseReactionAttack: optimalBaseAttack,
           leylineBoosted: Boolean(options?.inLeylineOverlap),
@@ -517,11 +518,10 @@ export class ElementalReactionManager {
           }
         }
 
-        this.showReactionBanner(targetPos, '【火生土·熔岩】', '#ff9100')
         result = {
           reactionType: 'magma',
           reactionName: '火生土·熔岩',
-          color: '#ff9100',
+          color: '#b85b22',
           extraDamage: extraDmg,
           baseReactionAttack: optimalBaseAttack,
           leylineBoosted: Boolean(options?.inLeylineOverlap),
@@ -550,16 +550,15 @@ export class ElementalReactionManager {
             this.applyElementalStatus(near, 'metal', optimalBaseAttack)
             near.hitShake?.(6)
             if (fx) {
-              fx.damageText({ x: near.x, y: near.y }, extraDmg, { color: '#ffd700' })
+              fx.damageText({ x: near.x, y: near.y }, extraDmg, { color: '#a0782f' })
             }
           }
         }
 
-        this.showReactionBanner(targetPos, '【土生金·锋芒】', '#ffd700')
         result = {
           reactionType: 'spikes',
           reactionName: '土生金·锋芒',
-          color: '#ffd700',
+          color: '#a0782f',
           extraDamage: extraDmg,
           baseReactionAttack: optimalBaseAttack,
           leylineBoosted: Boolean(options?.inLeylineOverlap),
@@ -581,11 +580,10 @@ export class ElementalReactionManager {
         }
         target.applyFreeze(2500)
 
-        this.showReactionBanner(targetPos, '【金生水·碎冰】', '#00e5ff')
         result = {
           reactionType: 'shatter',
           reactionName: '金生水·碎冰',
-          color: '#00e5ff',
+          color: '#2b5b84',
           extraDamage: extraDmg,
           baseReactionAttack: optimalBaseAttack,
           leylineBoosted: Boolean(options?.inLeylineOverlap),
@@ -601,7 +599,7 @@ export class ElementalReactionManager {
       fx.damageText(targetPos, result.extraDamage, { color: result.color, offsetX: 10 })
     }
 
-    // 播放第 3 层反馈：双印合璧 0.25s 碰撞微横幅
+    // 播放第 3 层反馈：双印合璧 0.25s 极简两字金石印章碰撞
     playDualSealReactionBanner(this.scene, targetPos, existingStatus.wuXing, _newWuXing, reaction)
 
     // 计算【相生共鸣取优法则】80% 主基数将 / 20% 协力搭档 伤害归属与协同记次
@@ -630,33 +628,6 @@ export class ElementalReactionManager {
     }
 
     return result
-  }
-
-  /**
-   * 飘字提示元素相生双印合璧横幅（0.25s 极速爆发）
-   */
-  private showReactionBanner(pos: Point, text: string, color: string): void {
-    if (!this.scene) return
-
-    const label = this.scene.add.text(pos.x, pos.y - 28, text, {
-      fontFamily: INK_FONT,
-      fontSize: '15px',
-      fontStyle: 'bold',
-      color,
-      stroke: '#000000',
-      strokeThickness: 2.5
-    }).setOrigin(0.5).setDepth(20)
-
-    this.scene.tweens.add({
-      targets: label,
-      y: pos.y - 50,
-      scaleX: 1.15,
-      scaleY: 1.15,
-      alpha: 0,
-      duration: 650,
-      ease: 'Cubic.easeOut',
-      onComplete: () => label.destroy()
-    })
   }
 
   /**

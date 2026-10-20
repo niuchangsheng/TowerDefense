@@ -17,8 +17,8 @@ export class EnergyGaugeBar extends Phaser.GameObjects.Container {
   private pulseTween?: Phaser.Tweens.Tween
   private spaceKey?: Phaser.Input.Keyboard.Key
 
-  private readonly barWidth = 118
-  private readonly barHeight = 14
+  private readonly barWidth = 88
+  private readonly barHeight = 16
 
   constructor(
     scene: Phaser.Scene,
@@ -49,10 +49,11 @@ export class EnergyGaugeBar extends Phaser.GameObjects.Container {
     })
     this.add(this.labelText)
 
-    // 4. 状态/按键提示
+    // 4. 状态提示（严守 >= 12px 字号规范）
     this.statusText = inkText(scene, 0, 0, '0%', {
-      size: 10,
+      size: 12,
       color: InkText.ink,
+      bold: true,
       originX: 0.5,
       originY: 0.5
     })
@@ -108,13 +109,13 @@ export class EnergyGaugeBar extends Phaser.GameObjects.Container {
     const h = this.barHeight - 2
 
     if (readyCount > 0) {
-      // 就绪状态：金色/朱砂充盈高亮
-      this.barFill.fillStyle(InkColor.cinnabar, 0.9)
+      // 就绪状态：朱砂充盈高亮
+      this.barFill.fillStyle(InkColor.cinnabar, 0.92)
       this.barFill.fillRoundedRect(-w / 2, -h / 2, w, h, InkRadius.sm)
 
-      this.statusText.setText(`锦囊×${readyCount} [空格]`)
+      this.statusText.setText(`拆策×${readyCount}`)
       this.statusText.setColor(InkText.paper)
-      this.statusText.setFontSize(10)
+      this.statusText.setFontSize(12)
 
       // 启动呼吸律动提示
       if (!this.pulseTween) {
@@ -142,7 +143,7 @@ export class EnergyGaugeBar extends Phaser.GameObjects.Container {
 
       this.statusText.setText(`${Math.floor(progress * 100)}%`)
       this.statusText.setColor(InkText.ink)
-      this.statusText.setFontSize(10)
+      this.statusText.setFontSize(12)
     }
   }
 

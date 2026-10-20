@@ -23,6 +23,15 @@ export interface SkillExecutionResult {
   killedEnemies: EnemyEntity[]
 }
 
+export interface SkillExecuteOptions {
+  /** 技能伤害倍率修正（如《空城抚琴》+55% 即 1.55） */
+  damageMultiplier?: number
+  /** 技能覆盖范围倍率修正（如《空城抚琴》+55% 即 1.55） */
+  rangeMultiplier?: number
+  /** 是否忽略冷却检查与冷却触发（如《隆中三分》60% 零冷却协同释放） */
+  ignoreCooldown?: boolean
+}
+
 /**
  * 技能执行器
  * 负责执行英雄主动/被动技能，按攻击力百分比加成计算伤害并联动五行反应与四阶神兵圣兽演出
@@ -52,7 +61,8 @@ export class SkillExecutor {
     skillId: string,
     casterPos: Point,
     hero: HeroEntity,
-    targetPos?: Point
+    targetPos?: Point,
+    options?: SkillExecuteOptions
   ): SkillExecutionResult | null {
     const skill = getSkill(skillId)
     if (!skill) {
@@ -60,13 +70,14 @@ export class SkillExecutor {
       return null
     }
 
-    // 检查冷却
-    if (!this.skillManager.canUseSkill(skillId)) {
-      return null
+    // 检查冷却（协同零冷却触发可跳过）
+    if (!options?.ignoreCooldown) {
+      if (!this.skillManager.canUseSkill(skillId)) {
+        return null
+      }
+      // 触发冷却
+      this.skillManager.triggerCooldown(skillId)
     }
-
-    // 触发冷却
-    this.skillManager.triggerCooldown(skillId)
 
     // 主动大招播放四阶神兵视效递进（八卦起手阵 / 0.35s微暗聚焦 / 名将诗号Cut-in / 五行圣兽法相）
     if (skill.type === 'active') {
@@ -75,8 +86,16 @@ export class SkillExecutor {
       SoundFX.gong(0.3)
     }
 
+    const effectiveEffect: SkillEffect = {
+      ...skill.effect,
+      range: skill.effect.range
+        ? Math.round(skill.effect.range * (options?.rangeMultiplier ?? 1))
+        : skill.effect.range,
+      attackMultiplier: (skill.effect.attackMultiplier ?? 1.0) * (options?.damageMultiplier ?? 1)
+    }
+
     // 根据效果类型执行
-    const result = this.executeEffect(skill, skill.effect, casterPos, hero, targetPos)
+    const result = this.executeEffect(skill, effectiveEffect, casterPos, hero, targetPos)
 
     // 播放技能特效
     this.playSkillEffect(skill, casterPos, hero, targetPos)

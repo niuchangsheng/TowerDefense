@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { TroopConfig, DeployedTroop, Point } from '@/types'
-import { InkColor, InkRadius, inkText, InkText } from '@/ui/InkTheme'
+import { InkColor } from '@/ui/InkTheme'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
 
 /**
@@ -25,9 +25,13 @@ export class TroopEntity extends Phaser.GameObjects.Container {
 
     InkSilhouetteRenderer.init(scene)
 
-    // 1. 地面青铜微型地钉与水墨战阵阴影
-    const shadow = scene.add.ellipse(0, 12, 22, 5, 0x000000, 0.16)
-    this.add(shadow)
+    // 1. 地面水墨战阵圆座与微阴影（无常驻文字名签，按住查看详情）
+    const baseG = scene.add.graphics()
+    baseG.fillStyle(0x000000, 0.14)
+    baseG.fillEllipse(0, 10, 24, 6)
+    baseG.lineStyle(1, InkColor.ink, 0.25)
+    baseG.strokeEllipse(0, 10, 22, 5)
+    this.add(baseG)
 
     // 2. 兵人剪影（紧凑适配 40px 格子）
     const textureKey = this.getTroopTextureKey(troop.type)
@@ -35,24 +39,7 @@ export class TroopEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(this.baseSpriteScale)
     this.add(this.warriorSprite)
 
-    // 3. 兵种微型名签（紧凑置于底部 y = 14，完全收敛在 40px 格子内）
-    const nameText = inkText(scene, 0, 14, troop.name, {
-      size: 9,
-      color: InkText.wash,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const nameBg = scene.add.graphics()
-    const nw = nameText.width + 6
-    const nh = nameText.height + 1
-    nameBg.fillStyle(InkColor.paperPanel, 0.9)
-    nameBg.fillRoundedRect(-nw / 2, 14 - nh / 2, nw, nh, InkRadius.sm)
-    nameBg.lineStyle(1, InkColor.ink, 0.4)
-    nameBg.strokeRoundedRect(-nw / 2, 14 - nh / 2, nw, nh, InkRadius.sm)
-    this.add([nameBg, nameText])
-
-    // 4. 范围指示器
+    // 3. 范围指示器
     this.rangeIndicator = scene.add.graphics()
     this.addAt(this.rangeIndicator, 0)
     this.hideRangeIndicator()

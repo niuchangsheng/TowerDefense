@@ -173,9 +173,24 @@ export class BattleSystem {
     this.heroBattleManager.setMilitarySituationManager(this.militarySituationManager)
     this.heroBattleManager.setWeatherSystem(this.weatherSystem)
 
-    // 监听五行相生反应触发，按【相生共鸣取优法则】80%/20% 拆算归属与协同记次
-    ElementalReactionManager.getInstance(scene, this.enemyManager).setOnReactionTriggered((rxRes) => {
+    // 监听五行相生反应触发，按【相生共鸣取优法则】80%/20% 拆算归属与协同记次，并响应《草船借箭》
+    const reactionMgr = ElementalReactionManager.getInstance(scene, this.enemyManager)
+    reactionMgr.setOnReactionTriggered((rxRes) => {
       this.heroBattleManager.recordReactionContribution(rxRes)
+      if (this.augmentManager.hasSpecialAugment('aug_grass_boats')) {
+        this.heroBattleManager.reduceAllActiveSkillCooldowns(1200)
+        this.augmentManager.addEnergy(8)
+      }
+    })
+
+    // 监听 Boss【五行铁壁】击穿：灌注 35% 军令能量，并响应《八门金锁》（削夺 40% 三抗 + 重置全军主动战法 CD）
+    reactionMgr.setOnBossAegisShattered((enemy) => {
+      this.augmentManager.addEnergy(35)
+      if (this.augmentManager.hasSpecialAugment('aug_bagua_miracle')) {
+        enemy.applyArmorBreak?.(10000, 0.40)
+        enemy.applyHeavy?.(10000, 0.40, 0.40)
+        this.heroBattleManager.resetAllActiveSkillCooldowns()
+      }
     })
 
     // 初始化兵种战斗管理

@@ -87,8 +87,6 @@ export default class HeroListScene extends Phaser.Scene {
   private initialHeroId: string | null = null
   private inspectedStar: number | null = null
   private sandboxTier: 1 | 2 | 3 | 4 = 1
-  private activeSkillExpanded = false
-  private passiveSkillExpanded = false
   private heroCards: Phaser.GameObjects.Container[] = []
   private detailPanel: Phaser.GameObjects.Container | null = null
   private equipmentManager: EquipmentManager
@@ -107,8 +105,6 @@ export default class HeroListScene extends Phaser.Scene {
     this.initialHeroId = data?.heroId || data?.returnHeroId || null
     this.selectedHeroId = null
     this.inspectedStar = null
-    this.activeSkillExpanded = false
-    this.passiveSkillExpanded = false
     this.heroCards = []
     this.detailPanel = null
   }
@@ -313,8 +309,6 @@ export default class HeroListScene extends Phaser.Scene {
   private selectHero(heroId: string): void {
     if (this.selectedHeroId !== heroId) {
       this.inspectedStar = null
-      this.activeSkillExpanded = false
-      this.passiveSkillExpanded = false
     }
     this.selectedHeroId = heroId
     this.updateCardSelection()
@@ -454,13 +448,12 @@ export default class HeroListScene extends Phaser.Scene {
       })
     )
 
-    const diffStones = Math.max(0, required - soulStones)
     const quickSub =
       hero.star < 5
         ? canUpgrade
-          ? `✨ 将魂已满 (${soulStones}/${required})，点击【${hero.star}★】按钮立即升至 ${hero.star + 1}★`
-          : `将魂 ${soulStones}/${required}（升 ${hero.star + 1}★ 还差 ${diffStones} 碎片 · 点击星级免费领传记碎片）`
-        : `★ 已满 5★  ·  点击【Lv.${hero.level} 武道${realmName}】或【？ 属性明细】可查看数值构成`
+          ? `将魂充盈 (${soulStones}/${required}) · 点击星级晋升`
+          : `将魂 ${soulStones}/${required} · 点击星级领传记将魂`
+        : '五曜将星圆满'
     panel.add(
       inkText(this, 104, y + 48, quickSub, {
         size: 13,
@@ -468,7 +461,7 @@ export default class HeroListScene extends Phaser.Scene {
       })
     )
 
-    const statDetailBtn = createInkButton(this, 783, y + 48, 82, 22, '？ 属性明细', {
+    const statDetailBtn = createInkButton(this, 783, y + 48, 82, 22, '属性构成', {
       fill: InkColor.paperDeep,
       hoverFill: 0xc5b795,
       textColor: InkText.wash,
@@ -595,7 +588,7 @@ export default class HeroListScene extends Phaser.Scene {
       y - 12,
       136,
       22,
-      '🛠️ 前往军备工坊 ▸',
+      '铸剑炼石坊 ▸',
       {
         fill: InkColor.paperDeep,
         hoverFill: 0xc5b795,
@@ -755,7 +748,7 @@ export default class HeroListScene extends Phaser.Scene {
         y - 12,
         152,
         22,
-        `🎴 锦囊《${heroAug.name}》`,
+        `本命策《${heroAug.name}》`,
         {
           fill: InkColor.paperDeep,
           hoverFill: 0xc5b795,
@@ -772,7 +765,7 @@ export default class HeroListScene extends Phaser.Scene {
       panel.add(augBtn)
     }
 
-    const sandboxBtn = createInkButton(this, 754, y - 12, 136, 22, '⚔️ 技能演武预览', {
+    const sandboxBtn = createInkButton(this, 754, y - 12, 136, 22, '◆ 演武沙盒 ◆', {
       fill: InkColor.cinnabar,
       hoverFill: 0xb2362e,
       textColor: InkText.paper,
@@ -795,17 +788,17 @@ export default class HeroListScene extends Phaser.Scene {
       focus => this.showSkillDetailDialog(hero, focus)
     )
 
-    // 下半部：当前技能状态（左：主动技能 | 右：被动技能）
+    // 下半部：当前技能状态（左：主动战法 | 右：被动特质，严守固定高度不向上遮挡进化图）
     const activeSkill = getSkill(hero.activeSkillId) as any
     const passiveSkill = getSkill(hero.passiveSkillId) as any
-    const { resCfg, artShortName, ultShortName, hasStar3Trait } = evoState
+    const { resCfg, ultShortName, hasStar3Trait } = evoState
 
     const statusY = evoState.bottomY + 10
     const statusW = 394
     const statusH = 132
     const statusGap = 12
 
-    // ---------- 左卡：【⚔️ 主动技能】 ----------
+    // ---------- 左卡：【主动战法】 ----------
     const actX = 24
     let currentActiveEffect = (activeSkill?.description || '造成五行战法伤害').replace(/\n/g, ' ')
     if (ultUnlocked && resCfg?.dualLv5UltimateDescription) {
@@ -813,27 +806,20 @@ export default class HeroListScene extends Phaser.Scene {
     } else if (isExclusiveEquipped && resCfg?.baseEffectDescription) {
       currentActiveEffect = resCfg.baseEffectDescription.replace(/\n/g, ' ')
     }
-    const isActiveLong = currentActiveEffect.length > 44
-    const actExpandDelta = this.activeSkillExpanded && isActiveLong ? 62 : 0
-    const actTopY = statusY - actExpandDelta
-    const actCardH = statusH + actExpandDelta
 
     const actBg = this.add.rectangle(
       Math.round(actX + statusW / 2),
-      Math.round(actTopY + actCardH / 2),
+      Math.round(statusY + statusH / 2),
       statusW,
-      actCardH,
-      this.activeSkillExpanded ? InkColor.paper : InkColor.paperDeep,
-      this.activeSkillExpanded ? 0.98 : 0.88
+      statusH,
+      InkColor.paperDeep,
+      0.88
     )
-    actBg.setStrokeStyle(
-      this.activeSkillExpanded ? 2 : 1.5,
-      isExclusiveEquipped || this.activeSkillExpanded ? InkColor.cinnabar : InkColor.ink
-    )
+    actBg.setStrokeStyle(1.5, isExclusiveEquipped ? InkColor.cinnabar : InkColor.ink)
     panel.add(actBg)
 
     panel.add(
-      inkText(this, actX + 12, actTopY + 15, '⚔️ 主动技能', {
+      inkText(this, actX + 12, statusY + 16, '【主动战法】', {
         size: 13,
         color: InkText.cinnabar,
         bold: true
@@ -841,17 +827,17 @@ export default class HeroListScene extends Phaser.Scene {
     )
 
     const activeTierBadge = ultUnlocked
-      ? '🐉 阶IV·圣兽大招'
+      ? '阶IV·圣兽法相'
       : hasGemResonance
-        ? '✨ 阶III·灵石共鸣'
+        ? '阶III·灵石共鸣'
         : isExclusiveEquipped
-          ? '🔥 阶II·神兵觉醒'
+          ? '阶II·神兵觉醒'
           : '阶I·原始战法'
     panel.add(
       inkText(
         this,
         actX + statusW - 12,
-        actTopY + 15,
+        statusY + 16,
         `${activeTierBadge} · CD ${activeSkill?.cooldown || 8}s`,
         {
           size: 12,
@@ -866,46 +852,18 @@ export default class HeroListScene extends Phaser.Scene {
       ? `${activeSkill?.name || '主动技'} · 【${ultShortName}】`
       : isExclusiveEquipped
         ? `${activeSkill?.name || '主动技'}（神兵觉醒）`
-        : `${activeSkill?.name || '主动战法'}（原始战法）`
+        : `${activeSkill?.name || '主动战法'}`
     panel.add(
-      inkText(this, actX + 12, actTopY + 37, displayActiveName, {
+      inkText(this, actX + 12, statusY + 40, displayActiveName, {
         size: 15,
         color: InkText.strong,
         bold: true
       })
     )
 
-    if (isActiveLong) {
-      const expandActBtn = createInkButton(
-        this,
-        actX + statusW - 38,
-        actTopY + 37,
-        54,
-        20,
-        this.activeSkillExpanded ? '收起 ▴' : '展开 ▾',
-        {
-          fill: InkColor.paperPanel,
-          hoverFill: 0xc5b795,
-          textColor: InkText.cinnabar,
-          fontSize: 12,
-          stroke: InkColor.cinnabar,
-          onClick: () => {
-            this.activeSkillExpanded = !this.activeSkillExpanded
-            this.updateDetailPanel(hero.id)
-          }
-        }
-      )
-      panel.add(expandActBtn)
-    }
-
-    const shownActiveDesc =
-      this.activeSkillExpanded || !isActiveLong
-        ? currentActiveEffect
-        : `${currentActiveEffect.slice(0, 43)}…`
-
     panel.add(
-      inkText(this, actX + 12, actTopY + 52, shownActiveDesc, {
-        size: 13,
+      inkText(this, actX + 12, statusY + 56, currentActiveEffect, {
+        size: 12,
         color: InkText.ink,
         originX: 0,
         originY: 0,
@@ -914,92 +872,37 @@ export default class HeroListScene extends Phaser.Scene {
       })
     )
 
-    const nextHintBg = this.add.rectangle(
-      Math.round(actX + statusW / 2),
-      actTopY + actCardH - 16,
-      statusW - 16,
-      22,
-      InkColor.paperPanel,
-      0.75
-    )
-    panel.add(nextHintBg)
-
-    const nextActiveStepText = !isExclusiveEquipped
-      ? `▶ 下一阶：佩带【${artShortName}】觉醒神兵战法`
-      : !hasGemResonance
-        ? '▶ 下一阶：神兵槽镶嵌 2★同源 / 4★相生宝石'
-        : !ultUnlocked
-          ? '▶ 下一阶：升至 5★ 并嵌双 Lv.5 宝石解锁大招'
-          : '★ 已达最高境界 · 四阶圣兽大招已激活'
-    panel.add(
-      inkText(this, actX + 14, actTopY + actCardH - 16, nextActiveStepText, {
-        size: 12,
-        color: ultUnlocked ? InkText.green : '#a66300',
-        bold: true
-      })
-    )
-
-    // ---------- 右卡：【🛡️ 被动技能（基础被动 + 3★本命特质）】 ----------
+    // ---------- 右卡：【被动特质（基础被动 + 3★本命特质）】 ----------
     const pasX = 24 + statusW + statusGap
     const pas1Desc = (passiveSkill?.description || '常驻增益').replace(/\n/g, ' ')
     const traitName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '')
     const traitDesc = (cfg?.star3TraitDesc || '3★觉醒专属机制').replace(/\n/g, ' ')
-    const isPassiveLong = pas1Desc.length > 27 || traitDesc.length > 27
-    const pasExpandDelta = this.passiveSkillExpanded && isPassiveLong ? 68 : 0
-    const pasTopY = statusY - pasExpandDelta
-    const pasCardH = statusH + pasExpandDelta
 
     const pasBg = this.add.rectangle(
       Math.round(pasX + statusW / 2),
-      Math.round(pasTopY + pasCardH / 2),
+      Math.round(statusY + statusH / 2),
       statusW,
-      pasCardH,
-      this.passiveSkillExpanded ? InkColor.paper : InkColor.paperDeep,
-      this.passiveSkillExpanded ? 0.98 : 0.88
+      statusH,
+      InkColor.paperDeep,
+      0.88
     )
-    pasBg.setStrokeStyle(
-      this.passiveSkillExpanded ? 2 : 1.5,
-      hasStar3Trait || this.passiveSkillExpanded ? 0x8e24aa : InkColor.ink
-    )
+    pasBg.setStrokeStyle(1.5, hasStar3Trait ? 0x8e24aa : InkColor.ink)
     panel.add(pasBg)
 
     panel.add(
-      inkText(this, pasX + 12, pasTopY + 15, '🛡️ 被动技能', {
+      inkText(this, pasX + 12, statusY + 16, '【被动特质】', {
         size: 13,
-        color: '#6a1b9a',
+        color: InkText.strong,
         bold: true
       })
     )
-
-    if (isPassiveLong) {
-      const expandPasBtn = createInkButton(
-        this,
-        pasX + 124,
-        pasTopY + 15,
-        54,
-        20,
-        this.passiveSkillExpanded ? '收起 ▴' : '展开 ▾',
-        {
-          fill: InkColor.paperPanel,
-          hoverFill: 0xc5b795,
-          textColor: '#6a1b9a',
-          fontSize: 12,
-          stroke: 0x8e24aa,
-          onClick: () => {
-            this.passiveSkillExpanded = !this.passiveSkillExpanded
-            this.updateDetailPanel(hero.id)
-          }
-        }
-      )
-      panel.add(expandPasBtn)
-    }
 
     panel.add(
       inkText(
         this,
         pasX + statusW - 12,
-        pasTopY + 15,
-        hasStar3Trait ? '双被动全部激活' : '1/2 已激活',
+        statusY + 16,
+        hasStar3Trait ? '双特质已觉醒' : '1/2 已激活',
         {
           size: 12,
           color: hasStar3Trait ? InkText.green : InkText.wash,
@@ -1009,56 +912,44 @@ export default class HeroListScene extends Phaser.Scene {
       )
     )
 
-    const shownPas1 =
-      this.passiveSkillExpanded || pas1Desc.length <= 27
-        ? pas1Desc
-        : `${pas1Desc.slice(0, 26)}…`
     panel.add(
-      inkText(this, pasX + 12, pasTopY + 38, `① 【${passiveSkill?.name || '基础被动'}】`, {
+      inkText(this, pasX + 12, statusY + 38, `① 【${passiveSkill?.name || '基础被动'}】`, {
         size: 13,
         color: InkText.strong,
         bold: true
       })
     )
     panel.add(
-      inkText(this, pasX + statusW - 12, pasTopY + 38, '✓ 常驻生效', {
+      inkText(this, pasX + statusW - 12, statusY + 38, '常驻', {
         size: 12,
         color: InkText.green,
         bold: true,
         originX: 1
       })
     )
-    const pas1TextObj = inkText(this, pasX + 14, pasTopY + 49, shownPas1, {
-      size: 12,
-      color: InkText.ink,
-      originX: 0,
-      originY: 0,
-      wrapWidth: statusW - 28,
-      lineSpacing: 2
-    })
-    panel.add(pas1TextObj)
+    panel.add(
+      inkText(this, pasX + 14, statusY + 49, pas1Desc, {
+        size: 12,
+        color: InkText.ink,
+        originX: 0,
+        originY: 0,
+        wrapWidth: statusW - 28,
+        lineSpacing: 2
+      })
+    )
 
-    const divOffsetY = this.passiveSkillExpanded
-      ? Math.round(Math.max(82, 54 + pas1TextObj.height + 6))
-      : 75
     const divLine = this.add.rectangle(
       Math.round(pasX + statusW / 2),
-      pasTopY + divOffsetY,
+      statusY + 78,
       statusW - 24,
       1,
       InkColor.inkFaint,
-      0.4
+      0.35
     )
     panel.add(divLine)
 
-    const shownTrait =
-      this.passiveSkillExpanded || traitDesc.length <= 27
-        ? traitDesc
-        : `${traitDesc.slice(0, 26)}…`
-
-    const traitTitleY = divOffsetY + 16
     panel.add(
-      inkText(this, pasX + 12, pasTopY + traitTitleY, `② 【${traitName}】`, {
+      inkText(this, pasX + 12, statusY + 92, `② 【${traitName}】`, {
         size: 13,
         color: hasStar3Trait ? InkText.cinnabar : InkText.wash,
         bold: true
@@ -1068,8 +959,8 @@ export default class HeroListScene extends Phaser.Scene {
       inkText(
         this,
         pasX + statusW - 12,
-        pasTopY + traitTitleY,
-        hasStar3Trait ? '✓ 3★已觉醒' : '🔒 需3★',
+        statusY + 92,
+        hasStar3Trait ? '3★觉醒' : '需3★',
         {
           size: 12,
           color: hasStar3Trait ? InkText.cinnabar : '#a66300',
@@ -1079,7 +970,7 @@ export default class HeroListScene extends Phaser.Scene {
       )
     )
     panel.add(
-      inkText(this, pasX + 14, pasTopY + traitTitleY + 11, shownTrait, {
+      inkText(this, pasX + 14, statusY + 103, traitDesc, {
         size: 12,
         color: hasStar3Trait ? InkText.ink : InkText.wash,
         originX: 0,

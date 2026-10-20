@@ -139,12 +139,12 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private renderTabs(): void {
     const tabs: TabDef[] = [
       { key: 'all', title: '全部' },
-      { key: '五行异变策', title: '🔥 五行异变' },
-      { key: '相生连环策', title: '🔗 相生连环' },
-      { key: '攻防逆转策', title: '☯️ 攻防逆转' },
-      { key: '奇谋战法策', title: '⚡ 奇谋战法' },
-      { key: '观星借天策', title: '🌌 观星借天' },
-      { key: 'repeatable', title: '♾️ 无尽精进' }
+      { key: '五行异变策', title: '五行异变' },
+      { key: '相生连环策', title: '相生连环' },
+      { key: '攻防逆转策', title: '攻防逆转' },
+      { key: '奇谋战法策', title: '奇谋战法' },
+      { key: '观星借天策', title: '观星借天' },
+      { key: 'repeatable', title: '无尽精进' }
     ]
 
     let tabX = 32
@@ -158,9 +158,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       const isActive = this.currentTab === tab.key
       const count = this.getTabCount(tab.key)
       const label = `${tab.title} (${count})`
-      const btnW = tab.key === 'all' ? 88 : 122
+      const btnW = tab.key === 'all' ? 88 : 114
 
-      const btn = createInkButton(this, tabX + btnW / 2, tabY, btnW, 30, label, {
+      const btn = createInkButton(this, Math.round(tabX + btnW / 2), tabY, btnW, 30, label, {
         fill: isActive ? InkColor.cinnabar : InkColor.paperDeep,
         hoverFill: isActive ? 0xb53a32 : InkColor.paperPanel,
         textColor: isActive ? InkText.paper : InkText.ink,
@@ -185,11 +185,11 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     const simDrawBtn = createInkButton(
       this,
-      1092,
+      1088,
       tabY,
-      138,
+      128,
       30,
-      '🎲 模拟三选一',
+      '模拟拆策',
       {
         fill: 0x8a5a14,
         hoverFill: 0xa06b1e,
@@ -202,9 +202,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     const simStatusBtn = createInkButton(
       this,
-      1208,
+      1204,
       tabY,
-      80,
+      88,
       30,
       `已选(${simPickedCount})`,
       {
@@ -340,11 +340,11 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       const isAct = this.selectedWuXingFilter === wf.key
       const wxTheme = wf.key !== 'all' ? INK_WUXING[wf.key] : null
       const pillW = wf.key === 'all' ? 48 : 42
-      const pill = createInkButton(this, fx + pillW / 2, 20, pillW, 24, wf.label, {
+      const pill = createInkButton(this, Math.round(fx + pillW / 2), 20, pillW, 24, wf.label, {
         fill: isAct ? InkColor.cinnabar : wxTheme ? wxTheme.fill : InkColor.paperPanel,
         hoverFill: isAct ? 0xb53a32 : InkColor.paper,
         textColor: isAct ? '#ffffff' : wxTheme ? wxTheme.text : InkText.ink,
-        fontSize: 11.5,
+        fontSize: 12,
         stroke: isAct ? 0xd4af37 : wxTheme ? wxTheme.border : InkColor.inkFaint,
         onClick: () => {
           SoundFX.thud(0.15)
@@ -462,7 +462,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     // 第一行：大字锦囊名 + 四字词头 + 右上角契合标签
     const nameTxt = inkText(this, 14, 22, `《${aug.name}》`, {
-      size: 16.5,
+      size: 16,
       color: InkText.strong,
       bold: true
     })
@@ -480,7 +480,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     const affinTag = this.getShortAffinityTag(aug)
     const affinRight = inkText(this, w - 12, 22, affinTag, {
-      size: 11,
+      size: 12,
       color: style.text,
       bold: true,
       originX: 1
@@ -614,7 +614,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
           34,
           124,
           28,
-          `📜 查看${hCfg.name} →`,
+          `查看${hCfg.name} →`,
           {
             fill: InkColor.paperDeep,
             hoverFill: InkColor.cinnabar,
@@ -633,7 +633,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     // 标题下方 1 行浅墨三国典故题跋（点到即止，不喧宾夺主）
     const loreOneLine = aug.historicalLore || aug.subtitle || ''
-    const loreTxt = inkText(this, leftPad + 2, 72, `📜 “${loreOneLine}”`, {
+    const loreTxt = inkText(this, leftPad + 2, 72, `“${loreOneLine}”`, {
       size: 13,
       color: InkText.faint
     })
@@ -659,7 +659,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.detailContainer.add(effectBg)
 
     const effectTag = this.add.rectangle(leftPad + 54, effectBoxY + 24, 92, 24, style.badgeBg, 0.92)
-    const effectTagTxt = inkText(this, leftPad + 54, effectBoxY + 24, '⚡ 核心效果', {
+    const effectTagTxt = inkText(this, leftPad + 54, effectBoxY + 24, '核心效果', {
       size: 12,
       color: '#ffffff',
       bold: true,
@@ -670,7 +670,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     if (aug.targetDimension) {
       const dimLabel = inkText(this, detailW - leftPad - 16, effectBoxY + 24, aug.targetDimension, {
-        size: 12.5,
+        size: 12,
         color: style.text,
         bold: true,
         originX: 1
@@ -681,7 +681,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     // 大字精炼效果（去除冗长公式括号与“改写后”前缀，一眼看懂爽点）
     const coreEffectStr = this.getConciseCoreEffect(aug)
     const coreEffectTxt = inkText(this, leftPad + 18, effectBoxY + 46, coreEffectStr, {
-      size: 15.5,
+      size: 15,
       color: InkText.strong,
       bold: true,
       originY: 0,
@@ -716,21 +716,21 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     const quickCards = [
       {
-        icon: '🤝 契合阵容',
+        icon: '◆ 契合阵容',
         main: this.getShortAffinityTag(aug),
         sub: this.getAffinitySubNote(aug),
         stroke: style.stroke,
         color: style.text
       },
       {
-        icon: '🌦️ 最佳天时',
+        icon: '◆ 最佳天时',
         main: this.getShortWeatherTitle(aug),
         sub: this.getShortWeatherSub(aug),
         stroke: 0x255c8a,
         color: '#1c496e'
       },
       {
-        icon: '👹 专克强敌',
+        icon: '◆ 专克强敌',
         main: this.getShortBossTitle(aug),
         sub: this.getShortBossSub(aug),
         stroke: InkColor.cinnabar,
@@ -739,14 +739,14 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     ]
 
     quickCards.forEach((qc, i) => {
-      const cx = leftPad + i * (colW + colGap) + colW / 2
-      const cy = gridY + colH / 2
+      const cx = Math.round(leftPad + i * (colW + colGap) + colW / 2)
+      const cy = Math.round(gridY + colH / 2)
 
       const cBg = this.add.rectangle(cx, cy, colW, colH, InkColor.paperDeep, 0.52)
       cBg.setStrokeStyle(1.5, qc.stroke, 0.55)
 
       const headerTxt = inkText(this, cx, gridY + 24, qc.icon, {
-        size: 12.5,
+        size: 12,
         color: InkText.faint,
         bold: true,
         originX: 0.5
@@ -785,9 +785,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.detailContainer.add(chainBg)
 
     const isChainCategory = aug.stratagemCategory === '相生连环策' && !aug.repeatable
-    const chainLabelStr = isChainCategory ? '🔗 相生五环：' : `📚 同系奇谋：`
+    const chainLabelStr = isChainCategory ? '◆ 相生五环：' : '◆ 同系奇谋：'
     const chainLabel = inkText(this, leftPad + 14, chainBoxY + chainBoxH / 2, chainLabelStr, {
-      size: 12.5,
+      size: 12,
       color: InkText.strong,
       bold: true
     })
@@ -806,7 +806,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       const isCur = peer.id === aug.id
       const peerBtn = createInkButton(
         this,
-        px + btnW / 2,
+        Math.round(px + btnW / 2),
         chainBoxY + chainBoxH / 2,
         btnW,
         28,
@@ -815,7 +815,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
           fill: isCur ? InkColor.cinnabar : InkColor.paperPanel,
           hoverFill: isCur ? 0xb53a32 : InkColor.paper,
           textColor: isCur ? '#ffffff' : InkText.ink,
-          fontSize: 11.5,
+          fontSize: 12,
           stroke: isCur ? 0xd4af37 : style.stroke,
           onClick: () => {
             if (peer.id === aug.id) return
@@ -841,7 +841,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       return `${aug.wuXingRequirement.map(wx => INK_WUXING[wx]?.label || wx).join(' + ')}系共鸣`
     }
     if (aug.repeatable) {
-      return '♾️ 无限叠加'
+      return '无限叠加'
     }
     return '全阵容通用'
   }
@@ -889,7 +889,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     if (ef.attackPercentBonus) {
       pills.push({
-        text: `⚔️ 攻击力 +${Math.round(ef.attackPercentBonus * 100)}%`,
+        text: `攻击力 +${Math.round(ef.attackPercentBonus * 100)}%`,
         bg: 0xfbeee9,
         stroke: 0x9e2b25,
         color: '#9e2b25'
@@ -897,7 +897,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.attackSpeedBonus) {
       pills.push({
-        text: `⚡ 攻速 +${Math.round(ef.attackSpeedBonus * 100)}%`,
+        text: `攻速 +${Math.round(ef.attackSpeedBonus * 100)}%`,
         bg: 0xebf2f7,
         stroke: 0x255c8a,
         color: '#1c496e'
@@ -905,7 +905,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.attackRangeBonus) {
       pills.push({
-        text: `🎯 射程 +${ef.attackRangeBonus}px`,
+        text: `射程 +${ef.attackRangeBonus}px`,
         bg: 0xeef5f0,
         stroke: 0x2e6b47,
         color: '#235739'
@@ -913,7 +913,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.critRateBonus) {
       pills.push({
-        text: `🎯 暴击率 +${Math.round(ef.critRateBonus * 100)}%`,
+        text: `暴击率 +${Math.round(ef.critRateBonus * 100)}%`,
         bg: 0xf8f1e4,
         stroke: 0xa06b1e,
         color: '#875714'
@@ -921,7 +921,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.critDamageBonus) {
       pills.push({
-        text: `💥 暴击伤害 +${Math.round(ef.critDamageBonus * 100)}%`,
+        text: `暴击伤害 +${Math.round(ef.critDamageBonus * 100)}%`,
         bg: 0xf8f1e4,
         stroke: 0xa06b1e,
         color: '#875714'
@@ -929,7 +929,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.damageIncreaseBonus) {
       pills.push({
-        text: `🔥 全军增伤 +${Math.round(ef.damageIncreaseBonus * 100)}%`,
+        text: `全军增伤 +${Math.round(ef.damageIncreaseBonus * 100)}%`,
         bg: 0xeef5f0,
         stroke: 0x2e6b47,
         color: '#235739'
@@ -937,7 +937,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.reactionDamageMultiplier) {
       pills.push({
-        text: `🔗 相生伤害 +${Math.round(ef.reactionDamageMultiplier * 100)}%`,
+        text: `相生伤害 +${Math.round(ef.reactionDamageMultiplier * 100)}%`,
         bg: 0xeef5f0,
         stroke: 0x2e6b47,
         color: '#235739'
@@ -945,7 +945,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.vulnerabilityBonus) {
       pills.push({
-        text: `🩸 敌军易伤 +${Math.round(ef.vulnerabilityBonus * 100)}%`,
+        text: `敌军易伤 +${Math.round(ef.vulnerabilityBonus * 100)}%`,
         bg: 0xf3eef8,
         stroke: 0x6b3fa0,
         color: '#563082'
@@ -953,7 +953,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.costGainBonus) {
       pills.push({
-        text: `🪙 军费获取 +${Math.round(ef.costGainBonus * 100)}%`,
+        text: `军费获取 +${Math.round(ef.costGainBonus * 100)}%`,
         bg: 0xf8f1e4,
         stroke: 0xa06b1e,
         color: '#875714'
@@ -961,7 +961,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (ef.baseMaxHealthBonus) {
       pills.push({
-        text: `🏯 城防上限 +${ef.baseMaxHealthBonus}`,
+        text: `城防上限 +${ef.baseMaxHealthBonus}`,
         bg: 0xeef5f0,
         stroke: 0x2e6b47,
         color: '#235739'
@@ -969,7 +969,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (aug.id === 'aug_wooden_ox') {
       pills.push({
-        text: '🎲 免费易策令 +2',
+        text: '免费易策令 +2',
         bg: 0xf8f1e4,
         stroke: 0xa06b1e,
         color: '#875714'
@@ -978,7 +978,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     if (pills.length === 0) {
       pills.push({
-        text: `✨ ${aug.mechanismTitle || '专属机制质变'}`,
+        text: `${aug.mechanismTitle || '专属机制质变'}`,
         bg: 0xfbf5e6,
         stroke: 0xa0782f,
         color: '#875714'

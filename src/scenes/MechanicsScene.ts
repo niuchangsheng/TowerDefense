@@ -206,7 +206,7 @@ export default class MechanicsScene extends Phaser.Scene {
       renderTab()
 
       const sealChar = inkText(this, -tabW / 2 + 20, 0, tabDef.seal, {
-        size: 11,
+        size: 12,
         color: '#ffffff',
         bold: true,
         originX: 0.5,
@@ -222,7 +222,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const subTxt = inkText(this, -tabW / 2 + 106, 0, tabDef.subtitle, {
-        size: 9.5,
+        size: 12,
         color: InkText.faint,
         originX: 0,
         originY: 0.5
@@ -324,7 +324,7 @@ export default class MechanicsScene extends Phaser.Scene {
       originY: 0.5
     })
     const sub = inkText(this, 0, -h / 2 + 40, '点击各行法印 · 联动展开状态与双向相生', {
-      size: 10.5,
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0.5,
@@ -350,7 +350,7 @@ export default class MechanicsScene extends Phaser.Scene {
       h / 2 - 20,
       '2.5s附着 · 1.5s ICD · 160px阵脉+35% · 相生不抹除',
       {
-        size: 11,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originX: 0.5,
@@ -434,7 +434,7 @@ export default class MechanicsScene extends Phaser.Scene {
           })
 
           const durationTag = inkText(this, cardW / 2 - 16, -18, `附着时长：${item.duration}`, {
-            size: 11.5,
+            size: 12,
             color: InkText.faint,
             originX: 1,
             originY: 0.5
@@ -450,7 +450,7 @@ export default class MechanicsScene extends Phaser.Scene {
 
           // 双向相生指引徽章
           const rxBadge1 = inkText(this, -cardW / 2 + 68, 24, `【生我】${detail.generatedBy.relationLabel} · ${detail.generatedBy.reaction.name}`, {
-            size: 11,
+            size: 12,
             color: WUXING_PALETTE[detail.generatedBy.partnerElement].hex,
             bold: true,
             originX: 0,
@@ -458,7 +458,7 @@ export default class MechanicsScene extends Phaser.Scene {
           })
 
           const rxBadge2 = inkText(this, -cardW / 2 + 370, 24, `【我生】${detail.generates.relationLabel} · ${detail.generates.reaction.name}`, {
-            size: 11,
+            size: 12,
             color: WUXING_PALETTE[detail.generates.partnerElement].hex,
             bold: true,
             originX: 0,
@@ -569,7 +569,7 @@ export default class MechanicsScene extends Phaser.Scene {
     )
 
     const summary1 = inkText(this, -cardW / 2 + 72, -12, `核心效果：${detail.status.summary}`, {
-      size: 12.5,
+      size: 12,
       color: InkText.strong,
       bold: true,
       originX: 0,
@@ -578,14 +578,14 @@ export default class MechanicsScene extends Phaser.Scene {
 
     const detailsStr = detail.status.details.slice(0, 2).join(' ｜ ')
     const details1 = inkText(this, -cardW / 2 + 18, 14, `机制细则：${detailsStr}`, {
-      size: 11,
+      size: 12,
       color: InkText.wash,
       originX: 0,
       originY: 0.5
     })
 
     const ruleText = inkText(this, -cardW / 2 + 18, 36, `铁律遵循：${detail.status.rules.join('  ● ')}`, {
-      size: 11,
+      size: 12,
       color: '#8a6230',
       bold: true,
       originX: 0,
@@ -616,7 +616,7 @@ export default class MechanicsScene extends Phaser.Scene {
       cardW / 2 - 18,
       -70,
       '双向无序等效 · 1.5s ICD · 相生不抹除底层状态',
-      { size: 10.5, color: InkText.faint, originX: 1, originY: 0.5 }
+      { size: 12, color: InkText.faint, originX: 1, originY: 0.5 }
     )
     card2.add([title2, sub2])
 
@@ -658,7 +658,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const sCombo = inkText(this, cfg.x - halfW / 2 + 12, -22, cfg.combo, {
-        size: 10.5,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -666,7 +666,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const sType = inkText(this, cfg.x - halfW / 2 + 12, -5, `质变：${cfg.rx.type}`, {
-        size: 10.5,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originX: 0,
@@ -674,7 +674,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const sSummary = inkText(this, cfg.x - halfW / 2 + 12, 16, cfg.rx.summary, {
-        size: 10,
+        size: 12,
         color: InkText.ink,
         wrapWidth: halfW - 24,
         originX: 0,
@@ -682,7 +682,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const sIcd = inkText(this, cfg.x - halfW / 2 + 12, 54, `内置CD：${cfg.rx.icd}`, {
-        size: 9.5,
+        size: 12,
         color: InkText.faint,
         originX: 0,
         originY: 0.5
@@ -706,15 +706,15 @@ export default class MechanicsScene extends Phaser.Scene {
       this,
       -cardW / 2 + 16,
       -10,
-      '◆ 160px 相生阵脉：两将距离 ≤ 160px 生成墨线，优先锁定搭档，衰减延缓30%，威力与破铁壁 +35%！',
-      { size: 10.5, color: InkText.wash, originX: 0, originY: 0.5 }
+      '◆ 160px 相生阵脉：两将距离 ≤ 160px 生成墨线，优先锁定搭档，衰减延缓30%，威力与破铁壁 +35%',
+      { size: 12, color: InkText.wash, originX: 0, originY: 0.5 }
     )
     const rule2 = inkText(
       this,
       -cardW / 2 + 16,
       10,
-      '◆ 相生共鸣取优：伤害基数取双将最高攻击力 + 另一将 25% 协同攻击，杜绝低攻散兵抢反应降伤！',
-      { size: 10.5, color: InkText.wash, originX: 0, originY: 0.5 }
+      '◆ 相生共鸣取优：伤害基数取双将最高攻击力 + 另一将 25% 协同攻击，杜绝低攻散兵抢反应降伤',
+      { size: 12, color: InkText.wash, originX: 0, originY: 0.5 }
     )
     card3.add([rule1, rule2])
     parent.add(card3)
@@ -728,8 +728,8 @@ export default class MechanicsScene extends Phaser.Scene {
     allBg.lineStyle(1.4, InkColor.ink, 0.7)
     allBg.strokeRoundedRect(-50, -14, 100, 28, 4)
     allBtn.add(allBg)
-    const allTxt = inkText(this, 0, 0, '👁 查看全部', {
-      size: 11,
+    const allTxt = inkText(this, 0, 0, '查看全部', {
+      size: 12,
       color: InkText.strong,
       bold: true,
       originX: 0.5,
@@ -765,7 +765,7 @@ export default class MechanicsScene extends Phaser.Scene {
       pill.add(pBg)
 
       const pTxt = inkText(this, 0, 0, `${el.label} · ${el.seal}`, {
-        size: 11,
+        size: 12,
         color: isSel ? '#ffffff' : elPal.hex,
         bold: true,
         originX: 0.5,
@@ -811,7 +811,7 @@ export default class MechanicsScene extends Phaser.Scene {
       0,
       '最终伤害 = [① 基础基数] × [② 攻击乘区] × [③ 增伤乘区] × [④ 易伤乘区] × [⑤ 暴击对抗] × [⑥ 护甲折算]',
       {
-        size: 12.5,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -820,7 +820,7 @@ export default class MechanicsScene extends Phaser.Scene {
     )
 
     const fNotice = inkText(this, cardW / 2 - 16, 0, '六步严格乘算 · 真伤直接跳过护甲', {
-      size: 11,
+      size: 12,
       color: InkText.faint,
       originX: 1,
       originY: 0.5
@@ -858,7 +858,7 @@ export default class MechanicsScene extends Phaser.Scene {
       cell.add(badge)
 
       const badgeTxt = inkText(this, -colW / 2 + 48, -cellH / 2 + 18, card.stepBadge, {
-        size: 10.5,
+        size: 12,
         color: '#ffffff',
         bold: true,
         originX: 0.5,
@@ -866,7 +866,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const titleTxt = inkText(this, -colW / 2 + 92, -cellH / 2 + 18, card.title, {
-        size: 12.5,
+        size: 12,
         color: card.textColor,
         bold: true,
         originX: 0,
@@ -874,7 +874,7 @@ export default class MechanicsScene extends Phaser.Scene {
       })
 
       const panelTxt = inkText(this, colW / 2 - 10, -cellH / 2 + 18, card.panelLabel, {
-        size: 10,
+        size: 12,
         color: InkText.faint,
         originX: 1,
         originY: 0.5
@@ -887,7 +887,7 @@ export default class MechanicsScene extends Phaser.Scene {
       cell.add(fBox)
 
       const formTxt = inkText(this, -colW / 2 + 16, -cellH / 2 + 44, `● 算法: ${card.formula}`, {
-        size: 10.5,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -896,14 +896,14 @@ export default class MechanicsScene extends Phaser.Scene {
 
       // 极简结算要点（不废话，点列短句）
       const p1 = inkText(this, -colW / 2 + 12, -cellH / 2 + 68, card.points[0], {
-        size: 9.5,
+        size: 12,
         color: InkText.ink,
         originX: 0,
         originY: 0.5
       })
 
-      const p2 = inkText(this, -colW / 2 + 12, -cellH / 2 + 88, card.points[1], {
-        size: 9.5,
+      const p2 = inkText(this, -colW / 2 + 12, -cellH / 2 + 92, card.points[1], {
+        size: 12,
         color: InkText.wash,
         originX: 0,
         originY: 0.5
@@ -931,7 +931,7 @@ export default class MechanicsScene extends Phaser.Scene {
     exContainer.add(exBadge)
 
     const exBadgeTxt = inkText(this, -cardW / 2 + 50, 0, '【实战演练】\n数值推导', {
-      size: 10,
+      size: 12,
       color: '#ffffff',
       bold: true,
       originX: 0.5,
@@ -944,7 +944,7 @@ export default class MechanicsScene extends Phaser.Scene {
       -10,
       '关羽战法斩击：180 (①基数) × 1.20 (②攻击+20%) × 1.35 (③阵脉+35%) × 1.50 (④瘫痪+50%) × 1.50 (⑤暴伤+50%) = 656.1 原始伤害',
       {
-        size: 10,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -956,9 +956,9 @@ export default class MechanicsScene extends Phaser.Scene {
       this,
       -cardW / 2 + 100,
       10,
-      '破甲与减免联动：未破甲(防100, 减免33.3%) → 437 落地伤 ｜ 金·裂破甲35%(防降至65, 减免降至24.5%) → 495 伤 (+13.3%) ｜ 真伤(减免0%) → 656 直穿！',
+      '破甲与减免联动：未破甲(防100, 减免33.3%) → 437 伤 ｜ 金·裂破甲35%(防65, 减免24.5%) → 495 伤 ｜ 真伤 → 656 直穿',
       {
-        size: 9.5,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originX: 0,
@@ -982,8 +982,8 @@ export default class MechanicsScene extends Phaser.Scene {
     r1Bg.lineStyle(1.2, InkColor.cinnabar, 0.8)
     r1Bg.strokeRoundedRect(-cardW / 2, -ruleH / 2, ruleBoxW, ruleH, 4)
 
-    const r1Txt = inkText(this, -cardW / 2 + 14, 0, '◆ 铁律 ① 局外上限 ≤ +50%：武将星级/神兵/宝石累加总增益封顶 +50%，保下限定上限', {
-      size: 10,
+    const r1Txt = inkText(this, -cardW / 2 + 14, 0, '◆ 铁律 ① 局外上限 ≤ +50%：武将星级/神兵/宝石累加总增益封顶 +50%', {
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0,
@@ -998,8 +998,8 @@ export default class MechanicsScene extends Phaser.Scene {
     r2Bg.lineStyle(1.2, InkColor.ink, 0.8)
     r2Bg.strokeRoundedRect(-cardW / 2 + ruleBoxW + 16, -ruleH / 2, ruleBoxW, ruleH, 4)
 
-    const r2Txt = inkText(this, -cardW / 2 + ruleBoxW + 30, 0, '◆ 铁律 ② 敌方抗性保底 ≥ 40%：防御/韧性/刚毅削减最终生效值不得低于初始值 40%，严禁木桩', {
-      size: 10,
+    const r2Txt = inkText(this, -cardW / 2 + ruleBoxW + 30, 0, '◆ 铁律 ② 敌方抗性保底 ≥ 40%：防御/韧性/刚毅削减生效值不得低于初始值 40%', {
+      size: 12,
       color: InkText.strong,
       bold: true,
       originX: 0,
@@ -1015,7 +1015,7 @@ export default class MechanicsScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, cardW, 28, InkColor.paperPanel, 0.85)
     bg.setStrokeStyle(1.2, InkColor.inkFaint, 0.45)
     const txt = inkText(this, 0, 0, text, {
-      size: 11.5,
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0.5,
