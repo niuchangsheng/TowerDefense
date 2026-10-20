@@ -1,6 +1,12 @@
 import Phaser from 'phaser'
 import { Enemy, Point } from '@/types'
-import { InkColor, INK_WUXING, inkText } from '@/ui/InkTheme'
+import {
+  InkColor,
+  INK_WUXING,
+  inkText,
+  drawStatusCountdownSeal,
+  drawTorsoStatusMotifs
+} from '@/ui/InkTheme'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
 
@@ -37,6 +43,9 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   private burnTimer?: Phaser.Time.TimerEvent
   private onBurnDeathCallback?: (enemy: EnemyEntity) => void
   private activeStatusMarks: Map<string, Phaser.GameObjects.Text> = new Map()
+  private statusMarkTimings: Map<string, { startMs: number; durationMs: number; colorHex: number }> = new Map()
+  private sealCountdownGfx?: Phaser.GameObjects.Graphics
+  private torsoStatusGfx?: Phaser.GameObjects.Graphics
   private vampiricTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimers: Map<string, Phaser.Time.TimerEvent> = new Map()
@@ -103,7 +112,12 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       ease: 'Quad.easeInOut'
     })
 
-    // 4. 创建血条与五行铁壁护盾格（底部整洁微型墨底血条）
+    // 4. 创建躯干水墨状态图元层、头顶篆刻印章倒计时环层、血条与五行铁壁护盾格
+    this.torsoStatusGfx = scene.add.graphics()
+    this.add(this.torsoStatusGfx)
+    this.sealCountdownGfx = scene.add.graphics()
+    this.add(this.sealCountdownGfx)
+
     this.healthBar = scene.add.graphics()
     this.add(this.healthBar)
     this.updateHealthBar()
@@ -161,6 +175,9 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
 
     this.setPosition(position.x, position.y)
     this.enemyData.position = position
+
+    // 实时刷新头顶篆刻印章 2.5s 倒计时外环与躯干水墨状态图元（即便硬控定身/冰封也随帧刷新）
+    this.refreshStatusVisuals()
 
     // 【金·裂】移动流血真伤结算（每移动 28px 触发一次无视防御割裂流血）
     if (this.bleedDamagePerMove > 0 && stepDist > 0 && this.enemyData.isActive && this.enemyData.currentHealth > 0) {
@@ -490,30 +507,78 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 刷新头顶状态印章水平排列（破、毒、冻、燃、晕、缓）
+   * 刷新头顶状态篆刻印章水平排列（带 2.5s 实时倒计时外环）与躯干水墨状态图元
    */
   private updateStatusMarksLayout(): void {
     const marks = Array.from(this.activeStatusMarks.values())
     const count = marks.length
-    if (count === 0) return
+    if (count > 0) {
+      const spacing = 22
+      const startX = -((count - 1) * spacing) / 2
+      const markY = -(this.badgeRadius + 16)
 
-    const spacing = 16
-    const startX = -((count - 1) * spacing) / 2
-    const markY = -(this.badgeRadius + 14)
-
-    marks.forEach((mark, idx) => {
-      mark.setPosition(startX + idx * spacing, markY)
-    })
+      marks.forEach((mark, idx) => {
+        mark.setPosition(Math.round(startX + idx * spacing), Math.round(markY))
+      })
+    }
+    this.refreshStatusVisuals()
   }
 
   /**
-   * 添加或更新指定状态小印章
+   * 刷新敌军状态四层水墨反馈（头顶倒计时篆刻印 + 躯干墨韵 + 六棱冰雕/藤蔓定身）
    */
-  private setStatusMark(key: string, content: string, color: string): void {
+  public refreshStatusVisuals(): void {
+    if (this.sealCountdownGfx && this.sealCountdownGfx.active) {
+      this.sealCountdownGfx.clear()
+      const now = this.scene?.time?.now ?? Date.now()
+      for (const [key, mark] of this.activeStatusMarks.entries()) {
+        if (!mark || !mark.active) continue
+        const timing = this.statusMarkTimings.get(key)
+        let ratio = 1
+        if (timing && timing.durationMs > 0) {
+          const elapsed = Math.max(0, now - timing.startMs)
+          ratio = Math.max(0.05, 1 - elapsed / timing.durationMs)
+        }
+        const colorHex = timing?.colorHex ?? 0xd97706
+        drawStatusCountdownSeal(this.sealCountdownGfx, mark.x, mark.y, colorHex, ratio, 16)
+      }
+    }
+
+    if (this.torsoStatusGfx && this.torsoStatusGfx.active) {
+      const now = this.scene?.time?.now ?? 0
+      drawTorsoStatusMotifs(
+        this.torsoStatusGfx,
+        {
+          bleed: this.armorBroken,
+          wet: this.slowPercent > 0,
+          heavy: this.heavyActive,
+          burn: this.isBurning,
+          poisonLayers: this.poisonLayers,
+          rooted: this.isStunnedState,
+          frozen: this.isFrozenState,
+          magma: this.magmaActive
+        },
+        now * 0.008
+      )
+    }
+  }
+
+  /**
+   * 添加或更新指定状态小印章（字号严格 >= 12px，附带倒计时外环元数据）
+   */
+  private setStatusMark(key: string, content: string, color: string, durationMs: number = 0): void {
+    const parsedHex = parseInt(color.replace('#', ''), 16)
+    const colorHex = Number.isNaN(parsedHex) ? 0xd97706 : parsedHex
+    this.statusMarkTimings.set(key, {
+      startMs: this.scene?.time?.now ?? Date.now(),
+      durationMs,
+      colorHex
+    })
+
     let mark = this.activeStatusMarks.get(key)
     if (!mark || !mark.active) {
-      mark = inkText(this.scene, 0, -(this.badgeRadius + 14), content, {
-        size: 11,
+      mark = inkText(this.scene, 0, -(this.badgeRadius + 16), content, {
+        size: 12,
         color,
         bold: true,
         originX: 0.5,
@@ -537,6 +602,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       mark.destroy()
     }
     this.activeStatusMarks.delete(key)
+    this.statusMarkTimings.delete(key)
     this.updateStatusMarksLayout()
   }
 
@@ -545,7 +611,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    */
   setElementalMark(wuXing: string, label: string, color: string, duration: number = 2500): void {
     const markKey = `elemental_mark_${wuXing}`
-    this.setStatusMark(markKey, label, color)
+    this.setStatusMark(markKey, label, color, duration)
 
     const prevTimer = this.elementalMarkTimers.get(wuXing)
     if (prevTimer) {
@@ -596,7 +662,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.armorBroken = true
     this.defenseReductionRatio = Math.min(0.60, Math.max(this.defenseReductionRatio, defenseReduction))
     this.bleedDamagePerMove = Math.max(this.bleedDamagePerMove, bleedDmgPerStep)
-    this.setStatusMark('bleed', '裂', '#ffd54f')
+    this.setStatusMark('bleed', '裂', '#ffd54f', duration)
 
     if (this.bleedTimer) {
       this.bleedTimer.destroy()
@@ -618,7 +684,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   applyArmorBreak(duration: number = 2500, percent: number = 0.35): void {
     this.armorBroken = true
     this.defenseReductionRatio = Math.min(0.60, Math.max(this.defenseReductionRatio, percent))
-    this.setStatusMark('armor_break', '破', '#ffd54f')
+    this.setStatusMark('armor_break', '破', '#ffd54f', duration)
 
     if (this.scene?.time) {
       this.scene.time.delayedCall(duration, () => {
@@ -644,7 +710,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   applyPoison(duration: number = 2500, percentPerSec: number = 0.02): void {
     this.poisonLayers = Math.min(3, this.poisonLayers + 1)
     this.healingReductionRatio = 0.50
-    this.setStatusMark('poison', this.poisonLayers > 1 ? `毒${this.poisonLayers}` : '毒', '#4caf50')
+    this.setStatusMark('poison', this.poisonLayers > 1 ? `毒${this.poisonLayers}` : '毒', '#4caf50', duration)
 
     if (this.poisonTimer) {
       this.poisonTimer.destroy()
@@ -696,7 +762,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.heavyActive = true
     this.tenacityReductionRatio = Math.min(0.60, Math.max(this.tenacityReductionRatio, tenacityReduction))
     this.fortitudeReductionRatio = Math.min(0.60, Math.max(this.fortitudeReductionRatio, fortitudeReduction))
-    this.setStatusMark('heavy', '重', '#a1887f')
+    this.setStatusMark('heavy', '重', '#a1887f', duration)
 
     if (this.heavyTimer) {
       this.heavyTimer.destroy()
@@ -721,7 +787,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.magmaActive = true
     this.tenacityReductionRatio = Math.min(0.60, Math.max(this.tenacityReductionRatio, tenacityReduction))
     this.fortitudeReductionRatio = Math.min(0.60, Math.max(this.fortitudeReductionRatio, fortitudeReduction))
-    this.setStatusMark('magma', '熔', '#ff9100')
+    this.setStatusMark('magma', '熔', '#ff9100', duration)
 
     if (this.magmaTimer) {
       this.magmaTimer.destroy()
@@ -772,25 +838,12 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    */
   applyFreeze(duration: number = 2500): void {
     this.isFrozenState = true
-    this.setStatusMark('freeze', '冻', '#40c4ff')
-
-    if (this.scene?.add && !this.freezeOverlay) {
-      this.freezeOverlay = this.scene.add.graphics()
-      this.freezeOverlay.fillStyle(0x80d8ff, 0.45)
-      this.freezeOverlay.fillRoundedRect(-16, -22, 32, 44, 4)
-      this.freezeOverlay.lineStyle(1.5, 0xe1f5fe, 0.8)
-      this.freezeOverlay.strokeRoundedRect(-16, -22, 32, 44, 4)
-      this.add(this.freezeOverlay)
-    }
+    this.setStatusMark('freeze', '冻', '#40c4ff', duration)
 
     if (this.scene?.time) {
       this.scene.time.delayedCall(duration, () => {
         this.isFrozenState = false
         this.removeStatusMark('freeze')
-        if (this.freezeOverlay && this.freezeOverlay.active) {
-          this.freezeOverlay.destroy()
-          this.freezeOverlay = undefined
-        }
         if (this.active && this.enemyData.currentHealth > 0) {
           this.applySlow(0.35, 2500)
         }
@@ -811,7 +864,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     if (onDeathExplode) {
       this.onBurnDeathCallback = onDeathExplode
     }
-    this.setStatusMark('burn', '灼', '#ff5252')
+    this.setStatusMark('burn', '灼', '#ff5252', duration)
 
     if (this.burnTimer) {
       this.burnTimer.destroy()
@@ -852,7 +905,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    */
   applyStun(duration: number): void {
     this.isStunnedState = true
-    this.setStatusMark('stun', '定', '#9c6b2f')
+    this.setStatusMark('stun', '定', '#9c6b2f', duration)
 
     if (this.scene?.time) {
       this.scene.time.delayedCall(duration, () => {
@@ -868,7 +921,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    */
   applySlow(percent: number = 0.35, duration: number = 2500): void {
     this.slowPercent = Math.max(this.slowPercent, percent)
-    this.setStatusMark('slow', '湿', '#3f5f7a')
+    this.setStatusMark('slow', '湿', '#3f5f7a', duration)
 
     if (this.scene?.time) {
       this.scene.time.delayedCall(duration, () => {
@@ -954,8 +1007,15 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.freezeOverlay.destroy()
       this.freezeOverlay = undefined
     }
+    if (this.sealCountdownGfx && this.sealCountdownGfx.active) {
+      this.sealCountdownGfx.clear()
+    }
+    if (this.torsoStatusGfx && this.torsoStatusGfx.active) {
+      this.torsoStatusGfx.clear()
+    }
     this.activeStatusMarks.forEach(m => m.destroy())
     this.activeStatusMarks.clear()
+    this.statusMarkTimings.clear()
   }
 
   destroy(fromScene?: boolean): void {

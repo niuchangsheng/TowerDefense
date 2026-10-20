@@ -157,4 +157,25 @@ describe('ElementalReactionManager 五行相生双向化学连锁测试（2.5s�
       expect(res?.extraDamage).toBe(Math.floor(145 * 1.5 * 1.35))
     })
   })
+
+  describe('7. 【相生共鸣取优法则】战功榜 80%/20% 伤害归属拆算与双将协同回调验证', () => {
+    it('无论谁先手谁后手，高攻主基数将始终归属 80% 相生反应伤害，低攻协力搭档归属 20%，且触发全局回调', () => {
+      const enemy: any = createMockEnemy('enemy_stat_attribution')
+      const callbackSpy = vi.fn()
+      manager.setOnReactionTriggered(callbackSpy)
+
+      // 高攻关羽 (木 200) 先手挂毒，低攻赵云 (水 80) 后手触发水生木
+      manager.handleAttack(enemy, 'wood', 200, { attackerHeroId: 'hero_guanyu' })
+      const res = manager.handleAttack(enemy, 'water', 80, { attackerHeroId: 'hero_zhaoyun' })
+
+      expect(res).not.toBeNull()
+      expect(res?.primaryHeroId).toBe('hero_guanyu')
+      expect(res?.assistHeroId).toBe('hero_zhaoyun')
+
+      const totalRx = res?.extraDamage ?? 0
+      expect(res?.primaryDamageShare).toBe(Math.round(totalRx * 0.8))
+      expect(res?.assistDamageShare).toBe(totalRx - Math.round(totalRx * 0.8))
+      expect(callbackSpy).toHaveBeenCalledTimes(1)
+    })
+  })
 })

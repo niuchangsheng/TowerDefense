@@ -6,7 +6,7 @@ import { TerrainManager } from '@/core/terrain/TerrainManager'
 import { PathRenderer } from '@/core/terrain/PathRenderer'
 import { DeploymentZoneRenderer } from '@/core/terrain/DeploymentZoneRenderer'
 import { Hero, TroopConfig, LevelConfig } from '@/types'
-import { GridCell, cellAt, cellInBounds } from '@/config/constants'
+import { GridCell, cellAt, cellCenter } from '@/config/constants'
 import { troops } from '@/data/troops'
 import { SaveManager } from '@/core/save/SaveManager'
 import { SoundFX } from '@/effects/SoundFX'
@@ -21,10 +21,14 @@ import {
   createInkButton,
   inkToast,
   drawPaperBackground,
-  drawResonanceLeyline
+  drawResonanceLeyline,
+  drawDragPreviewLeylines,
+  getGeneratingReactionPreviewTitle,
+  PreviewLeylinePartner
 } from '@/ui/InkTheme'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
 import { EnergyGaugeBar } from '@/ui/EnergyGaugeBar'
+import { BattleDamageStatsPanel } from '@/ui/BattleDamageStatsPanel'
 import { AugmentSelectModal } from '@/ui/AugmentSelectModal'
 import { WeatherAmbientFX } from '@/effects/WeatherAmbientFX'
 import { MilitarySituationModal } from '@/ui/MilitarySituationModal'
@@ -102,6 +106,10 @@ export default class BattleScene extends Phaser.Scene {
   private startWave: number = 1
   private weatherFX!: WeatherAmbientFX
   private leylineGraphics!: Phaser.GameObjects.Graphics
+  private leylinePreviewBadge: Phaser.GameObjects.Container | null = null
+  private leylinePreviewText: Phaser.GameObjects.Text | null = null
+  private leylinePreviewBg: Phaser.GameObjects.Rectangle | null = null
+  private damageStatsPanel?: BattleDamageStatsPanel
   private pauseOverlay: Phaser.GameObjects.Container | null = null
   private wave15ChoiceModal: Phaser.GameObjects.Container | null = null
   private deployDock!: Phaser.GameObjects.Container
@@ -207,6 +215,7 @@ export default class BattleScene extends Phaser.Scene {
     // 4.5 160px 五行相生阵脉连线图层（位于地面之上、单位之下）
     this.leylineGraphics = this.add.graphics()
     this.leylineGraphics.setDepth(8)
+    this.createLeylinePreviewBadge()
 
     // 5. 初始化战斗系统（使用存档中的武将数据）
     const saveManager = SaveManager.getInstance()
@@ -441,7 +450,7 @@ export default class BattleScene extends Phaser.Scene {
         ghost.add(img)
       }
       const name = inkText(this, 0, 24, payload.hero.name, {
-        size: 9,
+        size: 12,
         color: InkText.ink,
         bold: true,
         originX: 0.5
@@ -455,7 +464,7 @@ export default class BattleScene extends Phaser.Scene {
         ghost.add(img)
       }
       const name = inkText(this, 0, 26, payload.troop.name, {
-        size: 10,
+        size: 12,
         color: InkText.ink,
         bold: true,
         originX: 0.5
@@ -698,7 +707,7 @@ export default class BattleScene extends Phaser.Scene {
       originX: 0.5
     })
     const lineText = inkText(this, 0, 9, line, {
-      size: 11,
+      size: 12,
       color: InkText.ink,
       originX: 0.5
     })
@@ -1242,6 +1251,7 @@ export default class BattleScene extends Phaser.Scene {
   private createUI(width: number, height: number): void {
     this.createTopCommandBar(width)
     this.createDeployDock(width, height)
+    this.damageStatsPanel = new BattleDamageStatsPanel(this, width - 16, 60)
   }
 
   /**
@@ -1592,23 +1602,50 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * 渲染地面 160px 五行相生阵脉连线（水墨流光双线 + 阵脉交叠提示）
+   * 创建拖拽预览时的 160px 相生阵脉浮动标牌
+   */
+  private createLeylinePreviewBadge(): void {
+    const bg = this.add.rectangle(0, 0, 156, 22, InkColor.paperPanel, 0.96)
+    bg.setStrokeStyle(1.4, InkColor.cinnabar, 0.9)
+    const txt = inkText(this, 0, 0, '', {
+      size: 12,
+      color: InkText.cinnabar,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const c = this.add.container(0, 0, [bg, txt])
+    c.setDepth(42)
+    c.setVisible(false)
+    this.leylinePreviewBg = bg
+    this.leylinePreviewText = txt
+    this.leylinePreviewBadge = c
+  }
+
+  /**
+   * 渲染地面 160px 五行相生阵脉连线（含拖拽上阵/换位时的实时 160px 阵脉连线与双圆射程交叠预览）
    */
   private renderGeneratingLeylines(): void {
     if (!this.leylineGraphics || !this.battleSystem) return
     this.leylineGraphics.clear()
 
     const heroMgr = this.battleSystem.getHeroBattleManager()
-    const connections = heroMgr.getLeylineConnections()
-    if (connections.length === 0) return
-
     const heroes = heroMgr.getDeployedHeroes()
     const heroMap = new Map<string, HeroEntity>()
     for (const h of heroes) {
       heroMap.set(h.getDeployedData().instanceId, h)
     }
 
+    // 1. 渲染已部署武将之间的常态 160px 相生阵脉连线（若某武将正被拖拽换位，跳过其旧连线改由实时预览绘制）
+    const activeDragInstanceId = this.unitDrag?.dragging && this.unitDrag.kind === 'hero'
+      ? this.unitDrag.instanceId
+      : null
+
+    const connections = heroMgr.getLeylineConnections()
     for (const conn of connections) {
+      if (conn.sourceHeroId === activeDragInstanceId || conn.targetHeroId === activeDragInstanceId) {
+        continue
+      }
       const h1 = heroMap.get(conn.sourceHeroId)
       const h2 = heroMap.get(conn.targetHeroId)
       if (!h1 || !h2) continue
@@ -1618,6 +1655,77 @@ export default class BattleScene extends Phaser.Scene {
         { x: h1.x, y: h1.y, wuXing: conn.sourceWuXing },
         { x: h2.x, y: h2.y, wuXing: conn.targetWuXing }
       )
+    }
+
+    // 2. 拖拽新武将或波间拖拽已部署武将时，实时预览 160px 相生阵脉与双圆交叠火力区
+    let dragHero: Hero | null = null
+    let dragX = 0
+    let dragY = 0
+    let dragRange = 150
+
+    if (this.dragPayload?.kind === 'hero' && this.dragGhost && this.dragGhost.visible) {
+      dragHero = this.dragPayload.hero
+      const cell = cellAt(this.dragGhost.x, this.dragGhost.y)
+      const pt = cell ? cellCenter(cell) : { x: this.dragGhost.x, y: this.dragGhost.y }
+      dragX = pt.x
+      dragY = pt.y
+      dragRange = dragHero.baseStats.attackRange
+    } else if (this.unitDrag?.dragging && this.unitDrag.kind === 'hero' && this.unitDrag.unit instanceof HeroEntity) {
+      dragHero = this.unitDrag.unit.getHeroData()
+      const cell = cellAt(this.unitDrag.unit.x, this.unitDrag.unit.y)
+      const pt = cell ? cellCenter(cell) : { x: this.unitDrag.unit.x, y: this.unitDrag.unit.y }
+      dragX = pt.x
+      dragY = pt.y
+      dragRange = this.unitDrag.unit.getEffectiveStats().attackRange
+    }
+
+    if (!dragHero || dragY >= this.cameras.main.height - this.dockHeight) {
+      this.leylinePreviewBadge?.setVisible(false)
+      return
+    }
+
+    const rangeBonus = this.battleSystem.getAugmentManager().getAttackRangeBonus()
+    const effectiveDragRange = dragRange + rangeBonus
+    const partners: PreviewLeylinePartner[] = []
+
+    for (const other of heroes) {
+      const otherInstId = other.getDeployedData().instanceId
+      if (otherInstId === activeDragInstanceId) continue
+      const otherHeroData = other.getHeroData()
+      const rxTitle = getGeneratingReactionPreviewTitle(dragHero.wuXing, otherHeroData.wuXing)
+      if (!rxTitle) continue
+
+      const dist = Phaser.Math.Distance.Between(dragX, dragY, other.x, other.y)
+      if (dist <= 160) {
+        partners.push({
+          partnerX: other.x,
+          partnerY: other.y,
+          partnerWuXing: otherHeroData.wuXing,
+          partnerRange: other.getEffectiveStats().attackRange + rangeBonus,
+          partnerName: otherHeroData.name,
+          reactionTitle: rxTitle
+        })
+      }
+    }
+
+    drawDragPreviewLeylines(
+      this.leylineGraphics,
+      { x: dragX, y: dragY, wuXing: dragHero.wuXing, range: effectiveDragRange },
+      partners,
+      160
+    )
+
+    if (partners.length > 0 && this.leylinePreviewBadge && this.leylinePreviewText && this.leylinePreviewBg) {
+      const p0 = partners[0]
+      const mx = Math.round((dragX + p0.partnerX) / 2)
+      const my = Math.round((dragY + p0.partnerY) / 2 - 16)
+      const badgeStr = `☯️ ${p0.partnerName} · ${p0.reactionTitle}`
+      this.leylinePreviewText.setText(badgeStr)
+      this.leylinePreviewBg.setSize(Math.max(148, Math.round(this.leylinePreviewText.width + 20)), 22)
+      this.leylinePreviewBadge.setPosition(mx, my)
+      this.leylinePreviewBadge.setVisible(true)
+    } else {
+      this.leylinePreviewBadge?.setVisible(false)
     }
   }
 
@@ -1829,6 +1937,7 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     this.energyGaugeBar?.updateProgress()
+    this.damageStatsPanel?.update(this.battleSystem.getHeroBattleManager().getHeroBattleStats())
     this.updateDockState()
     this.updateMilitaryBadge()
   }

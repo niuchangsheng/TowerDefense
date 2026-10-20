@@ -42,7 +42,12 @@ export interface ElementalReactionResult {
   reactionName: string
   color: string
   extraDamage: number
+  totalReactionDamage?: number
   baseReactionAttack?: number
+  primaryHeroId?: string
+  assistHeroId?: string
+  primaryDamageShare?: number
+  assistDamageShare?: number
   isCrit?: boolean
   leylineBoosted?: boolean
   aegisGridsBroken?: number

@@ -461,14 +461,15 @@ export default class SettlementScene extends Phaser.Scene {
   }
 
   /**
-   * 创建上场英雄功勋历练面板（左栏下方，自适应容纳最多 5 位参战武将不溢出）
+   * 创建上场英雄功勋历练与双色伤害战功面板（左栏下方，自适应容纳最多 5 位参战武将不溢出）
+   * 展示：直伤（墨色）+ 相生反应伤害（五行色，80/20共鸣拆算）双段占比条、相生协同次数与【本阵魁首 MVP】朱砂印
    */
   private createHeroExperiencePanel(x: number, y: number, w: number, h: number): void {
     const deployedHeroIds = this.battleResult.deployedHeroIds || []
     const panel = createPanel(this, x, y, w, h)
 
-    panel.add(inkText(this, 20, 24, '◈ 参战诸将历练', {
-      size: 15,
+    panel.add(inkText(this, 20, 22, '◈ 参战诸将战功 · 直伤(墨) + 相生(五行色)', {
+      size: 14,
       color: InkText.wash,
       bold: true,
       originY: 0.5
@@ -484,19 +485,47 @@ export default class SettlementScene extends Phaser.Scene {
       return
     }
 
+    const rawStats = this.battleResult.stats?.heroStats || []
+    const statMap = new Map(rawStats.map(s => [s.heroId, s]))
+
+    // 合并所有上阵武将并按总伤害降序排列
+    const rows = deployedHeroIds
+      .map(heroId => {
+        const cfg = getHeroConfig(heroId)
+        const st = statMap.get(heroId)
+        return {
+          heroId,
+          heroConfig: cfg,
+          directDamage: st?.directDamage ?? 0,
+          reactionDamage: st?.reactionDamage ?? 0,
+          totalDamage: st?.totalDamage ?? 0,
+          reactionCount: st?.reactionCount ?? 0,
+          aegisBrokenGrids: st?.aegisBrokenGrids ?? 0
+        }
+      })
+      .filter(r => Boolean(r.heroConfig))
+      .sort((a, b) => b.totalDamage - a.totalDamage)
+
+    const teamTotalDmg = Math.max(1, rows.reduce((sum, r) => sum + r.totalDamage, 0))
+    const formatDmg = (v: number): string => {
+      if (v >= 10000) return `${(v / 10000).toFixed(1)}万`
+      if (v >= 1000) return `${(v / 1000).toFixed(1)}k`
+      return `${Math.round(v)}`
+    }
+
     const rowStartY = 66
-    const rowGap = 52
-    const cardH = 44
+    const rowGap = 56
+    const cardH = 50
     const expPerHero = this.rewards.experience
 
-    for (let i = 0; i < deployedHeroIds.length; i++) {
-      const heroId = deployedHeroIds[i]
-      const heroConfig = getHeroConfig(heroId)
-      if (!heroConfig) continue
+    for (let i = 0; i < rows.length; i++) {
+      const item = rows[i]
+      const heroConfig = item.heroConfig!
+      const isMvp = i === 0 && item.totalDamage > 0
 
       const cardY = rowStartY + i * rowGap
-      const cardBg = this.add.rectangle(w / 2, cardY, w - 36, cardH, InkColor.paperDeep, 0.45)
-      cardBg.setStrokeStyle(1, InkColor.inkFaint, 0.4)
+      const cardBg = this.add.rectangle(w / 2, cardY, w - 32, cardH, InkColor.paperDeep, 0.48)
+      cardBg.setStrokeStyle(isMvp ? 1.5 : 1, isMvp ? InkColor.cinnabar : InkColor.inkFaint, isMvp ? 0.85 : 0.4)
       panel.add(cardBg)
 
       const wxStyle = INK_WUXING[heroConfig.wuXing]
@@ -504,14 +533,14 @@ export default class SettlementScene extends Phaser.Scene {
       // 武将水墨剪影或五行徽章
       const silhouetteKey = `ink_${heroConfig.id}`
       if (this.textures.exists(silhouetteKey)) {
-        const avatar = this.add.image(44, cardY, silhouetteKey)
+        const avatar = this.add.image(40, cardY, silhouetteKey)
         avatar.setDisplaySize(32, 32)
         panel.add(avatar)
       } else {
-        const badge = this.add.rectangle(44, cardY, 26, 26, wxStyle?.fill ?? InkColor.paperPanel)
+        const badge = this.add.rectangle(40, cardY, 26, 26, wxStyle?.fill ?? InkColor.paperPanel)
         badge.setStrokeStyle(1.2, wxStyle?.border ?? InkColor.ink)
         panel.add(badge)
-        panel.add(inkText(this, 44, cardY, wxStyle?.label || '将', {
+        panel.add(inkText(this, 40, cardY, wxStyle?.label || '将', {
           size: 12,
           color: wxStyle?.text || InkText.ink,
           bold: true,
@@ -520,30 +549,81 @@ export default class SettlementScene extends Phaser.Scene {
         }))
       }
 
-      // 名称与五行属性同行排布（杜绝上下两行紧贴重叠）
-      const nameTxt = inkText(this, 72, cardY, heroConfig.name, {
-        size: 14,
+      // 第一行（上移至 cardY - 9）：武将名 + 五行 + 【本阵魁首 MVP】朱砂印 + 右侧总伤/功勋
+      const nameTxt = inkText(this, 66, cardY - 9, heroConfig.name, {
+        size: 13,
         color: InkText.strong,
         bold: true,
         originY: 0.5
       })
       panel.add(nameTxt)
 
-      panel.add(inkText(this, 72 + nameTxt.width + 12, cardY, `【${wxStyle?.label || '无'}系】`, {
+      let badgeCursorX = 66 + nameTxt.width + 8
+      const wxTag = inkText(this, badgeCursorX, cardY - 9, `【${wxStyle?.label || '无'}】`, {
         size: 12,
         color: wxStyle?.text || InkText.faint,
         bold: true,
         originY: 0.5
-      }))
+      })
+      panel.add(wxTag)
+      badgeCursorX += wxTag.width + 8
 
-      // 获得经验
-      panel.add(inkText(this, w - 32, cardY, `+${expPerHero} 功勋`, {
-        size: 14,
-        color: InkText.green,
+      if (isMvp) {
+        const mvpBg = this.add.rectangle(badgeCursorX + 26, cardY - 9, 52, 18, InkColor.cinnabar, 0.95)
+        const mvpTxt = inkText(this, badgeCursorX + 26, cardY - 9, '本阵魁首', {
+          size: 12,
+          color: '#fdfbf7',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        panel.add([mvpBg, mvpTxt])
+      }
+
+      const sharePct = item.totalDamage > 0 ? Math.round((item.totalDamage / teamTotalDmg) * 100) : 0
+      const aegisNote = item.aegisBrokenGrids > 0 ? ` · 破壁${item.aegisBrokenGrids}` : ''
+      const rightSummary =
+        item.totalDamage > 0
+          ? `总伤 ${formatDmg(item.totalDamage)} (${sharePct}%) · 相生×${item.reactionCount}${aegisNote} · +${expPerHero}功勋`
+          : `+${expPerHero} 功勋`
+
+      panel.add(inkText(this, w - 26, cardY - 9, rightSummary, {
+        size: 12,
+        color: item.totalDamage > 0 ? InkText.ink : InkText.green,
         bold: true,
         originX: 1,
         originY: 0.5
       }))
+
+      // 第二行（cardY + 11）：双色伤害占比进度条（左段浓墨 = 直伤，右段本命五行色 = 相生反应伤害）
+      const barX = 66
+      const barY = cardY + 8
+      const barW = w - 94
+      const barH = 7
+
+      const barGfx = this.add.graphics()
+      barGfx.fillStyle(InkColor.paperPanel, 0.9)
+      barGfx.fillRoundedRect(barX, barY, barW, barH, 3)
+
+      if (item.totalDamage > 0) {
+        const totalRatio = Math.min(1, item.totalDamage / teamTotalDmg)
+        const fillW = Math.max(8, Math.round(barW * totalRatio))
+        const directRatio = item.directDamage / item.totalDamage
+        const directW = Math.round(fillW * directRatio)
+        const rxW = Math.max(0, fillW - directW)
+
+        if (directW > 0) {
+          barGfx.fillStyle(InkColor.ink, 0.85)
+          barGfx.fillRect(barX, barY, directW, barH)
+        }
+        if (rxW > 0) {
+          barGfx.fillStyle(wxStyle?.border ?? InkColor.cinnabar, 0.95)
+          barGfx.fillRect(barX + directW, barY, rxW, barH)
+        }
+      }
+      barGfx.lineStyle(0.8, InkColor.inkFaint, 0.5)
+      barGfx.strokeRoundedRect(barX, barY, barW, barH, 3)
+      panel.add(barGfx)
     }
   }
 

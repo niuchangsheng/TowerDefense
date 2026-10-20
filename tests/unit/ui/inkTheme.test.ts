@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from 'vitest'
-import { inkText, INK_FONT, INK_FONT_RESOLUTION, InkFontSize, InkColor, InkText } from '@/ui/InkTheme'
+import {
+  inkText,
+  INK_FONT,
+  INK_FONT_RESOLUTION,
+  InkFontSize,
+  InkColor,
+  InkText,
+  getGeneratingReactionPreviewTitle,
+  drawStatusCountdownSeal,
+  drawTorsoStatusMotifs
+} from '@/ui/InkTheme'
 
 describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & Sharpness)', () => {
   it('1. 基础字体栈 INK_FONT 具备完整的中英文字体回退且不为空', () => {
@@ -141,5 +151,60 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
 
     inkText(mockScene, 10, 10, '细体小字', { size: 12, bold: false })
     expect(capturedStyle.fontStyle).toBe('normal')
+  })
+
+  it('8. 160px 相生阵脉拖拽预览 getGeneratingReactionPreviewTitle 支持五大相生双向识别', () => {
+    expect(getGeneratingReactionPreviewTitle('water', 'wood')).toBe('水生木·滋养 +35%')
+    expect(getGeneratingReactionPreviewTitle('wood', 'water')).toBe('水生木·滋养 +35%')
+    expect(getGeneratingReactionPreviewTitle('wood', 'fire')).toBe('木生火·燎原 +35%')
+    expect(getGeneratingReactionPreviewTitle('fire', 'earth')).toBe('火生土·熔岩 +35%')
+    expect(getGeneratingReactionPreviewTitle('earth', 'metal')).toBe('土生金·淬刃 +35%')
+    expect(getGeneratingReactionPreviewTitle('metal', 'water')).toBe('金生水·碎冰 +35%')
+    // 非相生关系返回 null
+    expect(getGeneratingReactionPreviewTitle('water', 'fire')).toBeNull()
+  })
+
+  it('9. 敌军状态四层水墨反馈 drawStatusCountdownSeal 与 drawTorsoStatusMotifs 可正常绘制不抛错', () => {
+    const mockGfx: any = {
+      clear: vi.fn(),
+      fillStyle: vi.fn(),
+      fillRoundedRect: vi.fn(),
+      lineStyle: vi.fn(),
+      strokeRoundedRect: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      strokePath: vi.fn(),
+      strokeEllipse: vi.fn(),
+      fillEllipse: vi.fn(),
+      fillCircle: vi.fn(),
+      lineBetween: vi.fn(),
+      fillTriangle: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      fillPath: vi.fn()
+    }
+
+    drawStatusCountdownSeal(mockGfx, 0, -30, 0x4caf50, 0.75, 16)
+    expect(mockGfx.fillRoundedRect).toHaveBeenCalled()
+    expect(mockGfx.arc).toHaveBeenCalled()
+
+    drawTorsoStatusMotifs(
+      mockGfx,
+      {
+        bleed: true,
+        wet: true,
+        heavy: true,
+        burn: true,
+        poisonLayers: 3,
+        rooted: true,
+        frozen: true,
+        magma: true
+      },
+      1.2
+    )
+    expect(mockGfx.clear).toHaveBeenCalled()
+    expect(mockGfx.strokeEllipse).toHaveBeenCalled()
+    expect(mockGfx.lineBetween).toHaveBeenCalled()
   })
 })

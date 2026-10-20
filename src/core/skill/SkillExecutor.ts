@@ -174,7 +174,8 @@ export class SkillExecutor {
       ElementalReactionManager.getInstance(this.scene, this.enemyManager).handleAttack(
         target,
         element,
-        skillBaseAtk
+        skillBaseAtk,
+        { attackerHeroId: heroData.id }
       )
 
       // 附带减速状态（若配置）
@@ -255,7 +256,8 @@ export class SkillExecutor {
       ElementalReactionManager.getInstance(this.scene, this.enemyManager).handleAttack(
         enemy,
         element,
-        skillBaseAtk
+        skillBaseAtk,
+        { attackerHeroId: heroData.id }
       )
 
       const textColor = element === 'wood' ? '#2e7d32' : (element === 'fire' ? '#e65100' : '#d50000')

@@ -20,6 +20,19 @@ export interface BattleState {
   activeTactic?: MilitaryTactic
 }
 
+// 单位武将战功统计条目（直伤 vs 相生反应伤害拆算 + 协同记次）
+export interface HeroBattleStatEntry {
+  heroId: string
+  heroName: string
+  wuXing: string
+  directDamage: number       // 普攻与战法直伤
+  reactionDamage: number     // 相生反应归属伤害（主基数将 80% / 协力搭档 20%）
+  totalDamage: number        // 累计总伤害 (directDamage + reactionDamage)
+  reactionCount: number      // 参与五行相生协同次数
+  aegisBrokenGrids: number   // 破除 Boss 铁壁格数
+  kills: number              // 斩敌数
+}
+
 // 战斗结果
 export interface BattleResult {
   levelId: string
@@ -42,6 +55,7 @@ export interface BattleResult {
     highestWave: number
     isEndless: boolean
     isNewRecord?: boolean
+    heroStats?: HeroBattleStatEntry[]
   }
 }
 

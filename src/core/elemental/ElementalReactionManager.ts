@@ -10,7 +10,7 @@ import { EnemyEntity } from '@/entities/EnemyEntity'
 import { EnemyManager } from '@/core/enemy/EnemyManager'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { DamageCalculator } from '@/core/battle/DamageCalculator'
-import { INK_FONT } from '@/ui/InkTheme'
+import { INK_FONT, playDualSealReactionBanner } from '@/ui/InkTheme'
 
 export interface HandleAttackOptions {
   /** 攻击者武将ID */
@@ -76,6 +76,9 @@ export class ElementalReactionManager {
   /** Boss 铁壁完全击穿时的回调（用于通知 BattleSystem 充能 +35% 军令能量） */
   private onBossAegisShatteredCallback?: (enemy: EnemyEntity, reactionType: ElementalReactionType) => void
 
+  /** 相生反应触发时的全局统计回调（用于战功榜 80%/20% 伤害拆算与双将协同记次） */
+  private onReactionTriggeredCallback?: (result: ElementalReactionResult) => void
+
   constructor(scene?: Phaser.Scene, enemyManager?: EnemyManager) {
     this.scene = scene
     this.enemyManager = enemyManager
@@ -93,6 +96,10 @@ export class ElementalReactionManager {
 
   public setOnBossAegisShattered(cb: (enemy: EnemyEntity, reactionType: ElementalReactionType) => void): void {
     this.onBossAegisShatteredCallback = cb
+  }
+
+  public setOnReactionTriggered(cb: (result: ElementalReactionResult) => void): void {
+    this.onReactionTriggeredCallback = cb
   }
 
   public setReactionDamageMultiplier(multiplier: number): void {
@@ -592,6 +599,34 @@ export class ElementalReactionManager {
 
     if (fx) {
       fx.damageText(targetPos, result.extraDamage, { color: result.color, offsetX: 10 })
+    }
+
+    // 播放第 3 层反馈：双印合璧 0.25s 碰撞微横幅
+    playDualSealReactionBanner(this.scene, targetPos, existingStatus.wuXing, _newWuXing, reaction)
+
+    // 计算【相生共鸣取优法则】80% 主基数将 / 20% 协力搭档 伤害归属与协同记次
+    const triggerHeroId = options?.attackerHeroId
+    const existingHeroId = existingStatus.attackerHeroId
+    const isTriggerPrimary = baseAttack >= partnerAttack
+    const primaryHeroId = isTriggerPrimary ? (triggerHeroId || existingHeroId) : (existingHeroId || triggerHeroId)
+    const assistHeroId = isTriggerPrimary ? (existingHeroId || triggerHeroId) : (triggerHeroId || existingHeroId)
+
+    const totalRxDmg = result.totalReactionDamage ?? result.extraDamage
+    const primaryShare = assistHeroId && assistHeroId !== primaryHeroId
+      ? Math.round(totalRxDmg * 0.8)
+      : totalRxDmg
+    const assistShare = assistHeroId && assistHeroId !== primaryHeroId
+      ? Math.max(0, totalRxDmg - primaryShare)
+      : 0
+
+    result.totalReactionDamage = totalRxDmg
+    result.primaryHeroId = primaryHeroId
+    result.assistHeroId = assistHeroId
+    result.primaryDamageShare = primaryShare
+    result.assistDamageShare = assistShare
+
+    if (this.onReactionTriggeredCallback) {
+      this.onReactionTriggeredCallback(result)
     }
 
     return result

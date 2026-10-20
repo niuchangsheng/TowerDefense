@@ -173,6 +173,11 @@ export class BattleSystem {
     this.heroBattleManager.setMilitarySituationManager(this.militarySituationManager)
     this.heroBattleManager.setWeatherSystem(this.weatherSystem)
 
+    // 监听五行相生反应触发，按【相生共鸣取优法则】80%/20% 拆算归属与协同记次
+    ElementalReactionManager.getInstance(scene, this.enemyManager).setOnReactionTriggered((rxRes) => {
+      this.heroBattleManager.recordReactionContribution(rxRes)
+    })
+
     // 初始化兵种战斗管理
     this.troopBattleManager = new TroopBattleManager(scene, this.enemyManager)
     this.troopBattleManager.setMilitarySituationManager(this.militarySituationManager)
@@ -954,7 +959,8 @@ export class BattleSystem {
         bossKills: this.bossKills,
         highestWave,
         isEndless,
-        isNewRecord
+        isNewRecord,
+        heroStats: this.heroBattleManager.getHeroBattleStats()
       }
     }
   }
@@ -1146,6 +1152,9 @@ export class BattleSystem {
     this.waveManager.reset()
     this.enemyManager.reset()
     this.heroBattleManager.reset()
+    ElementalReactionManager.getInstance(this.scene, this.enemyManager).setOnReactionTriggered((rxRes) => {
+      this.heroBattleManager.recordReactionContribution(rxRes)
+    })
     this.troopBattleManager.reset()
     this.deployGrid.reset()
     this.weatherSystem.reset()

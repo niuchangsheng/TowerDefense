@@ -12,8 +12,8 @@ import { AugmentManager } from '../augment/AugmentManager'
 import { MilitarySituationManager } from '../military/MilitarySituationManager'
 import { ElementalReactionManager } from '../elemental/ElementalReactionManager'
 import { getActiveSkill } from '@/data/skills'
-import { getStarAttachmentRate, getStarAegisBreakBonus } from '@/data/heroes'
-import { WuXing, WuXingGenerate, LeylineConnection } from '@/types'
+import { getStarAttachmentRate, getStarAegisBreakBonus, getHeroConfig } from '@/data/heroes'
+import { WuXing, WuXingGenerate, LeylineConnection, HeroBattleStatEntry, ElementalReactionResult } from '@/types'
 import Phaser from 'phaser'
 
 /** 160px 五行相生阵脉连线最大距离 */
@@ -35,6 +35,7 @@ export class HeroBattleManager {
   private machaoStacks: Map<string, number> = new Map() // 马超战意层数: instanceId -> 层数 (至多5层)
   private guanyuAttackCounter: Map<string, number> = new Map() // 关羽3★特质每3刀必挂木毒计数
   private zhangfeiAttackCounter: Map<string, number> = new Map() // 张飞3★特质每4击震波计数
+  private heroStatsMap: Map<string, HeroBattleStatEntry> = new Map() // 战功榜统计：heroId -> 战功条目
 
   // 攻击特效（零素材水墨/武器特效 + 音效）
   private scene: Phaser.Scene
@@ -78,12 +79,88 @@ export class HeroBattleManager {
     const deployedData = heroEntity.getDeployedData()
     const heroData = heroEntity.getHeroData()
     this.deployedHeroes.set(deployedData.instanceId, heroEntity)
+    this.ensureHeroStatEntry(heroData.id, heroData.name, heroData.wuXing)
 
     // 初始化英雄技能
     this.skillManager.initHeroSkills(
       heroData.passiveSkillId,
       heroData.activeSkillId
     )
+  }
+
+  /**
+   * 确保武将战功条目已初始化
+   */
+  public ensureHeroStatEntry(heroId: string, heroName?: string, wuXing?: string): HeroBattleStatEntry {
+    let entry = this.heroStatsMap.get(heroId)
+    if (!entry) {
+      const cfg = getHeroConfig(heroId)
+      entry = {
+        heroId,
+        heroName: heroName || cfg?.name || heroId,
+        wuXing: wuXing || cfg?.wuXing || 'wood',
+        directDamage: 0,
+        reactionDamage: 0,
+        totalDamage: 0,
+        reactionCount: 0,
+        aegisBrokenGrids: 0,
+        kills: 0
+      }
+      this.heroStatsMap.set(heroId, entry)
+    }
+    return entry
+  }
+
+  /**
+   * 记录武将直伤（普攻/战法/特质）与斩敌数
+   */
+  public recordDirectDamage(heroId: string, damage: number, kills: number = 0): void {
+    if (!heroId || (damage <= 0 && kills <= 0)) return
+    const entry = this.ensureHeroStatEntry(heroId)
+    const addDmg = Math.max(0, Math.round(damage))
+    entry.directDamage += addDmg
+    entry.totalDamage = entry.directDamage + entry.reactionDamage
+    if (kills > 0) {
+      entry.kills += kills
+    }
+  }
+
+  /**
+   * 记录五行相生反应贡献（遵循【相生共鸣取优法则】：主基数将 80% / 协力搭档 20%，双将均记 1 次相生协同）
+   */
+  public recordReactionContribution(result: ElementalReactionResult): void {
+    const primaryId = result.primaryHeroId
+    const assistId = result.assistHeroId
+    const totalRxDmg = Math.max(0, Math.round(result.totalReactionDamage ?? result.extraDamage ?? 0))
+    const primaryShare = Math.round(result.primaryDamageShare ?? totalRxDmg)
+    const assistShare = Math.round(result.assistDamageShare ?? Math.max(0, totalRxDmg - primaryShare))
+    const aegisBroken = result.aegisGridsBroken ?? 0
+
+    if (primaryId) {
+      const primaryEntry = this.ensureHeroStatEntry(primaryId)
+      primaryEntry.reactionDamage += primaryShare
+      primaryEntry.totalDamage = primaryEntry.directDamage + primaryEntry.reactionDamage
+      primaryEntry.reactionCount += 1
+      primaryEntry.aegisBrokenGrids = Number((primaryEntry.aegisBrokenGrids + aegisBroken).toFixed(2))
+    }
+
+    if (assistId && assistId !== primaryId) {
+      const assistEntry = this.ensureHeroStatEntry(assistId)
+      assistEntry.reactionDamage += assistShare
+      assistEntry.totalDamage = assistEntry.directDamage + assistEntry.reactionDamage
+      assistEntry.reactionCount += 1
+    }
+  }
+
+  /**
+   * 获取按总伤害降序排列的参战武将战功统计列表
+   */
+  public getHeroBattleStats(): HeroBattleStatEntry[] {
+    for (const hero of this.deployedHeroes.values()) {
+      const d = hero.getHeroData()
+      this.ensureHeroStatEntry(d.id, d.name, d.wuXing)
+    }
+    return Array.from(this.heroStatsMap.values()).sort((a, b) => b.totalDamage - a.totalDamage)
   }
 
   /**
@@ -266,9 +343,12 @@ export class HeroBattleManager {
       deployedData.position,
       hero
     )
-    if (res !== null && (heroData.star ?? 1) >= 5 && this.augmentManager) {
-      // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
-      this.augmentManager.addEnergy(8)
+    if (res !== null) {
+      this.recordDirectDamage(heroData.id, res.damageDealt, res.killedEnemies.length)
+      if ((heroData.star ?? 1) >= 5 && this.augmentManager) {
+        // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
+        this.augmentManager.addEnergy(8)
+      }
     }
   }
 
@@ -296,9 +376,12 @@ export class HeroBattleManager {
 
     const deployedData = heroEntity.getDeployedData()
     const result = this.skillExecutor.executeSkill(activeSkillId, deployedData.position, heroEntity)
-    if (result !== null && (heroData.star ?? 1) >= 5 && this.augmentManager) {
-      // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
-      this.augmentManager.addEnergy(8)
+    if (result !== null) {
+      this.recordDirectDamage(heroData.id, result.damageDealt, result.killedEnemies.length)
+      if ((heroData.star ?? 1) >= 5 && this.augmentManager) {
+        // 5★ 无双天命：每次释放主动战法额外为【军令台】注入 +8% 锦囊充能
+        this.augmentManager.addEnergy(8)
+      }
     }
     return result !== null
   }
@@ -560,6 +643,7 @@ export class HeroBattleManager {
 
     // 应用伤害
     const actualDamage = target.takeDamage(damage)
+    let totalDirectDealt = actualDamage
 
     // 《长坂单骑》：每次暴击使自身主动战法 CD 缩减 0.5s
     if (
@@ -574,6 +658,7 @@ export class HeroBattleManager {
     if (fourBucketResult.isCrit && typeof target.triggerHeavyCritShock === 'function') {
       const shockDmg = target.triggerHeavyCritShock(actualDamage)
       if (shockDmg > 0) {
+        totalDirectDealt += shockDmg
         this.attackFX.damageText({ x: target.x, y: target.y - 26 }, `【负重内震】-${shockDmg}`, {
           color: '#ffb300',
           crit: true
@@ -583,7 +668,7 @@ export class HeroBattleManager {
           const nearby: EnemyEntity[] = this.enemyManager.getEnemiesInRange({ x: target.x, y: target.y }, 85)
           for (const ne of nearby) {
             if (ne === target || !ne.active) continue
-            ne.takeDamage(Math.max(1, Math.floor(shockDmg * 0.5)))
+            totalDirectDealt += ne.takeDamage(Math.max(1, Math.floor(shockDmg * 0.5)))
             ne.applyHeavy(2500)
           }
         }
@@ -670,7 +755,10 @@ export class HeroBattleManager {
     this.triggerPassiveSkill(hero, target)
 
     // 检查是否死亡
-    if (targetData.currentHealth <= 0) {
+    const isKill = targetData.currentHealth <= 0
+    this.recordDirectDamage(heroData.id, totalDirectDealt, isKill ? 1 : 0)
+
+    if (isKill) {
       target.die()
 
       // 关羽被动【武圣】与 3★ 特质【威震华夏】：击杀木毒敌军缩减 CD（3★额外 -0.6s 并扩散 +35% 毒雾）
@@ -804,11 +892,14 @@ export class HeroBattleManager {
     if (passiveSkillId === 'skill_passive_guanyu') {
       if (Math.random() < 0.20) {
         const deployedData = hero.getDeployedData()
-        this.skillExecutor.executeSkill(
+        const pRes = this.skillExecutor.executeSkill(
           passiveSkillId,
           deployedData.position,
           hero
         )
+        if (pRes) {
+          this.recordDirectDamage(heroData.id, pRes.damageDealt, pRes.killedEnemies.length)
+        }
       }
     }
   }
@@ -848,5 +939,6 @@ export class HeroBattleManager {
     this.machaoStacks.clear()
     this.guanyuAttackCounter.clear()
     this.zhangfeiAttackCounter.clear()
+    this.heroStatsMap.clear()
   }
 }
