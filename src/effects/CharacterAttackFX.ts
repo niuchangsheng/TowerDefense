@@ -262,34 +262,43 @@ export class CharacterAttackFX {
   }
 
   /* ------------------------------------------------------------------ *
-   * 5. 伤害飘字（支持五行克制/微弱/暴击风格）
-   *    墨色描边的数字向上飘起并淡出，克制金色微爆、微弱淡灰收敛。
+   * 5. 伤害飘字（极简水墨意象化 · 杜绝数字漫天遮挡）
+   *    常规小伤害与普通被动文字自动隐退，仅暴击、破壁与战法高光时刻呈现极简毛笔书法
    * ------------------------------------------------------------------ */
   damageText(at: Point, damage: number | string, opts: DamageTextOptions = {}): void {
-    const { crit = false, counter = false, resisted = false, color, offsetX } = opts
-    const jitterX = offsetX ?? Phaser.Math.Between(-8, 8)
+    const { crit = false, counter = false, color, offsetX } = opts
+
+    // 1. 常规数字过滤：仅暴击、大克制或超高单发伤害(>=120)呈现毛笔数字，普通平A完全留白
+    if (typeof damage === 'number') {
+      if (!crit && !counter && damage < 120) {
+        return
+      }
+    } else if (typeof damage === 'string') {
+      // 2. 被动词条与常规状态文字过滤（如【狂烈】【金戈破甲】等完全由墨韵表现，不弹窗遮挡）
+      const isMilestone = /破壁|半血|重铸|雷怒|绝技|万木|青龙|白虎|玄武|朱雀|焦土|大招/.test(damage)
+      if (!isMilestone) {
+        return
+      }
+    }
+
+    const jitterX = offsetX ?? Phaser.Math.Between(-6, 6)
 
     let displayStr = typeof damage === 'number' ? `-${damage}` : damage
     let textColor = color ?? '#f5f0e6'
-    let fontSize = typeof damage === 'string' ? '18px' : '20px'
+    let fontSize = typeof damage === 'string' ? '16px' : '18px'
     let scaleTo = 1.0
 
     if (typeof damage === 'number') {
-      if (counter) {
-        displayStr = `【克制】 -${damage}`
-        textColor = '#d97706' // 金墨色
-        fontSize = '22px'
-        scaleTo = 1.25
-      } else if (resisted) {
-        displayStr = `【微弱】 -${damage}`
-        textColor = '#8a8577' // 淡墨色
-        fontSize = '18px'
-        scaleTo = 0.95
-      } else if (crit) {
-        displayStr = `【暴击】 -${damage}`
+      if (crit) {
+        displayStr = `-${damage}` // 纯粹毛笔数字，去除冗余【暴击】二字
         textColor = '#ffd24a'
-        fontSize = '25px'
-        scaleTo = 1.35
+        fontSize = '24px'
+        scaleTo = 1.3
+      } else if (counter) {
+        displayStr = `-${damage}`
+        textColor = '#d97706' // 金墨色
+        fontSize = '20px'
+        scaleTo = 1.15
       }
     }
 
@@ -300,17 +309,17 @@ export class CharacterAttackFX {
         color: textColor,
         fontStyle: 'bold',
         stroke: '#1a1a1a',
-        strokeThickness: 3
+        strokeThickness: 2.5
       })
       .setOrigin(0.5)
       .setDepth(60)
 
     this.scene.tweens.add({
       targets: text,
-      y: at.y - 54,
+      y: at.y - 50,
       alpha: 0,
       scale: scaleTo,
-      duration: 650,
+      duration: 600,
       ease: 'Cubic.easeOut',
       onComplete: () => text.destroy()
     })

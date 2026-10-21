@@ -194,41 +194,55 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 更新血条与 Boss 五行铁壁格（墨底，随血量 绿→金→印章红，铁壁格呈鎏金玄甲格）
+   * 更新血条与 Boss 五行铁壁格
+   * 【极简宋明水墨哲学】：
+   * - 普通敌军彻底废除血条！生命削减直接通过兵人水墨剪影的淡化消散（褪墨）表达；
+   * - 仅精英怪与关底首领拥有 2px 极细淡墨枯笔血线与朱砂金纹破壁格，确保战场高远空灵无遮挡。
    */
   private updateHealthBar(): void {
     if (!this.healthBar || !this.healthBar.active) return
     this.healthBar.clear()
 
-    const width = this.enemyData.type === 'boss' ? 44 : 28
-    const height = 3.5
-    const yOffset = this.enemyData.type === 'boss' ? 24 : 18
+    const isBossOrElite = this.enemyData.type === 'boss' || this.enemyData.type === 'elite'
+    const healthPercent = Math.max(0, this.enemyData.currentHealth / this.enemyData.maxHealth)
 
-    // 血条背景
-    this.healthBar.fillStyle(InkColor.ink, 0.4)
+    // 普通怪：褪墨淡化表现生命，不渲染任何头顶血条
+    if (!isBossOrElite) {
+      if (this.warriorSprite) {
+        this.warriorSprite.setAlpha(0.28 + 0.72 * healthPercent)
+      }
+      return
+    }
+
+    // 精英与首领：2px 极细淡墨枯笔血线
+    const width = this.enemyData.type === 'boss' ? 48 : 32
+    const height = 2
+    const yOffset = this.enemyData.type === 'boss' ? -(this.badgeRadius + 14) : -(this.badgeRadius + 8)
+
+    // 枯笔底衬
+    this.healthBar.fillStyle(InkColor.ink, 0.22)
     this.healthBar.fillRect(-width / 2, yOffset, width, height)
 
-    // 当前血量
-    const healthPercent = Math.max(0, this.enemyData.currentHealth / this.enemyData.maxHealth)
+    // 生命墨线
     const healthColor = healthPercent > 0.5 ? 0x5f7a4a : healthPercent > 0.25 ? 0xa0782f : 0x9e2b25
-    this.healthBar.fillStyle(healthColor)
+    this.healthBar.fillStyle(healthColor, 0.95)
     this.healthBar.fillRect(-width / 2, yOffset, width * healthPercent, height)
 
-    // 渲染 Boss【五行铁壁】护盾格（3~7格，位于血条下方 5px，支持半格渲染）
+    // 渲染 Boss【五行铁壁】护盾格（位于血线下方 3px，鎏金金纹竹简）
     const maxGrids = this.enemyData.maxAegisGrids ?? 0
     const curGrids = this.enemyData.currentAegisGrids ?? 0
     if (maxGrids > 0) {
-      const aegisY = yOffset + 5
+      const aegisY = yOffset + 3.5
       const gap = 2
       const gridW = (width - gap * (maxGrids - 1)) / maxGrids
       for (let i = 0; i < maxGrids; i++) {
         const gx = -width / 2 + i * (gridW + gap)
-        this.healthBar.fillStyle(InkColor.ink, 0.25)
-        this.healthBar.fillRect(gx, aegisY, gridW, 3)
+        this.healthBar.fillStyle(InkColor.ink, 0.2)
+        this.healthBar.fillRect(gx, aegisY, gridW, 2.5)
         const fillRatio = Math.max(0, Math.min(1, curGrids - i))
         if (fillRatio > 0) {
           this.healthBar.fillStyle(0xd99826, 0.95)
-          this.healthBar.fillRect(gx, aegisY, gridW * fillRatio, 3)
+          this.healthBar.fillRect(gx, aegisY, gridW * fillRatio, 2.5)
         }
       }
     }
@@ -525,23 +539,11 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 刷新敌军状态四层水墨反馈（头顶倒计时篆刻印 + 躯干墨韵 + 六棱冰雕/藤蔓定身）
+   * 刷新敌军状态四层水墨反馈（纯粹意象墨韵：脚底水纹、躯干墨痕/滴血、青藤、余烬、六棱冰雕，无文字污染）
    */
   public refreshStatusVisuals(): void {
     if (this.sealCountdownGfx && this.sealCountdownGfx.active) {
       this.sealCountdownGfx.clear()
-      const now = this.scene?.time?.now ?? Date.now()
-      for (const [key, mark] of this.activeStatusMarks.entries()) {
-        if (!mark || !mark.active) continue
-        const timing = this.statusMarkTimings.get(key)
-        let ratio = 1
-        if (timing && timing.durationMs > 0) {
-          const elapsed = Math.max(0, now - timing.startMs)
-          ratio = Math.max(0.05, 1 - elapsed / timing.durationMs)
-        }
-        const colorHex = timing?.colorHex ?? 0xd97706
-        drawStatusCountdownSeal(this.sealCountdownGfx, mark.x, mark.y, colorHex, ratio, 16)
-      }
     }
 
     if (this.torsoStatusGfx && this.torsoStatusGfx.active) {
@@ -564,7 +566,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 添加或更新指定状态小印章（字号严格 >= 12px，附带倒计时外环元数据）
+   * 记录状态倒计时元数据（意象化呈现，抑制头顶文字标签遮挡）
    */
   private setStatusMark(key: string, content: string, color: string, durationMs: number = 0): void {
     const parsedHex = parseInt(color.replace('#', ''), 16)
@@ -584,11 +586,13 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
         originX: 0.5,
         originY: 0.5
       })
+      mark.setVisible(false) // 意象墨韵：常态隐藏文字，由躯干水墨图案传达
       this.add(mark)
       this.activeStatusMarks.set(key, mark)
     } else {
       mark.setText(content)
       mark.setColor(color)
+      mark.setVisible(false)
     }
     this.updateStatusMarksLayout()
   }

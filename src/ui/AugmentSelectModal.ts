@@ -112,8 +112,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
 
     this.setDepth(InkDepth.popup)
 
-    // 1. 半透明水墨遮罩（拦截底层所有点击）
-    const overlay = scene.add.rectangle(0, 0, width, height, 0x111111, 0.78)
+    // 1. 半透明宣纸微晕遮罩（35% 极淡微透，战场局势清晰可见，彻底告别大黑块遮挡）
+    const overlay = scene.add.rectangle(0, 0, width, height, 0x1a1815, 0.35)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
     this.add(overlay)
@@ -155,19 +155,19 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
 
   private createHeader(width: number): void {
     const pickedCount = this.augmentManager.getActiveAugments().length
-    const title = inkText(this.scene, width / 2, 44, '天 命 锦 囊', {
-      size: 26,
+    const title = inkText(this.scene, width / 2, 44, '◆ 运筹帷幄 · 军师定计 ◆', {
+      size: 24,
       color: '#fdfbf7',
       bold: true,
       originX: 0.5
     })
-    title.setStroke('#111111', 4)
+    title.setStroke('#1c1915', 3.5)
 
     const subtitle = inkText(
       this.scene,
       width / 2,
       74,
-      `点击画策即选  ·  已修 ${pickedCount}/5 策`,
+      `点击画策即定  ·  已修得 ${pickedCount}/5 策`,
       {
         size: 13,
         color: '#e8dbbe',
@@ -338,18 +338,29 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     })
     c.add(descText)
 
-    // 第三层：地脚金石数值题跋（无Emoji，纯书法词条）
+    // 第三层：地脚朱砂「定策」金石印章 + 精炼数值题跋
     const bucketSummary = this.buildBucketSummary(aug)
-    const footerY = h / 2 - 42
-    const bucketBox = scene.add.rectangle(0, footerY, w - 32, 34, 0xf6efe0, 0.95)
-    bucketBox.setStrokeStyle(1, 0xa0782f, 0.55)
-    const bucketText = inkText(scene, 0, footerY, bucketSummary, {
-      size: 13,
+    const footerY = h / 2 - 38
+    const bucketBox = scene.add.rectangle(0, footerY, w - 36, 32, 0xf6efe0, 0.95)
+    bucketBox.setStrokeStyle(1, 0xa0782f, 0.45)
+
+    const sealBox = scene.add.rectangle(-w / 2 + 42, footerY, 44, 22, InkColor.cinnabar)
+    const sealTxt = inkText(scene, -w / 2 + 42, footerY, '定策', {
+      size: 12,
+      color: '#fdfbf7',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+
+    const bucketText = inkText(scene, 18, footerY, bucketSummary, {
+      size: 12,
       color: '#8a5a14',
       bold: true,
-      originX: 0.5
+      originX: 0.5,
+      originY: 0.5
     })
-    c.add([bucketBox, bucketText])
+    c.add([bucketBox, sealBox, sealTxt, bucketText])
 
     c.setSize(w, h)
     c.setInteractive({ useHandCursor: true })

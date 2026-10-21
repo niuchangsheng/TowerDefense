@@ -783,102 +783,79 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * 创建中军令台（顶部三区极简水墨长卷 HUD：左「粮/帅/波次」· 中「关名/天时印」· 右「军令/策/迎敌/倍速/止/天机」，绝不贴合遮挡）
+   * 创建中军令台（【宋画边角题跋与古石篆印】：彻底解构整条横贯长杠，左侧粮帅阵题跋、右侧军机印玺，中央百里江山完全留白）
    */
   private createTopCommandBar(width: number): void {
-    const barHeight = 46
-    const cy = 23
     const bar = this.add.container(0, 0)
     bar.setDepth(25)
+    const py = 22
+    const plaqueH = 36
 
-    // 1. 底衬：宣纸微透长卷 + 底部双墨线 + 两端朱砂镇纸印
-    const bg = this.add.graphics()
-    bg.fillStyle(InkColor.paperPanel, 0.94)
-    bg.fillRect(0, 0, width, barHeight)
-    bg.lineStyle(1.4, InkColor.ink, 0.55)
-    bg.lineBetween(0, barHeight, width, barHeight)
-    bg.lineStyle(0.8, 0xa0782f, 0.25)
-    bg.lineBetween(24, barHeight - 2, width - 24, barHeight - 2)
+    // 1. 左侧宋代边角题跋底衬（粮草 · 帅营 · 阵法波次）
+    const leftW = 310
+    const leftBg = this.add.graphics()
+    leftBg.fillStyle(InkColor.paperPanel, 0.92)
+    leftBg.fillRoundedRect(12, 4, leftW, plaqueH, 4)
+    leftBg.lineStyle(1.2, InkColor.ink, 0.45)
+    leftBg.strokeRoundedRect(12, 4, leftW, plaqueH, 4)
+    leftBg.lineStyle(0.8, InkColor.cinnabar, 0.25)
+    leftBg.strokeRoundedRect(14.5, 6.5, leftW - 5, plaqueH - 5, 3)
+    bar.add(leftBg)
 
-    bg.fillStyle(InkColor.cinnabar, 0.85)
-    bg.fillRect(8, 16, 6, 14)
-    bg.fillRect(width - 14, 16, 6, 14)
-
-    const drawDivider = (x: number) => {
-      bg.lineStyle(1, InkColor.ink, 0.16)
-      bg.lineBetween(x, 12, x, barHeight - 12)
-    }
-    drawDivider(124)
-    drawDivider(228)
-    drawDivider(366)
-    drawDivider(812)
-    drawDivider(1032)
-    bar.add(bg)
-
-    // 2. 左区：粮草 · 帅营 · 波次 (x: 20 ~ 360)
-    this.createBadgeInBar(bar, 34, cy, '粮', 0xdadfc9, 0x5f7a4a)
-    this.costText = inkText(this, 52, cy, '20', {
-      size: 16,
+    // 左区：粮草 · 帅营 · 波次
+    this.createBadgeInBar(bar, 34, py, '粮', 0xdadfc9, 0x5f7a4a)
+    this.costText = inkText(this, 54, py, '20', {
+      size: 15,
       color: InkText.strong,
       bold: true,
       originY: 0.5
     })
     bar.add(this.costText)
 
-    this.createBadgeInBar(bar, 144, cy, '帅', 0xe6d2ca, InkColor.cinnabar)
-    this.healthText = inkText(this, 162, cy, '20', {
-      size: 16,
+    this.createBadgeInBar(bar, 134, py, '帅', 0xe6d2ca, InkColor.cinnabar)
+    this.healthText = inkText(this, 154, py, '20', {
+      size: 15,
       color: InkText.strong,
       bold: true,
       originY: 0.5
     })
     bar.add(this.healthText)
 
-    this.createBadgeInBar(bar, 248, cy, '阵', InkColor.paperDeep, InkColor.ink)
-    this.waveText = inkText(this, 266, cy, '1 / 15', {
-      size: 15,
+    this.createBadgeInBar(bar, 230, py, '阵', InkColor.paperDeep, InkColor.ink)
+    this.waveText = inkText(this, 250, py, '1 / 15', {
+      size: 14,
       color: InkText.strong,
       bold: true,
       originY: 0.5
     })
     bar.add(this.waveText)
 
-    // 3. 中区：关卡名称 + 朱印 + 司天监天时印 (x: 374 ~ 804)
-    const levelTitle = this.currentLevelConfig?.name || level1Config.name
-    const titleCenterX = 532
-    const title = inkText(this, titleCenterX, cy, levelTitle, {
-      size: 17,
-      color: InkText.strong,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    bar.add(title)
-    const sealX = Math.min(640, Math.round(titleCenterX + title.width / 2 + 14))
-    const seal = this.add.rectangle(sealX, cy, 16, 16, InkColor.cinnabar)
-    const sealChar = inkText(this, sealX, cy, '战', {
-      size: 12,
-      color: InkText.paper,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    bar.add([seal, sealChar])
+    // 2. 右侧军机令台印玺区（司天监天时玉璧 · 军令充能 · 策 · 出师 · 速 · 止 · 天机）
+    const rightW = 560
+    const rx = width - rightW - 12
+    const rightBg = this.add.graphics()
+    rightBg.fillStyle(InkColor.paperPanel, 0.92)
+    rightBg.fillRoundedRect(rx, 4, rightW, plaqueH, 4)
+    rightBg.lineStyle(1.2, InkColor.ink, 0.45)
+    rightBg.strokeRoundedRect(rx, 4, rightW, plaqueH, 4)
+    rightBg.lineStyle(0.8, 0xa0782f, 0.25)
+    rightBg.strokeRoundedRect(rx + 2.5, 6.5, rightW - 5, plaqueH - 5, 3)
+    bar.add(rightBg)
 
-    // 观星台天时印 (x: 726)
-    this.createMilitaryBadge(bar, width)
+    // 司天监天时玉璧印 (rx + 52)
+    this.createMilitaryBadge(bar, rx + 52, py)
 
-    // 4. 右区：军令蓄气条 + 锦囊录 + 击鼓/倍速/止/天机 (x: 820 ~ 1266，间距充裕零贴合)
+    // 军令蓄气条 + 锦囊策 + 出师/倍速/止/天机
     this.energyGaugeBar = new EnergyGaugeBar(
       this,
-      898,
-      cy,
+      rx + 172,
+      py,
       this.battleSystem.getAugmentManager(),
       () => this.openAugmentModal()
     )
     bar.add(this.energyGaugeBar)
 
-    const augmentBtn = createInkButton(this, 992, cy, 56, 28, '策 0', {
+    const augmentBtn = createInkButton(this, rx + 266, py, 54, 26, '策 0', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
@@ -890,7 +867,7 @@ export default class BattleScene extends Phaser.Scene {
     const augmentTxt = augmentBtn.getAt(1) as Phaser.GameObjects.Text
     if (augmentTxt) this.augmentStatusBtnText = augmentTxt
 
-    this.earlyWaveBtn = createInkButton(this, 1072, cy, 64, 28, '出师', {
+    this.earlyWaveBtn = createInkButton(this, rx + 338, py, 60, 26, '出师', {
       fill: InkColor.cinnabar,
       hoverFill: 0xb53a32,
       textColor: InkText.paper,
@@ -899,11 +876,11 @@ export default class BattleScene extends Phaser.Scene {
     })
     this.earlyWaveBtn.setDepth(26)
 
-    const speedBtn = createInkButton(this, 1136, cy, 42, 28, '1X', {
+    const speedBtn = createInkButton(this, rx + 402, py, 40, 26, '1X', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.ink,
       onClick: () => this.toggleSpeed()
     })
@@ -911,11 +888,11 @@ export default class BattleScene extends Phaser.Scene {
     const speedTxt = speedBtn.getAt(1) as Phaser.GameObjects.Text
     if (speedTxt) this.speedBtnText = speedTxt
 
-    const pauseBtn = createInkButton(this, 1186, cy, 36, 28, '止', {
+    const pauseBtn = createInkButton(this, rx + 452, py, 36, 26, '止', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.ink,
       onClick: () => this.togglePause()
     })
@@ -923,11 +900,11 @@ export default class BattleScene extends Phaser.Scene {
     const pauseTxt = pauseBtn.getAt(1) as Phaser.GameObjects.Text
     if (pauseTxt) this.pauseBtnText = pauseTxt
 
-    const mechanicsBtn = createInkButton(this, 1238, cy, 48, 28, '天机', {
+    const mechanicsBtn = createInkButton(this, rx + 508, py, 46, 26, '天机', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.cinnabar,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.cinnabar,
       onClick: () => this.openMechanicsModal()
     })
@@ -1671,13 +1648,13 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * 创建顶部令台中央【观星台·天时】令印徽章（x: 726，点击可查看当前与下段天时预告）
+   * 创建顶部令台中央【观星台·天时】令印徽章（八卦天象玉璧，点击可查看当前与下段天时预告）
    */
-  private createMilitaryBadge(bar: Phaser.GameObjects.Container, _width: number): void {
-    this.militaryBadgeContainer = this.add.container(726, 23)
+  private createMilitaryBadge(bar: Phaser.GameObjects.Container, posX: number = 726, posY: number = 22): void {
+    this.militaryBadgeContainer = this.add.container(posX, posY)
     this.militaryBadgeContainer.setVisible(true)
 
-    this.militarySealBg = this.add.rectangle(0, 0, 96, 26, InkColor.paperDeep, 0.95)
+    this.militarySealBg = this.add.rectangle(0, 0, 92, 26, InkColor.paperDeep, 0.95)
     this.militarySealBg.setStrokeStyle(1.2, InkColor.ink)
     this.militarySealBg.setInteractive({ useHandCursor: true })
     this.militarySealBg.on('pointerdown', () => {
