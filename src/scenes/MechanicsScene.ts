@@ -1012,8 +1012,11 @@ export default class MechanicsScene extends Phaser.Scene {
 
   private createSummaryBanner(cardW: number, text: string): Phaser.GameObjects.Container {
     const container = this.add.container(0, 12)
-    const bg = this.add.rectangle(0, 0, cardW, 28, InkColor.paperPanel, 0.85)
-    bg.setStrokeStyle(1.2, InkColor.inkFaint, 0.45)
+    const bg = this.add.graphics()
+    bg.fillStyle(InkColor.paperPanel, 0.88)
+    bg.fillRoundedRect(-cardW / 2, -14, cardW, 28, 4)
+    bg.lineStyle(1, InkColor.inkFaint, 0.35)
+    bg.strokeRoundedRect(-cardW / 2, -14, cardW, 28, 4)
     const txt = inkText(this, 0, 0, text, {
       size: 12,
       color: InkText.cinnabar,

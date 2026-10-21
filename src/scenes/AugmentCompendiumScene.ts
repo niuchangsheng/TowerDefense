@@ -552,8 +552,10 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.detailContainer = this.add.container(detailX, detailY)
 
     const panel = createPanel(this, 0, 0, detailW, detailH, {
+      fill: InkColor.paperPanel,
+      alpha: 0.92,
       stroke: 0xa0782f,
-      strokeWidth: 2
+      strokeWidth: 1.2
     })
     this.detailContainer.add(panel)
 

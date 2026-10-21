@@ -241,7 +241,7 @@ export default class HeroListScene extends Phaser.Scene {
     const actualCost = baseCost - getStarDeploymentCostReduction(hero.star)
     const realmName = getMartialRealmName(hero.level)
     card.add(
-      inkText(this, 104, 54, `Lv.${hero.level} ${realmName}   ·   军费 ${actualCost}`, {
+      inkText(this, 104, 52, `武道 ${realmName}   ·   粮草 ${actualCost}`, {
         size: 13,
         color: InkText.wash,
         bold: true
@@ -258,8 +258,10 @@ export default class HeroListScene extends Phaser.Scene {
     const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
     const canUpgrade = hero.star < 5 && soulStones >= required
 
+    const equipNote = equipCount > 0 ? (heroEquip.artifact ? '佩本命神兵' : '佩兵械') : '素身'
+    const gemNote = gemCount > 0 ? `· 嵌${gemCount}石` : ''
     card.add(
-      inkText(this, 104, 80, `装备 ${equipCount}/2  ·  宝石 ${gemCount}/2`, {
+      inkText(this, 104, 78, `${equipNote} ${gemNote}`, {
         size: 12,
         color: equipCount + gemCount > 0 ? InkText.green : InkText.faint
       })
@@ -267,7 +269,7 @@ export default class HeroListScene extends Phaser.Scene {
 
     if (canUpgrade) {
       card.add(
-        inkText(this, 320, 80, '● 可升星', {
+        inkText(this, 320, 78, '◆ 可升星', {
           size: 12,
           color: InkText.cinnabar,
           bold: true,

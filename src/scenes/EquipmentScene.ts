@@ -205,30 +205,30 @@ export default class EquipmentScene extends Phaser.Scene {
       this,
       780,
       38,
-      `玄铁 ${iron}  ·  神材 ${matCount}/5  ·  灵砂 ${dust}`,
-      { size: 13, color: InkText.wash, originX: 1, originY: 0.5 }
+      `百炼铁 ${iron}  ·  神材 ${matCount}/5  ·  灵砂 ${dust}`,
+      { size: 13, color: InkText.wash, bold: true, originX: 1, originY: 0.5 }
     )
-    const matrixBtn = createInkButton(this, 842, 38, 92, 32, '灵石图鉴', {
+    const matrixBtn = createInkButton(this, 842, 38, 92, 30, '灵石图鉴', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.ink,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.ink,
       onClick: () => this.showGemCompendiumMatrixDialog()
     })
-    const synthBtn = createInkButton(this, 944, 38, 92, 32, '灵石升阶', {
+    const synthBtn = createInkButton(this, 944, 38, 92, 30, '三才升阶', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.cinnabar,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.cinnabar,
       onClick: () => this.showGemSynthesisPanel()
     })
-    const forgeBtn = createInkButton(this, 1046, 38, 92, 32, '蒲元铸剑', {
+    const forgeBtn = createInkButton(this, 1046, 38, 92, 30, '蒲元铸剑', {
       fill: InkColor.paperPanel,
       hoverFill: InkColor.paperDeep,
       textColor: InkText.cinnabar,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.cinnabar,
       onClick: () => this.showPuyuanForgeDialog()
     })
