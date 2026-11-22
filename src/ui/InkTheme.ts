@@ -23,26 +23,49 @@ import {
   inkText
 } from '@/render/typography'
 import { drawCornerBrackets } from '@/render/items'
+import {
+  createShanshuiShaderBackground,
+  drawShanshuiAccents,
+  ShanshuiPreset,
+  ShanshuiShaderHandle
+} from '@/render/background'
 
 export * from '@/render/typography'
 export * from '@/render/items'
 export * from '@/render/figures'
 export * from '@/render/effects'
+export * from '@/render/background'
 
 // ===== 绘制助手 =====
 
+export interface PaperBackgroundOptions {
+  /** 视觉浓度预设：title 最浓郁、scroll 适中、battle 最克制不抢战局前景 */
+  preset?: ShanshuiPreset
+  /** 皴法山峦与古松构图随机种子 */
+  seed?: number
+  /** 是否启用古松、亭台、孤舟前景点缀（默认开启） */
+  includeAccents?: boolean
+}
+
 /**
- * 宣纸背景：澄心堂宣纸底色 + 远山云水淡墨意境 + 四隅淡墨微晕
+ * 宣纸背景：澄心堂宣纸底色 + 实时 GLSL 水墨山水 Shader + 程序化披麻皴法古松亭台
  */
-export function drawPaperBackground(scene: Phaser.Scene): void {
+export function drawPaperBackground(
+  scene: Phaser.Scene,
+  options: PaperBackgroundOptions = {}
+): ShanshuiShaderHandle | null {
+  const { preset = 'scroll', seed = 2026, includeAccents = true } = options
   scene.cameras.main.setBackgroundColor(cssColor(InkColor.paper))
 
   const w = scene.cameras.main.width
   const h = scene.cameras.main.height
+
+  // 1. WebGL 环境挂载 60fps 纯 GLSL 动态水墨山水背景 (Leonxlnx/shanshui 路线)
+  const shaderHandle = createShanshuiShaderBackground(scene, { preset, depth: 0 })
+
+  // 2. 四隅宣纸纤维自然微晕
   const g = scene.add.graphics()
   g.setDepth(0)
-
-  // 1. 四隅宣纸纤维自然微晕
   const cornerBlots = [
     { x: w * 0.05, y: h * 0.08, r: 110 },
     { x: w * 0.95, y: h * 0.92, r: 130 },
@@ -54,47 +77,24 @@ export function drawPaperBackground(scene: Phaser.Scene): void {
     g.fillCircle(blot.x, blot.y, blot.r)
   }
 
-  // 2. 极远层：宋明写意淡墨远山（极低浓度，不抢前景信息，却赋予全站画院通透感）
-  const drawHorizonMountain = (pts: [number, number][], alpha: number) => {
-    g.fillStyle(InkColor.ink, alpha)
-    g.beginPath()
-    g.moveTo(0, h)
-    for (const [px, py] of pts) {
-      g.lineTo(px, py)
-    }
-    g.lineTo(w, h)
-    g.closePath()
-    g.fillPath()
-  }
+  // 3. 叠加程序化披麻皴法山峦 + 古松 / 飞檐凉亭 / 乌篷孤舟 (shan-shui-inf 路线)
+  // 若已启用 WebGL Shader，降低静态山体浓度以免重叠过重；若降级至 Canvas2D 则完整撑起山水画卷
+  const intensity =
+    preset === 'battle'
+      ? (shaderHandle ? 0.35 : 0.55)
+      : preset === 'title'
+        ? (shaderHandle ? 0.72 : 1.0)
+        : (shaderHandle ? 0.52 : 0.8)
 
-  drawHorizonMountain(
-    [
-      [0, h - 150],
-      [w * 0.16, h - 205],
-      [w * 0.34, h - 145],
-      [w * 0.54, h - 195],
-      [w * 0.76, h - 138],
-      [w * 0.9, h - 180],
-      [w, h - 135]
-    ],
-    0.024
-  )
+  drawShanshuiAccents(scene, {
+    seed,
+    intensity,
+    includeMountains: true,
+    includeAccents,
+    depth: 0
+  })
 
-  drawHorizonMountain(
-    [
-      [0, h - 82],
-      [w * 0.24, h - 118],
-      [w * 0.48, h - 76],
-      [w * 0.74, h - 108],
-      [w, h - 72]
-    ],
-    0.036
-  )
-
-  // 3. 远水汀渚细纹
-  g.lineStyle(1, InkColor.ink, 0.05)
-  g.lineBetween(72, h - 34, 310, h - 34)
-  g.lineBetween(w - 340, h - 24, w - 88, h - 24)
+  return shaderHandle
 }
 
 export interface InkPanelOptions {

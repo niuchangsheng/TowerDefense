@@ -54,8 +54,8 @@ export default class TitleScene extends Phaser.Scene {
     const width = this.cameras.main.width
     const height = this.cameras.main.height
 
-    // 1. 宣纸底色与微墨晕
-    drawPaperBackground(this)
+    // 1. 宣纸底色与 60fps GLSL 水墨山水背景（不重复叠加前景松亭，由下方 drawLandscapeAtmosphere 绘制专属主屏松亭）
+    drawPaperBackground(this, { preset: 'title', includeAccents: false })
 
     // 2. 绘制多层水墨山水背景（远峰、烽火台、苍松、孤舟、水纹、归雁、流岚云雾）
     this.drawLandscapeAtmosphere(width, height)

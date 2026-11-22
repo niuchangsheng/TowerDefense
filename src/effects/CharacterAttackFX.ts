@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { Point } from '@/types'
-import { INK_FONT } from '@/ui/InkTheme'
+import { INK_FONT, playInkWashSplatter } from '@/ui/InkTheme'
 
 /**
  * 文字攻击特效库（赵云与阿斗风格）
@@ -381,7 +381,15 @@ export class CharacterAttackFX {
       })
     })
 
-    // 中心一圈墨迹，强化冲击感
+    // 中心一圈宣纸流体水墨晕染 + 飞溅墨迹，强化大招冲击感
+    playInkWashSplatter(this.scene, center.x, center.y, {
+      colorHex: this.colorToNumber(color),
+      maxRadius: Math.max(48, Math.round(radius * 0.85)),
+      alpha: 0.28,
+      durationMs: 620,
+      depth: 8,
+      withDroplets: true
+    })
     this.inkSplash(center, 0x1a1a1a, 18)
   }
 

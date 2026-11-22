@@ -21,6 +21,7 @@ import {
   createInkButton,
   inkToast,
   drawPaperBackground,
+  ShanshuiShaderHandle,
   drawResonanceLeyline,
   drawDragPreviewLeylines,
   getGeneratingReactionPreviewTitle,
@@ -105,6 +106,7 @@ export default class BattleScene extends Phaser.Scene {
   private readonly speedOptions: number[] = [1.0, 2.0, 3.0, 5.0]
   private startWave: number = 1
   private weatherFX!: WeatherAmbientFX
+  private shanshuiBg: ShanshuiShaderHandle | null = null
   private leylineGraphics!: Phaser.GameObjects.Graphics
   private leylinePreviewBadge: Phaser.GameObjects.Container | null = null
   private leylinePreviewText: Phaser.GameObjects.Text | null = null
@@ -188,13 +190,15 @@ export default class BattleScene extends Phaser.Scene {
     // 0. 解锁零素材音效（首次点击/按键后 WebAudio 才能出声）
     SoundFX.unlock()
 
-    // 0.5 宣纸底（纸色 + 淡墨晕染），地形在其上以水墨程序绘制
-    drawPaperBackground(this)
+    // 0.5 宣纸底（WebGL GLSL 动态山水 + 披麻皴法古松，battle 预设克制不抢战局前景）
+    this.shanshuiBg = drawPaperBackground(this, { preset: 'battle' })
     InkSilhouetteRenderer.init(this)
 
     // 初始化水墨天候环境特效
     this.weatherFX = new WeatherAmbientFX(this)
     this.events.once('shutdown', () => {
+      this.shanshuiBg?.destroy()
+      this.shanshuiBg = null
       this.weatherFX?.destroy()
       this.mechanicsModal?.destroy()
       this.mechanicsModal = null
@@ -1377,8 +1381,10 @@ export default class BattleScene extends Phaser.Scene {
 
     // 无弹窗动态天时轮转监听
     this.battleSystem.onWeatherChanged((weather) => {
+      const mood = weather.ambientWeatherKey || 'clear'
       this.updateMilitaryBadge()
-      this.weatherFX.setWeather(weather.ambientWeatherKey || 'clear')
+      this.weatherFX.setWeather(mood)
+      this.shanshuiBg?.setWeatherMood(mood)
     })
 
     // 第 15 波通关抉择：【凯旋班师】 vs 【乘胜北伐 (Wave 16+)】
@@ -1641,6 +1647,7 @@ export default class BattleScene extends Phaser.Scene {
       if (tactic) {
         inkToast(this, `【军机决断 · ${tactic.name}】已启奏全军`, 120)
         this.weatherFX.setWeather(situation.weather)
+        this.shanshuiBg?.setWeatherMood(situation.weather)
         this.updateMilitaryBadge()
       }
       this.militaryModal = null

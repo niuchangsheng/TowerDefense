@@ -2,6 +2,7 @@ import type Phaser from 'phaser'
 import { WuXing, Point } from '@/types'
 import { ElementalReactionType } from '@/types/elemental'
 import { InkColor, InkText, INK_WUXING, inkText } from '../typography'
+import { playDualInkReactionWash } from './InkWashSplatterFX'
 
 /**
  * 敌军状态四层水墨反馈渲染器 (Enemy 4-Layer Status Visual Renderer)
@@ -206,6 +207,9 @@ export function playDualSealReactionBanner(
 
   const meta = REACTION_BANNER_META[reactionType]
   if (!meta) return
+
+  // 触发宣纸流体双色水墨对冲晕染 (inkwash 引擎)
+  playDualInkReactionWash(scene, at.x, at.y, sourceWuXing, targetWuXing, 1)
 
   const bannerX = Math.round(at.x)
   const bannerY = Math.round(at.y - 42)

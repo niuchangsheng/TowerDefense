@@ -2,6 +2,9 @@ import Phaser from 'phaser'
 import gameConfig from './config/game.config'
 import { INK_FONT, INK_FONT_RESOLUTION } from './ui/InkTheme'
 
+// 供纯表现层模块在浏览器 WebGL 运行时按需访问 Phaser.Display.BaseShader（避免 Node 单测导入 Phaser 值依赖）
+;(globalThis as any).Phaser = Phaser
+
 // 全局增强 Phaser.GameObjects.GameObjectFactory.prototype.text 渲染清晰度
 // 拦截所有通过 this.add.text() 创建的文字，统一注入高分屏超采样 resolution、整数字号与整数像素对齐
 const origFactoryText = Phaser.GameObjects.GameObjectFactory.prototype.text
