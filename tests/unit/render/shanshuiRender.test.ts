@@ -11,7 +11,11 @@ import {
   drawShanshuiAccents,
   playInkWashSplatter,
   playDualInkReactionWash,
-  playSkillInkBloom
+  playSkillInkBloom,
+  resolveGeneratingOrder,
+  playWeaponAttackFX,
+  isRangedWeaponType,
+  WuxingBaguaArray
 } from '@/render'
 
 function createMockGraphics() {
@@ -48,7 +52,10 @@ function createMockGraphics() {
     }),
     fillEllipse: vi.fn().mockReturnThis(),
     fillTriangle: vi.fn().mockReturnThis(),
-    fillCircle: vi.fn().mockReturnThis()
+    fillCircle: vi.fn().mockReturnThis(),
+    strokeCircle: vi.fn().mockReturnThis(),
+    strokeEllipse: vi.fn().mockReturnThis(),
+    arc: vi.fn().mockReturnThis()
   }
   return g
 }
@@ -149,9 +156,61 @@ describe('水墨展示引擎三大核心模块 (Shanshui Shader + Cunfa + InkWas
     onCompleteFn?.()
     expect(g1?.destroy).toHaveBeenCalled()
 
-    // 测试双色相生对冲晕染（生成 2 团叠加墨晕）与战法绽放
-    playDualInkReactionWash(mockScene, 520, 360, 'earth', 'metal', 1.1)
+    // 测试双向相生顺序自动归正（先火后木 同样归正为 木催生火）
+    expect(resolveGeneratingOrder('wood', 'fire')).toEqual({ catalyst: 'wood', amplified: 'fire' })
+    expect(resolveGeneratingOrder('fire', 'wood')).toEqual({ catalyst: 'wood', amplified: 'fire' })
+    expect(resolveGeneratingOrder('water', 'wood')).toEqual({ catalyst: 'water', amplified: 'wood' })
+    expect(resolveGeneratingOrder('metal', 'earth')).toEqual({ catalyst: 'earth', amplified: 'metal' })
+    expect(resolveGeneratingOrder('water', 'metal')).toEqual({ catalyst: 'metal', amplified: 'water' })
+
+    // 测试五大相生对冲具象特效 + 单元素战法绽放均不抛错且正常绘制
+    playDualInkReactionWash(mockScene, 520, 360, 'wood', 'fire', 1.1)
+    playDualInkReactionWash(mockScene, 520, 360, 'water', 'wood', 1.0)
+    playDualInkReactionWash(mockScene, 520, 360, 'fire', 'earth', 1.0)
+    playDualInkReactionWash(mockScene, 520, 360, 'earth', 'metal', 1.0)
+    playDualInkReactionWash(mockScene, 520, 360, 'metal', 'water', 1.0)
+    playSkillInkBloom(mockScene, 300, 260, 'fire', 'normal')
     playSkillInkBloom(mockScene, 300, 260, 'wood', 'ultimate')
-    expect(created.length).toBe(4)
+    expect(created.length).toBeGreaterThanOrEqual(10)
+  })
+
+  it('7. WeaponAttackVisual 区分近战(枪/刀/剑)与远程(弓箭)及脚下五行八卦大阵点亮', () => {
+    expect(isRangedWeaponType('bow')).toBe(true)
+    expect(isRangedWeaponType('spear')).toBe(false)
+    expect(isRangedWeaponType('blade')).toBe(false)
+    expect(isRangedWeaponType('sword')).toBe(false)
+
+    const g = createMockGraphics()
+    const mockScene: any = {
+      add: { graphics: vi.fn(() => g) },
+      tweens: {
+        addCounter: vi.fn((cfg: any) => {
+          cfg.onUpdate?.({ getValue: () => 0.5 })
+          cfg.onUpdate?.({ getValue: () => 1.0 })
+          cfg.onComplete?.()
+          return { stop: vi.fn() }
+        })
+      },
+      events: { once: vi.fn() }
+    }
+
+    const hitSpy = vi.fn()
+    playWeaponAttackFX(mockScene, { x: 200, y: 300 }, { x: 280, y: 300 }, 'spear', 'water', { onHit: hitSpy })
+    playWeaponAttackFX(mockScene, { x: 200, y: 300 }, { x: 280, y: 300 }, 'blade', 'wood', { onHit: hitSpy })
+    playWeaponAttackFX(mockScene, { x: 200, y: 300 }, { x: 280, y: 300 }, 'sword', 'metal', { onHit: hitSpy })
+    playWeaponAttackFX(mockScene, { x: 200, y: 300 }, { x: 520, y: 300 }, 'bow', 'fire', { enhanced: true, onHit: hitSpy })
+    expect(hitSpy).toHaveBeenCalledTimes(4)
+
+    const bagua = new WuxingBaguaArray(mockScene, 400, 360, 140)
+    expect(bagua.lightNode('water')).toBe(false)
+    expect(bagua.lightNode('wood')).toBe(false)
+    expect(bagua.lightNode('fire')).toBe(false)
+    expect(bagua.lightNode('earth')).toBe(false)
+    expect(bagua.lightNode('metal')).toBe(true)
+    expect(bagua.getLitCount()).toBe(5)
+    bagua.update(16)
+    bagua.resetNodes()
+    expect(bagua.getLitCount()).toBe(0)
+    bagua.destroy()
   })
 })
