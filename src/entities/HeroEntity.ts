@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { Hero, DeployedHero, Point, HeroStats } from '@/types'
 import { InkColor, INK_WUXING } from '@/ui/InkTheme'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
+import { ProceduralWarriorRig, WarriorArchetype } from '@/render'
 import { getStatMultiplier } from '@/data/heroes/levelConfig'
 import { EquipmentManager } from '@/core/equipment/EquipmentManager'
 import { DamageCalculator } from '@/core/battle/DamageCalculator'
@@ -15,6 +16,9 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   private heroData: Hero
   private deployedData: DeployedHero
   private heroImage: Phaser.GameObjects.Image
+  private warriorRig?: ProceduralWarriorRig
+  private readonly rigFootOffsetY: number = 9
+  private onSceneUpdate?: (_time: number, delta: number) => void
   private baseScaleX: number = 1
   private baseScaleY: number = 1
   private readonly baseImageX: number = 0
@@ -86,6 +90,25 @@ export class HeroEntity extends Phaser.GameObjects.Container {
     this.baseScaleX = this.heroImage.scaleX
     this.baseScaleY = this.heroImage.scaleY
     this.add(this.heroImage)
+
+    // 2.1 路线 A：2D 五层程序化骨架小人（覆盖静态剪影，独立呼吸/披风/持械挥砍）
+    const archetype = this.resolveWarriorArchetype(hero.id)
+    if (archetype && typeof scene?.add?.graphics === 'function') {
+      this.warriorRig = new ProceduralWarriorRig(
+        scene,
+        Math.round(deployed.position.x),
+        Math.round(deployed.position.y + this.rigFootOffsetY),
+        archetype,
+        0.24,
+        16
+      )
+      this.heroImage.setVisible(false)
+      this.onSceneUpdate = (_time: number, delta: number) => {
+        if (!this.active || !this.warriorRig) return
+        this.warriorRig.update(Math.min(60, Math.max(8, delta)))
+      }
+      scene.events?.on('update', this.onSceneUpdate)
+    }
 
     // 3. 左上角五行色微印点（纯图形色标，不塞小字）
     const wxDot = scene.add.graphics()
@@ -164,10 +187,39 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   }
 
   /**
+   * 映射武将 ID 到 2D 分层骨架原型
+   */
+  private resolveWarriorArchetype(heroId: string): WarriorArchetype | null {
+    const map: Record<string, WarriorArchetype> = {
+      hero_guanyu: 'guanyu',
+      hero_zhaoyun: 'zhaoyun',
+      hero_zhangfei: 'zhangfei',
+      hero_huangzhong: 'huangzhong',
+      hero_machao: 'machao'
+    }
+    return map[heroId] ?? null
+  }
+
+  /**
+   * 同步容器位移到 2D 分层骨架（支持波间布阵拖拽实时跟随）
+   */
+  setPosition(x?: number, y?: number, z?: number, w?: number): this {
+    super.setPosition(x, y, z, w)
+    if (this.warriorRig) {
+      this.warriorRig.setPosition(this.x, this.y + this.rigFootOffsetY)
+    }
+    return this
+  }
+
+  /**
    * 更新攻击动画（冷兵器前冲突刺与神将气魄震荡）
    * 必须基于不可变的 baseScale 与 baseImage 坐标进行补间，杜绝超高攻速下补间重叠导致的指数级形变
    */
   playAttackAnimation(): void {
+    if (this.warriorRig) {
+      this.warriorRig.triggerAttack()
+      return
+    }
     this.scene.tweens.killTweensOf(this.heroImage)
     this.heroImage.setPosition(this.baseImageX, this.baseImageY)
     this.heroImage.setScale(this.baseScaleX, this.baseScaleY)
@@ -323,5 +375,17 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       critRate,
       critDamage
     }
+  }
+
+  destroy(fromScene?: boolean): void {
+    if (this.onSceneUpdate && this.scene?.events) {
+      this.scene.events.off('update', this.onSceneUpdate)
+      this.onSceneUpdate = undefined
+    }
+    if (this.warriorRig) {
+      this.warriorRig.destroy()
+      this.warriorRig = undefined
+    }
+    super.destroy(fromScene)
   }
 }

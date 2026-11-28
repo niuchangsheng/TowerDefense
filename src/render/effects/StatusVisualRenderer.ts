@@ -210,6 +210,7 @@ export function playDualSealReactionBanner(
 
   // 触发宣纸流体双色水墨对冲晕染 (inkwash 引擎)
   playDualInkReactionWash(scene, at.x, at.y, sourceWuXing, targetWuXing, 1)
+  scene.events?.emit('wuxing:reaction', sourceWuXing, targetWuXing)
 
   const bannerX = Math.round(at.x)
   const bannerY = Math.round(at.y - 42)

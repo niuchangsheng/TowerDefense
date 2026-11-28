@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { Enemy, Point } from '@/types'
+import { Enemy, Point, WuXing } from '@/types'
 import {
   InkColor,
   INK_WUXING,
@@ -7,6 +7,7 @@ import {
   drawStatusCountdownSeal,
   drawTorsoStatusMotifs
 } from '@/ui/InkTheme'
+import { drawThreeLevelBodyAura, ProceduralWarriorRig, WarriorArchetype } from '@/render'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
 
@@ -19,6 +20,9 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   private enemyData: Enemy
   private healthBar: Phaser.GameObjects.Graphics
   private warriorSprite: Phaser.GameObjects.Image
+  private warriorRig?: ProceduralWarriorRig
+  private rigFootOffsetY: number = 10
+  private lastRigUpdateMs: number = 0
   private wispSprite: Phaser.GameObjects.Image
   private badgeRadius: number
   private lastX: number
@@ -72,6 +76,24 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     const scale = isBoss ? 0.68 : isElite ? 0.72 : 0.68
     this.warriorSprite.setScale(scale)
     this.add(this.warriorSprite)
+
+    // 1.1 路线 A：2D 五层程序化骨架（普通兵/精英/吕布首领行军动画）
+    if (typeof scene?.add?.graphics === 'function') {
+      const archetype: WarriorArchetype = isBoss ? 'lvbu' : isElite ? 'elite' : 'minion'
+      this.rigFootOffsetY = isBoss ? 14 : isElite ? 11 : 9
+      const rigScale = isBoss ? 0.34 : isElite ? 0.26 : 0.22
+      this.warriorRig = new ProceduralWarriorRig(
+        scene,
+        Math.round(enemy.position.x),
+        Math.round(enemy.position.y + this.rigFootOffsetY),
+        archetype,
+        rigScale,
+        11
+      )
+      this.warriorRig.setState('walk')
+      this.lastRigUpdateMs = scene?.time?.now ?? 0
+      this.warriorSprite.setVisible(false)
+    }
 
     // 精英/Boss 附加淡墨气旋光晕底
     if (isElite) {
@@ -166,15 +188,26 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
 
     if (dx < -0.4) {
       this.warriorSprite.setFlipX(true)
+      this.warriorRig?.setFacing(-1)
       this.wispSprite.setX(-13)
     } else if (dx > 0.4) {
       this.warriorSprite.setFlipX(false)
+      this.warriorRig?.setFacing(1)
       this.wispSprite.setX(13)
     }
     this.lastX = position.x
 
     this.setPosition(position.x, position.y)
     this.enemyData.position = position
+
+    if (this.warriorRig) {
+      const nowMs = this.scene?.time?.now ?? (this.lastRigUpdateMs + 16)
+      const dt = Math.min(50, Math.max(8, nowMs - this.lastRigUpdateMs))
+      this.lastRigUpdateMs = nowMs
+      this.warriorRig.setPosition(position.x, position.y + this.rigFootOffsetY)
+      this.warriorRig.setState(this.isStunnedOrFrozen() ? 'idle' : 'walk')
+      this.warriorRig.update(dt)
+    }
 
     // 实时刷新头顶篆刻印章 2.5s 倒计时外环与躯干水墨状态图元（即便硬控定身/冰封也随帧刷新）
     this.refreshStatusVisuals()
@@ -252,7 +285,11 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    * 更新生命值
    */
   updateHealth(currentHealth: number): void {
+    const tookHit = currentHealth < this.enemyData.currentHealth
     this.enemyData.currentHealth = currentHealth
+    if (tookHit) {
+      this.warriorRig?.triggerHitFlash(0.12)
+    }
     this.updateHealthBar()
   }
 
@@ -562,6 +599,48 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
         },
         now * 0.008
       )
+
+      // 宣纸矿物墨韵化 · 三阶身周包覆粒子（Lv.1 脚下旋涡 / Lv.2 半身光流 / Lv.3 相生双螺旋冲天）
+      const activeElements: WuXing[] = []
+      if (this.poisonLayers > 0) activeElements.push('wood')
+      if (this.isBurning) activeElements.push('fire')
+      if (this.heavyActive) activeElements.push('earth')
+      if (this.armorBroken) activeElements.push('metal')
+      if (this.slowPercent > 0) activeElements.push('water')
+
+      let auraWuXing: WuXing | null = activeElements[0] ?? null
+      let catalystWuXing: WuXing | undefined
+      let auraLevel: 1 | 2 | 3 = 1
+
+      if (this.isFrozenState) {
+        auraWuXing = 'water'
+        catalystWuXing = 'metal'
+        auraLevel = 3
+      } else if (this.isStunnedState) {
+        auraWuXing = 'wood'
+        catalystWuXing = 'water'
+        auraLevel = 3
+      } else if (this.magmaActive) {
+        auraWuXing = 'earth'
+        catalystWuXing = 'fire'
+        auraLevel = 3
+      } else if (activeElements.length >= 2) {
+        auraWuXing = activeElements[activeElements.length - 1]
+        catalystWuXing = activeElements[0]
+        auraLevel = 3
+      } else if (this.poisonLayers >= 2 || (this.isBurning && this.enemyData.type !== 'normal')) {
+        auraLevel = 2
+      }
+
+      if (auraWuXing) {
+        drawThreeLevelBodyAura(this.torsoStatusGfx, 0, Math.round(this.badgeRadius * 0.55), {
+          wuXing: auraWuXing,
+          level: auraLevel,
+          timeSec: now * 0.001,
+          baseRadius: this.badgeRadius,
+          catalystWuXing
+        })
+      }
     }
   }
 
@@ -1016,6 +1095,10 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     }
     if (this.torsoStatusGfx && this.torsoStatusGfx.active) {
       this.torsoStatusGfx.clear()
+    }
+    if (this.warriorRig) {
+      this.warriorRig.destroy()
+      this.warriorRig = undefined
     }
     this.activeStatusMarks.forEach(m => m.destroy())
     this.activeStatusMarks.clear()

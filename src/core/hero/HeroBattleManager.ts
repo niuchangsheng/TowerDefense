@@ -5,6 +5,7 @@ import { WeatherSystem } from '../battle/WeatherSystem'
 import { SkillManager, SkillExecutor } from '../skill'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { WeaponFX, WeaponType } from '@/effects/WeaponFX'
+import { playWeaponAttackFX, WeaponVisualType } from '@/render'
 import { GemAttackEffectManager } from '@/effects/GemAttackEffectManager'
 import { ArtifactResonanceEffectManager } from '@/effects/ArtifactResonanceEffectManager'
 import { EquipmentManager } from '../equipment/EquipmentManager'
@@ -988,14 +989,21 @@ export class HeroBattleManager {
       })
     }
 
-    if (weapon === 'blade') {
-      const advance = Math.max(0, dist - 132)
-      this.weaponFX.bladeSlash(from, to, onHit, advance)
-    } else if (weapon === 'bow') {
-      this.weaponFX.bowShot(from, to, onHit)
-    } else {
-      this.weaponFX.spearThrustTo(from, to, onHit)
-    }
+    const heroData = hero.getHeroData()
+    const visualWeapon: WeaponVisualType =
+      weapon === 'blade'
+        ? 'blade'
+        : weapon === 'bow'
+          ? 'bow'
+          : heroData.id === 'hero_machao'
+            ? 'sword'
+            : 'spear'
+
+    playWeaponAttackFX(this.scene, from, to, visualWeapon, heroData.wuXing, {
+      enhanced: isCritical || isCounter,
+      onHit,
+      depth: 24
+    })
   }
 
   /**

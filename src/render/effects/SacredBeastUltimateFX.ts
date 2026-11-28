@@ -112,7 +112,7 @@ export function playSacredBeastUltimate(
   beastOrWuXing: SacredBeastKey | WuXing,
   options: PlayUltimateOptions = {}
 ): void {
-  if (!scene?.add || !scene?.tweens) {
+  if (!scene?.add || typeof scene.add.rectangle !== 'function' || !scene?.tweens) {
     options.onComplete?.()
     return
   }

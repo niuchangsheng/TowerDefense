@@ -5,7 +5,8 @@ import { getLevelConfig } from '@/data/levels'
 import { TerrainManager } from '@/core/terrain/TerrainManager'
 import { PathRenderer } from '@/core/terrain/PathRenderer'
 import { DeploymentZoneRenderer } from '@/core/terrain/DeploymentZoneRenderer'
-import { Hero, TroopConfig, LevelConfig } from '@/types'
+import { Hero, TroopConfig, LevelConfig, WuXing } from '@/types'
+import { WuxingBaguaArray } from '@/render'
 import { GridCell, cellAt, cellCenter } from '@/config/constants'
 import { troops } from '@/data/troops'
 import { SaveManager } from '@/core/save/SaveManager'
@@ -107,6 +108,8 @@ export default class BattleScene extends Phaser.Scene {
   private startWave: number = 1
   private weatherFX!: WeatherAmbientFX
   private shanshuiBg: ShanshuiShaderHandle | null = null
+  private baguaArray: WuxingBaguaArray | null = null
+  private onWuxingReaction?: (src: WuXing, tgt: WuXing) => void
   private leylineGraphics!: Phaser.GameObjects.Graphics
   private leylinePreviewBadge: Phaser.GameObjects.Container | null = null
   private leylinePreviewText: Phaser.GameObjects.Text | null = null
@@ -194,9 +197,27 @@ export default class BattleScene extends Phaser.Scene {
     this.shanshuiBg = drawPaperBackground(this, { preset: 'battle' })
     InkSilhouetteRenderer.init(this)
 
-    // 初始化水墨天候环境特效
+    // 初始化水墨天候环境特效与地面五行八卦大阵
     this.weatherFX = new WeatherAmbientFX(this)
+    this.baguaArray = new WuxingBaguaArray(this, Math.round(width * 0.5), Math.round(height * 0.5), 148, 4)
+    this.onWuxingReaction = (src: WuXing, tgt: WuXing) => {
+      if (!this.baguaArray) return
+      const fullA = this.baguaArray.lightNode(src)
+      const fullB = this.baguaArray.lightNode(tgt)
+      if (fullA || fullB) {
+        inkToast(this, '【五行八卦齐鸣 · 周天流转】', 105)
+        this.baguaArray.resetNodes()
+      }
+    }
+    this.events.on('wuxing:reaction', this.onWuxingReaction)
+
     this.events.once('shutdown', () => {
+      if (this.onWuxingReaction) {
+        this.events.off('wuxing:reaction', this.onWuxingReaction)
+        this.onWuxingReaction = undefined
+      }
+      this.baguaArray?.destroy()
+      this.baguaArray = null
       this.shanshuiBg?.destroy()
       this.shanshuiBg = null
       this.weatherFX?.destroy()
@@ -1795,6 +1816,7 @@ export default class BattleScene extends Phaser.Scene {
     if (!this.battleSystem) return
 
     this.battleSystem.update(delta)
+    this.baguaArray?.update(delta)
     this.renderGeneratingLeylines()
     this.updateUI()
   }
