@@ -3,15 +3,15 @@ import { Point, WuXing } from '@/types'
 import { INK_WUXING } from '../typography'
 
 /**
- * 攻击方武器形态特效与脚下「五行八卦大阵」渲染器
+ * 攻击方精雕四大兵器特效与脚下「五行八卦大阵」渲染器 (v2 精雕定板版)
  *
  * 设计铁律：
  * 1. 颜色由五行决定（金=银金、木=石绿、水=花青、火=朱砂、土=赭金）；
  * 2. 形态由武器决定，严格区分【近战】与【远程】：
- *    - spear (枪 · 近战)：高速突刺枪影 + 螺旋破风环 + 枪尖寒芒
- *    - blade (刀 · 近战)：宽阔厚重变宽月牙大刀弧光 + 外锋锐光
- *    - sword (剑 · 近战)：轻灵极速双道交叉剑光 + 剑尖星芒
- *    - bow   (弓箭 · 远程)：高速流光箭矢 + 细长尾迹 + 命中爆点
+ *    - blade (刀 · 近战)：对称锐利「月牙形」刀芒（两端极尖、中腹饱满）+ 干笔飞白拉丝
+ *    - spear (枪 · 近战)：长枪杆与飘动枪缨 + 锥形破空音爆锥 + 透视激波环
+ *    - sword (剑 · 近战)：3 段不对称极细两端针尖居合斩线 + 白热刃心 + 十字爆闪
+ *    - bow   (弓箭 · 远程)：反曲硬弓弦回弹 + 朝前倒钩三棱箭簇 & 向后燕尾箭羽 + 抛物线螺旋气浪
  * 3. 脚下流转「五行八卦大阵」：半透明旋转八卦五芒阵盘，随相生依次点亮节点。
  */
 
@@ -45,8 +45,40 @@ export function isRangedWeaponType(weaponType: WeaponVisualType): boolean {
   return weaponType === 'bow'
 }
 
+/** 绘制朝向 angle 的实体箭矢（前端倒钩三棱箭簇朝向敌人，尾端燕尾箭羽向后掠出） */
+function drawFletchedArrow(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  angle: number,
+  scale: number,
+  palette: ElementAttackColors
+): void {
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const tx = (lx: number, ly: number): number => x + (lx * cos - ly * sin) * scale
+  const ty = (lx: number, ly: number): number => y + (lx * sin + ly * cos) * scale
+
+  // 1. 箭杆（-34 → +10）
+  g.lineStyle(2.2 * scale, 0x4a3520, 0.96)
+  g.lineBetween(tx(-34, 0), ty(-34, 0), tx(10, 0), ty(10, 0))
+
+  // 2. 向后掠出的燕尾箭羽（绝不形成朝后的假箭头）
+  g.fillStyle(palette.primary, 0.95)
+  g.fillTriangle(tx(-20, -1), ty(-20, -1), tx(-34, -7), ty(-34, -7), tx(-28, -1), ty(-28, -1))
+  g.fillTriangle(tx(-20, 1), ty(-20, 1), tx(-34, 7), ty(-34, 7), tx(-28, 1), ty(-28, 1))
+
+  // 3. 朝前锐利三棱倒钩箭簇（扎向敌人）
+  g.fillStyle(palette.highlight, 0.98)
+  g.fillTriangle(tx(20, 0), ty(20, 0), tx(6, -6), ty(6, -6), tx(10, 0), ty(10, 0))
+  g.fillTriangle(tx(20, 0), ty(20, 0), tx(6, 6), ty(6, 6), tx(10, 0), ty(10, 0))
+  g.lineStyle(1.1 * scale, palette.inkEdge, 0.9)
+  g.lineBetween(tx(20, 0), ty(20, 0), tx(6, -6), ty(6, -6))
+  g.lineBetween(tx(20, 0), ty(20, 0), tx(6, 6), ty(6, 6))
+}
+
 /**
- * 播放攻击方武器出手特效（颜色=五行，形态=枪/刀/弓箭/剑，严格区分近战与远程）
+ * 播放攻击方精雕武器出手特效（颜色=五行，形态=枪/刀/弓箭/剑，严格区分近战与远程）
  */
 export function playWeaponAttackFX(
   scene: Phaser.Scene,
@@ -88,126 +120,169 @@ export function playWeaponAttackFX(
     const cp = Math.max(0, Math.min(1, p))
 
     if (weaponType === 'spear') {
-      // 【近战 · 枪】：高速直线突刺枪影 + 螺旋破风环 + 枪尖寒芒
+      // 【近战 · 枪戳】：长枪杆与飘动枪缨 + 锥形破空音爆锥 + 透视激波环
       const thrust = cp < 0.45 ? cp / 0.45 : Math.max(0, 1 - (cp - 0.45) / 0.55)
-      const fade = cp < 0.2 ? cp / 0.2 : Math.max(0, 1 - (cp - 0.2) / 0.8)
-      const reach = Math.min(dist, 92 * scale) * (0.25 + 0.75 * thrust)
-      const tipX = from.x + Math.cos(angle) * reach
-      const tipY = from.y + Math.sin(angle) * reach
-      const tailX = from.x + Math.cos(angle) * Math.max(0, reach - 64 * scale)
-      const tailY = from.y + Math.sin(angle) * Math.max(0, reach - 64 * scale)
+      const fade = cp < 0.18 ? cp / 0.18 : Math.max(0, 1 - (cp - 0.18) / 0.82)
+      const reach = Math.min(dist, 108 * scale) * (0.28 + 0.72 * thrust)
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      const pt = (lx: number, ly: number): [number, number] => [
+        from.x + lx * cos - ly * sin,
+        from.y + lx * sin + ly * cos
+      ]
 
-      // 枪身主芒 + 炽亮核心
-      g.lineStyle(5.5 * scale, palette.primary, fade * 0.88)
-      g.lineBetween(tailX, tailY, tipX, tipY)
-      g.lineStyle(2.2 * scale, palette.highlight, fade * 0.96)
-      g.lineBetween(tailX, tailY, tipX, tipY)
+      // 1. 锥形破空音爆锥
+      const [tipX, tipY] = pt(reach + 16 * scale, 0)
+      const [cTopX, cTopY] = pt(reach - 66 * scale, -18 * scale)
+      const [cBotX, cBotY] = pt(reach - 66 * scale, 18 * scale)
+      g.fillStyle(palette.primary, fade * 0.42)
+      g.fillTriangle(tipX, tipY, cTopX, cTopY, cBotX, cBotY)
+      const [hiTopX, hiTopY] = pt(reach - 42 * scale, -9 * scale)
+      const [hiBotX, hiBotY] = pt(reach - 42 * scale, 9 * scale)
+      g.fillStyle(palette.highlight, fade * 0.65)
+      g.fillTriangle(tipX, tipY, hiTopX, hiTopY, hiBotX, hiBotY)
 
-      // 螺旋破风环（垂直于枪身方向椭圆环）
-      const ringX = from.x + Math.cos(angle) * (reach * 0.62)
-      const ringY = from.y + Math.sin(angle) * (reach * 0.62)
-      g.lineStyle(2.0 * scale, palette.highlight, fade * 0.8)
-      g.strokeCircle(ringX, ringY, (11 + cp * 12) * scale)
+      // 2. 长枪杆 + 飘动枪缨 + 菱形枪头
+      const [s0x, s0y] = pt(Math.max(-18, reach - 88 * scale), 0)
+      const [s1x, s1y] = pt(reach - 18 * scale, 0)
+      g.lineStyle(3.2 * scale, 0x4a3724, fade * 0.92)
+      g.lineBetween(s0x, s0y, s1x, s1y)
 
-      // 枪尖菱形寒芒
-      const nx = -Math.sin(angle) * 6 * scale
-      const ny = Math.cos(angle) * 6 * scale
-      const tipForwardX = tipX + Math.cos(angle) * 14 * scale
-      const tipForwardY = tipY + Math.sin(angle) * 14 * scale
-      g.fillStyle(palette.highlight, fade * 0.95)
-      g.fillTriangle(tipForwardX, tipForwardY, tipX + nx, tipY + ny, tipX - nx, tipY - ny)
+      const [t0x, t0y] = pt(reach - 18 * scale, 0)
+      const [t1x, t1y] = pt(reach - 40 * scale, -7 * scale)
+      const [t2x, t2y] = pt(reach - 40 * scale, 7 * scale)
+      g.fillStyle(palette.primary, fade * 0.92)
+      g.fillTriangle(t0x, t0y, t1x, t1y, t2x, t2y)
+
+      const [hTipX, hTipY] = pt(reach + 10 * scale, 0)
+      const [hTopX, hTopY] = pt(reach - 16 * scale, -5.5 * scale)
+      const [hBotX, hBotY] = pt(reach - 16 * scale, 5.5 * scale)
+      g.fillStyle(palette.highlight, fade * 0.98)
+      g.fillTriangle(hTipX, hTipY, hTopX, hTopY, hBotX, hBotY)
+
+      // 3. 透视激波破风环
+      const [rx, ry] = pt(reach - 28 * scale, 0)
+      g.lineStyle(1.8 * scale, palette.highlight, fade * 0.85)
+      g.strokeEllipse(rx, ry, 8 * scale, (26 + cp * 14) * scale)
 
       if (cp >= 0.42) fireHitOnce()
     } else if (weaponType === 'blade') {
-      // 【近战 · 刀】：宽阔厚重扇形月牙大刀弧光 + 外锋锐光
-      const sweep = Math.min(1, cp * 1.6)
-      const fade = cp < 0.18 ? cp / 0.18 : Math.max(0, 1 - (cp - 0.18) / 0.82)
-      const arcR = Math.min(Math.max(48, dist * 0.72), 82) * scale
-      const span = 1.95
-      const startA = angle - span * 0.5
-      const endA = startA + span * sweep
+      // 【近战 · 月牙刀芒】：对称两端极尖、中腹饱满弯月刀芒 + 外锋白刃
+      const sweep = 1 - Math.pow(1 - Math.min(1, cp / 0.55), 2.5)
+      const fade = cp < 0.48 ? 1 : Math.max(0, 1 - (cp - 0.48) / 0.52)
+      const startA = angle - 1.15
+      const endA = angle + 1.15
+      const curA = startA + (endA - startA) * sweep
+      const tailA = startA + (endA - startA) * Math.max(0, sweep - 0.78)
+      const arcR = Math.min(Math.max(54, dist * 0.78), 86) * scale
+      const steps = 20
 
-      // 厚重外墨边 + 五行主刀光 + 极亮内刃
-      g.lineStyle(11 * scale, palette.inkEdge, fade * 0.42)
-      g.beginPath()
-      g.arc(from.x, from.y, arcR, startA, endA, false)
-      g.strokePath()
-
-      g.lineStyle(7.2 * scale, palette.primary, fade * 0.9)
-      g.beginPath()
-      g.arc(from.x, from.y, arcR, startA, endA, false)
-      g.strokePath()
-
-      g.lineStyle(2.6 * scale, palette.highlight, fade * 0.98)
-      g.beginPath()
-      g.arc(from.x, from.y, arcR + 2.5 * scale, startA + 0.12, endA, false)
-      g.strokePath()
-
-      if (cp >= 0.45) fireHitOnce()
-    } else if (weaponType === 'sword') {
-      // 【近战 · 剑】：轻灵极速双道交叉细锐剑光 + 剑尖十字星芒
-      const fade = cp < 0.15 ? cp / 0.15 : Math.max(0, 1 - (cp - 0.15) / 0.85)
-      const midX = from.x + Math.cos(angle) * Math.min(dist, 68 * scale)
-      const midY = from.y + Math.sin(angle) * Math.min(dist, 68 * scale)
-      const len = 38 * scale * Math.min(1, cp * 2.1)
-
-      const drawSlash = (aOffset: number, delay: number): void => {
-        if (cp < delay) return
-        const a = angle + aOffset
-        const sx = midX - Math.cos(a) * len
-        const sy = midY - Math.sin(a) * len
-        const ex = midX + Math.cos(a) * len
-        const ey = midY + Math.sin(a) * len
-        g.lineStyle(3.8 * scale, palette.primary, fade * 0.88)
-        g.lineBetween(sx, sy, ex, ey)
-        g.lineStyle(1.6 * scale, palette.highlight, fade * 0.98)
-        g.lineBetween(sx, sy, ex, ey)
+      const outer: Array<[number, number]> = []
+      const inner: Array<[number, number]> = []
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps
+        const a = tailA + (curA - tailA) * f
+        const crescent = Math.pow(Math.sin(f * Math.PI), 0.85)
+        const thick = crescent * 26 * scale
+        outer.push([from.x + Math.cos(a) * (arcR + thick * 0.25), from.y + Math.sin(a) * (arcR + thick * 0.25)])
+        inner.push([from.x + Math.cos(a) * (arcR - thick), from.y + Math.sin(a) * (arcR - thick)])
       }
 
-      drawSlash(0.62, 0)
-      drawSlash(-0.62, 0.16)
+      // 填充对称月牙刀芒
+      g.fillStyle(palette.primary, fade * 0.88)
+      g.beginPath()
+      outer.forEach(([ox, oy], i) => (i === 0 ? g.moveTo(ox, oy) : g.lineTo(ox, oy)))
+      for (let i = inner.length - 1; i >= 0; i--) {
+        g.lineTo(inner[i][0], inner[i][1])
+      }
+      g.closePath()
+      g.fillPath()
 
-      // 剑意中心星芒
-      const sr = 12 * scale * (1 - cp * 0.4)
-      g.lineStyle(1.6 * scale, palette.highlight, fade * 0.95)
-      g.lineBetween(midX - sr, midY, midX + sr, midY)
-      g.lineBetween(midX, midY - sr, midX, midY + sr)
+      // 外锋极亮白热刀口 + 干笔墨韵拉丝
+      g.lineStyle(2.4 * scale, palette.highlight, fade * 0.96)
+      g.beginPath()
+      outer.forEach(([ox, oy], i) => (i === 0 ? g.moveTo(ox, oy) : g.lineTo(ox, oy)))
+      g.strokePath()
+
+      g.lineStyle(1.4 * scale, palette.inkEdge, fade * 0.48)
+      g.beginPath()
+      g.arc(from.x, from.y, arcR - 12 * scale, tailA + 0.12, curA - 0.08, false)
+      g.strokePath()
+
+      if (cp >= 0.44) fireHitOnce()
+    } else if (weaponType === 'sword') {
+      // 【近战 · 剑锋】：3 段不对称两端针尖居合斩线 + 白热刃心 + 十字爆闪
+      const cuts: Array<[number, number, number]> = [
+        [-0.55, 0.0, 88 * scale],
+        [0.24, 0.14, 74 * scale],
+        [0.72, 0.28, 102 * scale]
+      ]
+      const cx = from.x + Math.cos(angle) * Math.min(dist, 72 * scale)
+      const cy = from.y + Math.sin(angle) * Math.min(dist, 72 * scale)
+
+      for (const [ca, delay, len] of cuts) {
+        const lp = (cp - delay) / 0.65
+        if (lp <= 0 || lp >= 1) continue
+        const ext = Math.min(1, lp / 0.24)
+        const f = lp < 0.24 ? 1 : Math.max(0, 1 - (lp - 0.24) / 0.76)
+        const cw = 4.6 * scale * (1 - lp * 0.7)
+        const cos = Math.cos(ca)
+        const sin = Math.sin(ca)
+        const halfL = len * 0.52 * ext
+
+        // 两端极尖细长菱形剑锋
+        const x0 = cx - cos * halfL
+        const y0 = cy - sin * halfL
+        const x1 = cx + cos * halfL
+        const y1 = cy + sin * halfL
+        const nx = -sin * cw
+        const ny = cos * cw
+
+        g.fillStyle(palette.primary, f * 0.9)
+        g.fillTriangle(x0, y0, cx + nx * 1.3, cy + ny * 1.3, x1, y1)
+        g.fillTriangle(x0, y0, cx - nx * 1.3, cy - ny * 1.3, x1, y1)
+
+        g.fillStyle(palette.highlight, f * 0.98)
+        g.fillTriangle(x0, y0, cx + nx * 0.5, cy + ny * 0.5, x1, y1)
+        g.fillTriangle(x0, y0, cx - nx * 0.5, cy - ny * 0.5, x1, y1)
+      }
+
+      if (cp < 0.55) {
+        const sr = 16 * scale * (1 - cp / 0.55)
+        g.lineStyle(1.8 * scale, palette.highlight, 0.95)
+        g.lineBetween(cx - sr, cy, cx + sr, cy)
+        g.lineBetween(cx, cy - sr, cx, cy + sr)
+      }
 
       if (cp >= 0.40) fireHitOnce()
     } else {
-      // 【远程 · 弓箭】：高速流光箭矢 + 羽毛拖尾 + 抛物弧度
-      const ease = cp * cp * (3 - 2 * cp)
-      const arcLift = Math.sin(cp * Math.PI) * Math.min(46, dist * 0.16)
-      const ax = from.x + (to.x - from.x) * ease
-      const ay = from.y + (to.y - from.y) * ease - arcLift
+      // 【远程 · 弓箭】：抛物线螺旋气浪 + 实体燕尾三棱箭矢
+      const arcH = Math.min(54, dist * 0.18)
+      const ax = from.x + (to.x - from.x) * cp
+      const ay = from.y + (to.y - from.y) * cp - Math.sin(cp * Math.PI) * arcH
+      const flyAngle = Math.atan2(
+        (to.y - from.y) - Math.cos(cp * Math.PI) * Math.PI * arcH,
+        to.x - from.x
+      )
 
-      const prevT = Math.max(0, cp - 0.14)
-      const prevEase = prevT * prevT * (3 - 2 * prevT)
-      const px = from.x + (to.x - from.x) * prevEase
-      const py = from.y + (to.y - from.y) * prevEase - Math.sin(prevT * Math.PI) * Math.min(46, dist * 0.16)
-      const flyAngle = Math.atan2(ay - py, ax - px)
+      const prevT = Math.max(0, cp - 0.22)
+      const px = from.x + (to.x - from.x) * prevT
+      const py = from.y + (to.y - from.y) * prevT - Math.sin(prevT * Math.PI) * arcH
 
-      // 细长流光箭尾迹
-      g.lineStyle(3.6 * scale, palette.primary, 0.72)
+      g.lineStyle(3.4 * scale, palette.primary, 0.72)
       g.lineBetween(px, py, ax, ay)
-      g.lineStyle(1.6 * scale, palette.highlight, 0.96)
+      g.lineStyle(1.4 * scale, palette.highlight, 0.92)
       g.lineBetween(px, py, ax, ay)
 
-      // 锐利箭簇
-      const tipX = ax + Math.cos(flyAngle) * 11 * scale
-      const tipY = ay + Math.sin(flyAngle) * 11 * scale
-      const nx = -Math.sin(flyAngle) * 4.5 * scale
-      const ny = Math.cos(flyAngle) * 4.5 * scale
-      g.fillStyle(palette.highlight, 0.98)
-      g.fillTriangle(tipX, tipY, ax + nx, ay + ny, ax - nx, ay - ny)
+      drawFletchedArrow(g, ax, ay, flyAngle, scale, palette)
 
-      if (cp >= 0.95) fireHitOnce()
+      if (cp >= 0.92) fireHitOnce()
     }
   }
 
   drawFrame(0.08)
 
-  const durationMs = weaponType === 'bow' ? 320 : (weaponType === 'sword' ? 240 : 280)
+  const durationMs = weaponType === 'bow' ? 340 : (weaponType === 'sword' ? 260 : 280)
   if (scene.tweens?.addCounter) {
     const tween = scene.tweens.addCounter({
       from: 0.08,
@@ -256,14 +331,12 @@ export class WuxingBaguaArray {
     }
   }
 
-  /** 点亮一个五行节点；返回是否刚刚凑齐全部 5 节点 */
   public lightNode(wuXing: WuXing): boolean {
     this.litNodes.add(wuXing)
     this.redraw()
     return this.litNodes.size >= 5
   }
 
-  /** 重置已点亮节点（大阵齐射后调用） */
   public resetNodes(): void {
     this.litNodes.clear()
     this.redraw()
@@ -273,7 +346,6 @@ export class WuxingBaguaArray {
     return this.litNodes.size
   }
 
-  /** 每帧缓慢流转 */
   public update(deltaMs: number): void {
     this.rotation += deltaMs * 0.00045
     this.redraw()
@@ -287,13 +359,11 @@ export class WuxingBaguaArray {
     const litRatio = this.litNodes.size / 5
     const baseAlpha = 0.16 + litRatio * 0.24
 
-    // 外八卦双圆环（透视压扁 0.78 贴合地面）
     g.lineStyle(1.8, 0xa0782f, baseAlpha)
     g.strokeEllipse(this.cx, this.cy, (this.radius + 18) * 2, (this.radius + 18) * 1.56)
     g.lineStyle(1.2, 0x484236, baseAlpha * 0.85)
     g.strokeEllipse(this.cx, this.cy, this.radius * 2, this.radius * 1.56)
 
-    // 5 个五行节点位置（随 rotation 缓缓旋转）
     const pts: Array<{ el: WuXing; x: number; y: number }> = this.order.map((el, i) => {
       const a = this.rotation - Math.PI / 2 + (i / 5) * Math.PI * 2
       return {
@@ -303,7 +373,6 @@ export class WuxingBaguaArray {
       }
     })
 
-    // 相生五边形流转连线
     g.lineStyle(1.4, 0xa0782f, baseAlpha * 0.9)
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i]
@@ -311,7 +380,6 @@ export class WuxingBaguaArray {
       g.lineBetween(a.x, a.y, b.x, b.y)
     }
 
-    // 节点光印（点亮后发出对应五行矿物亮光）
     for (const pt of pts) {
       const isLit = this.litNodes.has(pt.el)
       const col = WUXING_ATTACK_COLORS[pt.el].primary

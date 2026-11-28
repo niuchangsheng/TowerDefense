@@ -303,3 +303,96 @@ export function playDualSealReactionBanner(
     }
   })
 }
+
+/**
+ * 宣纸矿物墨韵版三阶包覆粒子绘制器 (Lv.1 脚下 → Lv.2 半身 → Lv.3 全身冲天)
+ *
+ * 专对澄心堂浅宣纸底优化：
+ * - 底部压一层极淡焦墨微晕，杜绝浅纸上粒子发白发飘；
+ * - 严格使用国画矿物色（朱砂/石绿/花青/赭金/黛银）与泥金细星，零赛博荧光感；
+ * - Lv.1：脚下紧凑旋涡 + 低空 4 星点；
+ * - Lv.2：半身翻卷光流 + 8 升腾星点；
+ * - Lv.3：全身冲天双螺旋流光带 + 14 密集星点（底部可选融入生者催生星屑）。
+ */
+export interface ThreeLevelAuraOptions {
+  /** 主导元素 */
+  wuXing: WuXing
+  /** 包覆等级：1=脚下, 2=半身, 3=全身冲天(相生爆发) */
+  level: 1 | 2 | 3
+  /** 当前动画相位（秒） */
+  timeSec: number
+  /** 基础半径（普通怪 18、精英 24、Boss 34） */
+  baseRadius?: number
+  /** Lv.3 时可选的生者催生星屑颜色 */
+  catalystWuXing?: WuXing
+}
+
+const MINERAL_AURA_PALETTE: Record<WuXing, { main: number; bright: number; ink: number }> = {
+  fire:  { main: 0xc83220, bright: 0xf2b84b, ink: 0x3b120c },
+  wood:  { main: 0x38753e, bright: 0x9cd978, ink: 0x17361a },
+  water: { main: 0x246896, bright: 0x8ad4f5, ink: 0x102d42 },
+  earth: { main: 0xa66820, bright: 0xf2cf72, ink: 0x3d240a },
+  metal: { main: 0x607382, bright: 0xf5e8c2, ink: 0x222b32 }
+}
+
+export function drawThreeLevelBodyAura(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  footY: number,
+  options: ThreeLevelAuraOptions
+): void {
+  const { wuXing, level, timeSec, baseRadius = 20, catalystWuXing } = options
+  const pal = MINERAL_AURA_PALETTE[wuXing] ?? MINERAL_AURA_PALETTE.fire
+  const rScale = level === 3 ? 1.42 : (level === 2 ? 1.15 : 0.95)
+  const r = baseRadius * rScale
+  const cx = Math.round(x)
+  const fy = Math.round(footY)
+
+  // 1. 宣纸压底微墨晕（增强浅宣纸对比度）
+  g.fillStyle(0x1c1814, level === 3 ? 0.16 : 0.09)
+  g.fillEllipse(cx, fy, r * 1.9, r * 0.68)
+
+  // 2. 脚底矿物色旋转旋涡环
+  const rings = level === 3 ? 3 : (level === 2 ? 2 : 1)
+  for (let i = 0; i < rings; i++) {
+    const rr = r * (0.65 + i * 0.22)
+    g.lineStyle(level === 3 ? 2.2 : 1.5, i === 0 ? pal.main : pal.bright, level === 3 ? 0.78 : 0.56)
+    g.strokeEllipse(cx, fy, rr * 2, rr * 0.66)
+  }
+
+  // 3. Lv.3 专属：全身冲天双螺旋矿物光带
+  const maxH = level === 3 ? baseRadius * 3.4 : (level === 2 ? baseRadius * 1.9 : baseRadius * 0.85)
+  if (level === 3) {
+    g.lineStyle(2.0, pal.bright, 0.82)
+    for (let arm = 0; arm < 2; arm++) {
+      g.beginPath()
+      const steps = 12
+      for (let s = 0; s <= steps; s++) {
+        const f = s / steps
+        const ang = timeSec * 3.4 + arm * Math.PI + f * 4.8
+        const rad = r * (0.68 - f * 0.36)
+        const px = cx + Math.cos(ang) * rad
+        const py = fy - f * maxH
+        if (s === 0) g.moveTo(px, py)
+        else g.lineTo(px, py)
+      }
+      g.strokePath()
+    }
+  }
+
+  // 4. 升腾矿物细星与泥金星屑
+  const particleCount = level === 3 ? 12 : (level === 2 ? 7 : 4)
+  const catColor = catalystWuXing ? MINERAL_AURA_PALETTE[catalystWuXing]?.main : undefined
+  for (let i = 0; i < particleCount; i++) {
+    const f = ((i / particleCount) + timeSec * (0.55 + (i % 3) * 0.15)) % 1
+    const ang = i * 2.399 + f * 2.2
+    const spread = r * (0.35 + (i % 4) * 0.16) * (1 - f * 0.35)
+    const px = cx + Math.cos(ang) * spread
+    const py = fy - f * maxH
+    const useCat = level === 3 && catColor !== undefined && i % 4 === 0 && f < 0.35
+    const col = useCat ? catColor : (f < 0.35 ? pal.bright : pal.main)
+    const alpha = Math.sin(f * Math.PI) * (level === 3 ? 0.92 : 0.78)
+    g.fillStyle(col, alpha)
+    g.fillCircle(px, py, (level === 3 ? 2.6 : 1.9) * (1 - f * 0.35))
+  }
+}

@@ -15,7 +15,12 @@ import {
   resolveGeneratingOrder,
   playWeaponAttackFX,
   isRangedWeaponType,
-  WuxingBaguaArray
+  WuxingBaguaArray,
+  drawThreeLevelBodyAura,
+  ProceduralWarriorRig,
+  getSacredBeastByWuXing,
+  playSacredBeastUltimate,
+  SACRED_BEAST_META
 } from '@/render'
 
 function createMockGraphics() {
@@ -53,6 +58,9 @@ function createMockGraphics() {
     fillEllipse: vi.fn().mockReturnThis(),
     fillTriangle: vi.fn().mockReturnThis(),
     fillCircle: vi.fn().mockReturnThis(),
+    fillRect: vi.fn().mockReturnThis(),
+    fillRoundedRect: vi.fn().mockReturnThis(),
+    strokeRoundedRect: vi.fn().mockReturnThis(),
     strokeCircle: vi.fn().mockReturnThis(),
     strokeEllipse: vi.fn().mockReturnThis(),
     arc: vi.fn().mockReturnThis()
@@ -212,5 +220,57 @@ describe('水墨展示引擎三大核心模块 (Shanshui Shader + Cunfa + InkWas
     bagua.resetNodes()
     expect(bagua.getLitCount()).toBe(0)
     bagua.destroy()
+  })
+
+  it('8. 宣纸矿物墨韵三阶包覆粒子、2D分层骨架人物与五圣兽终极大招全部正常运行', () => {
+    const g = createMockGraphics()
+    drawThreeLevelBodyAura(g, 500, 400, { wuXing: 'fire', level: 1, timeSec: 0.5 })
+    drawThreeLevelBodyAura(g, 500, 400, { wuXing: 'wood', level: 2, timeSec: 1.2 })
+    drawThreeLevelBodyAura(g, 500, 400, { wuXing: 'fire', level: 3, timeSec: 2.0, catalystWuXing: 'wood' })
+    expect(g.strokeEllipse).toHaveBeenCalled()
+    expect(g.strokePath).toHaveBeenCalled()
+
+    const mockScene: any = {
+      cameras: { main: { width: 1280, height: 720, shake: vi.fn() } },
+      textures: { exists: vi.fn(() => true) },
+      add: {
+        graphics: vi.fn(() => createMockGraphics()),
+        rectangle: vi.fn(() => ({ scene: {}, setDepth: vi.fn().mockReturnThis(), setScrollFactor: vi.fn().mockReturnThis(), destroy: vi.fn() })),
+        image: vi.fn(() => ({ scene: {}, setDepth: vi.fn().mockReturnThis(), setScrollFactor: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(), setScale: vi.fn().mockReturnThis(), setBlendMode: vi.fn().mockReturnThis(), destroy: vi.fn() })),
+        container: vi.fn(() => ({ scene: {}, setDepth: vi.fn().mockReturnThis(), setScrollFactor: vi.fn().mockReturnThis(), add: vi.fn().mockReturnThis(), destroy: vi.fn() })),
+        text: vi.fn(() => ({ setOrigin: vi.fn().mockReturnThis(), setWordWrapWidth: vi.fn().mockReturnThis() }))
+      },
+      tweens: {
+        add: vi.fn((cfg: any) => {
+          cfg.onComplete?.()
+          return { stop: vi.fn() }
+        })
+      }
+    }
+
+    // 验证 2D 分层骨架人物全原型与四态动画
+    for (const arch of ['guanyu', 'zhaoyun', 'zhangfei', 'huangzhong', 'machao', 'lvbu', 'elite', 'minion'] as const) {
+      const rig = new ProceduralWarriorRig(mockScene, 300, 360, arch)
+      rig.setState('walk')
+      rig.update(16)
+      rig.triggerAttack()
+      rig.update(200)
+      rig.triggerHitFlash()
+      rig.update(16)
+      rig.destroy()
+    }
+
+    // 验证五行→五圣兽映射与终极大招演出
+    expect(getSacredBeastByWuXing('wood')).toBe('qinglong')
+    expect(getSacredBeastByWuXing('fire')).toBe('zhuque')
+    expect(getSacredBeastByWuXing('metal')).toBe('baihu')
+    expect(getSacredBeastByWuXing('water')).toBe('xuanwu')
+    expect(getSacredBeastByWuXing('earth')).toBe('qilin')
+    expect(Object.keys(SACRED_BEAST_META)).toHaveLength(5)
+
+    const onDone = vi.fn()
+    playSacredBeastUltimate(mockScene, 'qilin', { onComplete: onDone })
+    expect(mockScene.add.image).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 'beast_qilin')
+    expect(onDone).toHaveBeenCalled()
   })
 })
