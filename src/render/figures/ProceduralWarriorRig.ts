@@ -20,6 +20,10 @@ export type WarriorArchetype =
   | 'lvbu'
   | 'elite'
   | 'minion'
+  | 'troop_spearman'
+  | 'troop_archer'
+  | 'troop_cavalry'
+  | 'troop_swordsman'
 
 export type WarriorAnimState = 'idle' | 'walk' | 'attack' | 'hit'
 
@@ -38,9 +42,13 @@ const ARCHETYPE_STYLES: Record<WarriorArchetype, ArchetypeStyle> = {
   zhangfei:   { cape: 0x9e261e, armor: 0x24201d, trim: 0xc99732, skin: 0x9c7862, weapon: 'snake',    baseScale: 1.04 },
   huangzhong: { cape: 0x8c5a22, armor: 0x594228, trim: 0xd9a844, skin: 0xe6cdb4, weapon: 'bow',      baseScale: 0.98 },
   machao:     { cape: 0xd8e0e6, armor: 0x8c99a4, trim: 0xd9b24c, skin: 0xefdcca, weapon: 'sword',    baseScale: 1.0 },
-  lvbu:       { cape: 0x9e1b18, armor: 0x1c1817, trim: 0xd9a438, skin: 0xe8ceb8, weapon: 'halberd',  baseScale: 1.2 },
-  elite:      { cape: 0x6e221c, armor: 0x2c2622, trim: 0xa67c37, skin: 0xd8be9e, weapon: 'axe',      baseScale: 0.95 },
-  minion:     { cape: null,     armor: 0x4a4035, trim: 0xc49430, skin: 0xdfc5a8, weapon: 'dao',      baseScale: 0.8 }
+  lvbu:            { cape: 0x9e1b18, armor: 0x1c1817, trim: 0xd9a438, skin: 0xe8ceb8, weapon: 'halberd',  baseScale: 1.2 },
+  elite:           { cape: 0x6e221c, armor: 0x2c2622, trim: 0xa67c37, skin: 0xd8be9e, weapon: 'axe',      baseScale: 0.95 },
+  minion:          { cape: null,     armor: 0x4a4035, trim: 0xc49430, skin: 0xdfc5a8, weapon: 'dao',      baseScale: 0.8 },
+  troop_spearman:  { cape: null,     armor: 0x3b4852, trim: 0xb88b3a, skin: 0xe6cdb4, weapon: 'spear',    baseScale: 0.86 },
+  troop_archer:    { cape: 0x4b5c47, armor: 0x454d3e, trim: 0xb88b3a, skin: 0xe6cdb4, weapon: 'bow',      baseScale: 0.84 },
+  troop_cavalry:   { cape: 0x8c2a22, armor: 0x3a3d42, trim: 0xc99732, skin: 0xedd8c4, weapon: 'spear',    baseScale: 0.92 },
+  troop_swordsman: { cape: null,     armor: 0x4c4239, trim: 0xc49430, skin: 0xe6cdb4, weapon: 'dao',      baseScale: 0.86 }
 }
 
 export class ProceduralWarriorRig {

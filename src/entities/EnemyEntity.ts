@@ -95,34 +95,34 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.warriorSprite.setVisible(false)
     }
 
-    // 精英/Boss 附加淡墨气旋光晕底
-    if (isElite) {
-      const aura = scene.add.circle(0, 0, 22, InkColor.cinnabar, 0)
-      aura.setStrokeStyle(1.5, InkColor.cinnabar, 0.7)
-      this.addAt(aura, 0)
-    } else if (isBoss) {
-      const bossAura = scene.add.circle(0, 0, 28, InkColor.ink, 0)
-      bossAura.setStrokeStyle(1.5, 0x8b261e, 0.8)
-      this.addAt(bossAura, 0)
+    // 贴地水墨影 + 精英/Boss 专属朱砂泥金椭圆地纹（摒弃旧版大圆圈，贴合 2D 立像透视）
+    const footG = scene.add.graphics()
+    const footY = isBoss ? 14 : isElite ? 11 : 9
+    if (typeof footG.fillEllipse === 'function') {
+      footG.fillStyle(0x1c1814, isBoss ? 0.22 : 0.14)
+      footG.fillEllipse(0, footY, isBoss ? 44 : isElite ? 30 : 22, isBoss ? 14 : isElite ? 10 : 7)
+      if (isElite && typeof footG.strokeEllipse === 'function') {
+        footG.lineStyle(1.4, InkColor.cinnabar, 0.68)
+        footG.strokeEllipse(0, footY, 34, 11.5)
+      } else if (isBoss && typeof footG.strokeEllipse === 'function') {
+        footG.lineStyle(1.8, 0x9e2b25, 0.82)
+        footG.strokeEllipse(0, footY, 48, 16)
+        footG.lineStyle(1.1, 0xc89b3c, 0.72)
+        footG.strokeEllipse(0, footY, 54, 18.5)
+      }
+    }
+    if (typeof this.addAt === 'function') {
+      this.addAt(footG, 0)
+    } else {
+      this.add(footG)
     }
 
-    // 2. 五行微芒灵魄（浮动于兵刃或肩头）
+    // 2. 五行微芒灵魄（已由 2D 骨架与三阶矿物包覆粒子接管，隐藏旧版悬浮精灵球避免风格割裂）
     const wispKey = `ink_wisp_${enemy.wuXing}`
     this.wispSprite = scene.add.image(13, -15, wispKey)
     this.wispSprite.setScale(0.85)
+    this.wispSprite.setVisible(false)
     this.add(this.wispSprite)
-
-    // 灵魄微光悬浮呼吸动画
-    scene.tweens.add({
-      targets: this.wispSprite,
-      y: -18,
-      scaleX: 0.95,
-      scaleY: 0.95,
-      duration: 650,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut'
-    })
 
     // 3. 行军步态微颤动效
     scene.tweens.add({

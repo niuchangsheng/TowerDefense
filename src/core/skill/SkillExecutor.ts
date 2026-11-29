@@ -80,10 +80,10 @@ export class SkillExecutor {
       this.skillManager.triggerCooldown(skillId)
     }
 
-    // 主动大招播放四阶神兵视效递进（八卦起手阵 / 0.35s微暗聚焦 / 名将诗号Cut-in / 五行圣兽法相）
+    // 主动技能与终极大招合一：统一走单条水墨战法横幅（终极阶仅就地泥金强化 + 武将头顶局部圣兽虚影，绝不重叠遮屏）
     if (skill.type === 'active') {
-      this.playFourTierSkillPresentation(hero, casterPos, skill.name)
-      this.showBaojiImage(hero.getHeroData().id, skill.name)
+      const isUltimate = this.playFourTierSkillPresentation(hero, casterPos, skill.name)
+      this.showBaojiImage(hero.getHeroData().id, skill.name, isUltimate)
       SoundFX.gong(0.3)
     }
 
@@ -368,49 +368,48 @@ export class SkillExecutor {
   }
 
   /**
-   * 播放范围水墨刀光/烈焰震波特效
+   * 播放范围水墨刀气/震波瞬闪（严禁绘制覆盖全射程的巨大攻击范围圆盘，保持战场清爽留白）
    */
   private playAreaEffect(
     pos: Point,
-    range: number,
+    _range: number,
     color: number,
     skillName: string,
     heroId?: string
   ): void {
     const graphics = this.scene.add.graphics()
-    graphics.setDepth(150)
-    graphics.lineStyle(3, color, 0.85)
-    graphics.fillStyle(color, 0.22)
+    graphics.setDepth(28)
+    const compactR = 42
 
-    // 刀光扇面或震波圆
     if (heroId === 'hero_guanyu') {
-      // 关羽青龙半月大刀芒
+      // 关羽青龙紧凑刀弧（纯外锋细墨弧，无实心大圆）
+      graphics.lineStyle(2.6, color, 0.78)
       graphics.beginPath()
-      graphics.arc(pos.x, pos.y, range, -Math.PI * 0.75, Math.PI * 0.25, false)
-      graphics.lineTo(pos.x, pos.y)
-      graphics.closePath()
-      graphics.fillPath()
+      graphics.arc(Math.round(pos.x), Math.round(pos.y), compactR, -Math.PI * 0.7, Math.PI * 0.25, false)
       graphics.strokePath()
     } else {
-      // 张飞震波环
-      graphics.fillCircle(pos.x, pos.y, range)
-      graphics.strokeCircle(pos.x, pos.y, range)
+      // 紧凑贴地水墨震波椭圆（仅 42px，绝不画全射程大圆圈）
+      graphics.lineStyle(2.0, color, 0.72)
+      if (typeof graphics.strokeEllipse === 'function') {
+        graphics.strokeEllipse(Math.round(pos.x), Math.round(pos.y + 8), compactR * 2, compactR * 0.72)
+      }
     }
 
-    // 技能书法名号
-    const text = this.scene.add.text(pos.x, pos.y - range - 22, `【${skillName}】`, {
+    // 轻量战法书法名号（紧凑 15px 宣纸描边）
+    const text = this.scene.add.text(Math.round(pos.x), Math.round(pos.y - 34), `【${skillName}】`, {
       fontFamily: INK_FONT,
-      fontSize: '20px',
+      fontSize: '15px',
       color: `#${color.toString(16).padStart(6, '0')}`,
+      stroke: '#faf4e8',
+      strokeThickness: 2.5,
       fontStyle: 'bold'
-    }).setOrigin(0.5).setDepth(151)
+    }).setOrigin(0.5).setDepth(32)
 
-    // 扩圈震荡与淡出动画
     this.scene.tweens.add({
       targets: [graphics, text],
       alpha: 0,
-      scale: 1.15,
-      duration: 550,
+      scale: 1.08,
+      duration: 420,
       ease: 'Sine.easeOut',
       onComplete: () => {
         graphics.destroy()
@@ -420,27 +419,22 @@ export class SkillExecutor {
   }
 
   /**
-   * 播放打击穿刺特效
+   * 播放打击穿刺特效（精简花青银芒一闪）
    */
-  private playStrikeEffect(from: Point, to: Point | undefined, skillName: string): void {
+  private playStrikeEffect(from: Point, to: Point | undefined, _skillName: string): void {
     if (!to) return
 
     const graphics = this.scene.add.graphics()
-    graphics.setDepth(150)
-    graphics.lineStyle(2.5, 0x00b0ff, 0.9)
-    graphics.lineBetween(from.x, from.y, to.x, to.y)
-
-    // 银芒破空光斑
-    const circle = this.scene.add.circle(to.x, to.y, 16, 0xe1f5fe, 0.7)
-    circle.setDepth(151)
+    graphics.setDepth(28)
+    graphics.lineStyle(2.0, 0x387ca8, 0.82)
+    graphics.lineBetween(Math.round(from.x), Math.round(from.y), Math.round(to.x), Math.round(to.y))
 
     this.scene.tweens.add({
-      targets: [graphics, circle],
+      targets: graphics,
       alpha: 0,
-      duration: 250,
+      duration: 200,
       onComplete: () => {
         graphics.destroy()
-        circle.destroy()
       }
     })
   }
@@ -466,50 +460,50 @@ export class SkillExecutor {
   }
 
   /**
-   * 显示绝技释放水墨横幅动效
+   * 显示绝技释放水墨横幅动效（终极阶就地叠加泥金双框与「圣兽」朱印强化，不另起遮屏弹窗）
    */
-  private showBaojiImage(heroId: string, skillName: string): void {
+  private showBaojiImage(heroId: string, skillName: string, isUltimate: boolean = false): void {
     const baojiKey = this.getBaojiImageKey(heroId)
     if (!baojiKey || !this.scene.textures.exists(baojiKey)) return
 
     const width = this.scene.cameras.main.width
-    const bannerY = 108
-    const bannerW = 440
-    const bannerH = 56
+    const bannerY = 102
+    const bannerW = isUltimate ? 420 : 380
+    const bannerH = 50
 
     const banner = this.scene.add.container(width + bannerW / 2, bannerY)
-    banner.setDepth(200)
+    banner.setDepth(180)
 
     const bg = this.scene.add.graphics()
-    bg.fillStyle(InkColor.paperPanel, 0.96)
+    bg.fillStyle(InkColor.paperPanel, 0.94)
     bg.fillRoundedRect(-bannerW / 2, -bannerH / 2, bannerW, bannerH, 4)
-    bg.lineStyle(1.5, 0xa0782f, 0.9)
+    bg.lineStyle(isUltimate ? 2.2 : 1.5, isUltimate ? 0xc89b3c : 0xa0782f, 0.95)
     bg.strokeRoundedRect(-bannerW / 2, -bannerH / 2, bannerW, bannerH, 4)
 
-    bg.lineStyle(1, InkColor.ink, 0.25)
+    bg.lineStyle(1, isUltimate ? 0x9e2b25 : InkColor.ink, isUltimate ? 0.45 : 0.25)
     bg.lineBetween(-bannerW / 2 + 10, -bannerH / 2 + 4, bannerW / 2 - 10, -bannerH / 2 + 4)
     bg.lineBetween(-bannerW / 2 + 10, bannerH / 2 - 4, bannerW / 2 - 10, bannerH / 2 - 4)
 
-    const avatar = this.scene.add.image(-bannerW / 2 + 38, 0, baojiKey)
-    avatar.setDisplaySize(48, 48)
+    const avatar = this.scene.add.image(-bannerW / 2 + 34, 0, baojiKey)
+    avatar.setDisplaySize(42, 42)
 
     const ring = this.scene.add.graphics()
-    ring.lineStyle(2, 0xa0782f, 0.9)
-    ring.strokeCircle(-bannerW / 2 + 38, 0, 24)
+    ring.lineStyle(2, isUltimate ? 0xc89b3c : 0xa0782f, 0.95)
+    ring.strokeCircle(-bannerW / 2 + 34, 0, 21)
 
-    const seal = this.scene.add.rectangle(bannerW / 2 - 34, 0, 36, 20, InkColor.cinnabar)
-    seal.setStrokeStyle(1, 0x6e1b15)
-    const sealText = inkText(this.scene, bannerW / 2 - 34, 0, '绝技', {
-      size: 11,
+    const seal = this.scene.add.rectangle(bannerW / 2 - 34, 0, 38, 20, InkColor.cinnabar)
+    seal.setStrokeStyle(1, isUltimate ? 0xc89b3c : 0x6e1b15)
+    const sealText = inkText(this.scene, bannerW / 2 - 34, 0, isUltimate ? '圣兽' : '绝技', {
+      size: 12,
       color: '#ffffff',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    const titleText = inkText(this.scene, -10, 0, `「${skillName}」`, {
-      size: 18,
-      color: InkText.strong,
+    const titleText = inkText(this.scene, -8, 0, isUltimate ? `「圣兽 · ${skillName}」` : `「${skillName}」`, {
+      size: 17,
+      color: isUltimate ? InkText.cinnabar : InkText.strong,
       bold: true,
       originX: 0.5,
       originY: 0.5
@@ -541,37 +535,40 @@ export class SkillExecutor {
    * 第10章 §2：我军武将四阶技能发动视效递进
    * ① 原始技能 -> ② 专属神兵八卦起手阵 -> ③ 同源+相生双色流光 -> ④ 双Lv.5终极大招（0.35s战场微暗聚焦 + 名将诗号Cut-in + 五行圣兽法相）
    */
-  private playFourTierSkillPresentation(hero: HeroEntity, casterPos: Point, skillName: string): void {
-    if (!this.scene || !this.scene.add || !this.scene.tweens) return
+  private playFourTierSkillPresentation(hero: HeroEntity, casterPos: Point, _skillName: string): boolean {
+    if (!this.scene || !this.scene.add || !this.scene.tweens) return false
     const heroData = hero.getHeroData()
     const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name)
 
-    // Tier 2: 专属神兵八卦起手阵
+    // Tier 2: 专属神兵八卦起手阵（紧凑贴地椭圆，避免遮挡）
     if (resonance.isExclusive) {
       const bagua = this.scene.add.graphics()
-      bagua.setDepth(148)
-      bagua.lineStyle(2, 0xd97706, 0.9)
-      bagua.strokeCircle(casterPos.x, casterPos.y, 26)
-      bagua.strokeCircle(casterPos.x, casterPos.y, 34)
+      bagua.setDepth(26)
+      bagua.lineStyle(1.8, 0xc89b3c, 0.82)
+      if (typeof bagua.strokeEllipse === 'function') {
+        bagua.strokeEllipse(Math.round(casterPos.x), Math.round(casterPos.y + 8), 52, 20)
+      }
       this.scene.tweens.add({
         targets: bagua,
-        scaleX: 1.4,
-        scaleY: 1.4,
+        scaleX: 1.35,
+        scaleY: 1.3,
         alpha: 0,
-        duration: 450,
+        duration: 400,
         onComplete: () => bagua.destroy()
       })
     }
 
-    // Tier 4: 双 Lv.5 终极大招或 5★ 神将（75% 浓墨微暗聚焦 + 左侧竖排诗号卷轴 + SCREEN 消黑边水墨泥金圣兽法相降临）
+    // Tier 4: 双 Lv.5 终极大招或 5★ 神将（就地局部圣兽虚影增强，无全屏黑幕与重复卷轴）
     const isUltimateTier =
       resonance.hasDualLv5Ultimate || resonance.gemLevel >= 5 || (heroData.star ?? 1) >= 5
-    if (!isUltimateTier) return
+    if (!isUltimateTier) return false
 
     playSacredBeastUltimate(this.scene, heroData.wuXing, {
       heroName: heroData.name,
-      depth: 190
+      origin: casterPos,
+      depth: 34
     })
+    return true
   }
 
   /**

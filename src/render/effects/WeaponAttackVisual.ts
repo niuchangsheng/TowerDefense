@@ -18,13 +18,18 @@ import { INK_WUXING } from '../typography'
 export type WeaponVisualType = 'spear' | 'blade' | 'bow' | 'sword'
 
 export interface WeaponAttackFXOptions {
-  /** 是否为强化/暴击出手（放大体积与亮度） */
+  /** 是否为强化/暴击出手（适度放大体积与亮度） */
   enhanced?: boolean
+  /** 可选自定义缩放比例（如普通兵种 0.48、名将 0.62） */
+  scale?: number
   /** 命中目标回调（远程箭矢到达或近战挥砍峰值时触发） */
   onHit?: () => void
   /** 渲染层级，默认 24 */
   depth?: number
 }
+
+const activeWeaponFXCount = new WeakMap<Phaser.Scene, number>()
+const MAX_CONCURRENT_WEAPON_FX = 8
 
 interface ElementAttackColors {
   primary: number
@@ -93,13 +98,29 @@ export function playWeaponAttackFX(
     return null
   }
 
-  const { enhanced = false, onHit, depth = 24 } = options
+  const { enhanced = false, scale: customScale, onHit, depth = 24 } = options
+
+  // 同屏并发预算控制：超过 8 道并发兵器残影时静音跳过视觉绘制，但照常立即结算 onHit
+  const curCount = activeWeaponFXCount.get(scene) ?? 0
+  if (curCount >= MAX_CONCURRENT_WEAPON_FX) {
+    onHit?.()
+    return null
+  }
+  activeWeaponFXCount.set(scene, curCount + 1)
+  let released = false
+  const releaseSlot = (): void => {
+    if (released) return
+    released = true
+    const c = activeWeaponFXCount.get(scene) ?? 1
+    activeWeaponFXCount.set(scene, Math.max(0, c - 1))
+  }
+
   const palette = WUXING_ATTACK_COLORS[wuXing] ?? {
     primary: INK_WUXING[wuXing]?.border ?? 0x2a2a2a,
     highlight: 0xfff4d4,
     inkEdge: 0x1a1a1a
   }
-  const scale = enhanced ? 1.32 : 1.0
+  const scale = customScale ?? (enhanced ? 0.78 : 0.62)
   const angle = Math.atan2(to.y - from.y, to.x - from.x)
   const dist = Math.max(24, Math.hypot(to.x - from.x, to.y - from.y))
 
@@ -282,7 +303,7 @@ export function playWeaponAttackFX(
 
   drawFrame(0.08)
 
-  const durationMs = weaponType === 'bow' ? 340 : (weaponType === 'sword' ? 260 : 280)
+  const durationMs = weaponType === 'bow' ? 250 : (weaponType === 'sword' ? 185 : 200)
   if (scene.tweens?.addCounter) {
     const tween = scene.tweens.addCounter({
       from: 0.08,
@@ -292,15 +313,18 @@ export function playWeaponAttackFX(
       onUpdate: (tw) => drawFrame(tw.getValue() ?? 1),
       onComplete: () => {
         fireHitOnce()
+        releaseSlot()
         if (g.scene) g.destroy()
       }
     })
     scene.events?.once('shutdown', () => {
       tween?.stop()
+      releaseSlot()
       if (g.scene) g.destroy()
     })
   } else {
     fireHitOnce()
+    releaseSlot()
     g.destroy()
   }
 
@@ -308,14 +332,35 @@ export function playWeaponAttackFX(
 }
 
 /**
- * 脚下流转「五行八卦大阵」渲染器
- * 半透明八卦五芒流转光阵，随相生连击依次点亮五行节点；满 5 节点触发齐鸣回调。
+ * 动态「五行八卦大阵」渲染器
+ *
+ * - 当通过 `setActiveFormation(nodes, links)` 接入实战武将站位与相生连线时：
+ *   1. 无生效相生连线时不凭空画圆，保持山水战场留白；
+ *   2. 存在相生连线时，沿生效武将之间的连线绘制泥金八卦流光阵脉与循环灵珠；
+ *   3. 参与结阵武将 >= 3 人时，以结阵武将真实重心为圆心展开半透明旋转八卦外环；
+ *   4. 五行五虎齐聚结阵时，以五将真实站位为阵眼点亮完整五行八卦大阵（含八卦爻位刻线）。
  */
+export interface BaguaHeroNode {
+  wuXing: WuXing
+  x: number
+  y: number
+}
+
+export interface BaguaFormationLink {
+  from: Point
+  to: Point
+  sourceWuXing: WuXing
+  targetWuXing: WuXing
+}
+
 export class WuxingBaguaArray {
   private g: Phaser.GameObjects.Graphics | null = null
   private litNodes = new Set<WuXing>()
   private rotation = 0
   private readonly order: WuXing[] = ['water', 'wood', 'fire', 'earth', 'metal']
+  private dynamicMode = false
+  private activeNodes: BaguaHeroNode[] = []
+  private activeLinks: BaguaFormationLink[] = []
 
   constructor(
     private scene: Phaser.Scene,
@@ -329,6 +374,15 @@ export class WuxingBaguaArray {
       this.g.setDepth(depth)
       this.redraw()
     }
+  }
+
+  /**
+   * 同步场上实际生效的武将站位与相生连线（由 BattleScene 每帧调用）
+   */
+  public setActiveFormation(nodes: BaguaHeroNode[], links: BaguaFormationLink[]): void {
+    this.dynamicMode = true
+    this.activeNodes = nodes
+    this.activeLinks = links
   }
 
   public lightNode(wuXing: WuXing): boolean {
@@ -347,7 +401,7 @@ export class WuxingBaguaArray {
   }
 
   public update(deltaMs: number): void {
-    this.rotation += deltaMs * 0.00045
+    this.rotation += deltaMs * 0.00055
     this.redraw()
   }
 
@@ -355,6 +409,11 @@ export class WuxingBaguaArray {
     if (!this.g || !this.g.scene) return
     const g = this.g
     g.clear()
+
+    if (this.dynamicMode) {
+      this.redrawDynamicFormation(g)
+      return
+    }
 
     const litRatio = this.litNodes.size / 5
     const baseAlpha = 0.16 + litRatio * 0.24
@@ -391,6 +450,94 @@ export class WuxingBaguaArray {
       } else {
         g.lineStyle(1.2, col, 0.35)
         g.strokeCircle(pt.x, pt.y, 5)
+      }
+    }
+  }
+
+  /**
+   * 动态结阵绘制：完全锚定在生效武将之间的连线与阵眼站位上
+   */
+  private redrawDynamicFormation(g: Phaser.GameObjects.Graphics): void {
+    if (this.activeLinks.length === 0) return
+
+    const uniqueElements = new Set<WuXing>(this.activeNodes.map(n => n.wuXing))
+    const isFullFive = uniqueElements.size >= 5
+    const litRatio = this.litNodes.size / 5
+    const baseAlpha = (isFullFive ? 0.34 : 0.22) + litRatio * 0.22
+
+    // 1. 若有 3 名及以上武将结阵，以结阵武将真实重心为圆心绘制旋转泥金八卦外环
+    if (this.activeNodes.length >= 3) {
+      let sumX = 0
+      let sumY = 0
+      for (const n of this.activeNodes) {
+        sumX += n.x
+        sumY += n.y
+      }
+      const cx = Math.round(sumX / this.activeNodes.length)
+      const cy = Math.round(sumY / this.activeNodes.length)
+
+      let maxR = 56
+      for (const n of this.activeNodes) {
+        const d = Math.hypot(n.x - cx, n.y - cy)
+        if (d > maxR) maxR = d
+      }
+      const ringR = Math.min(210, Math.max(64, maxR + 14))
+
+      // 泥金外环 + 焦墨内环
+      g.lineStyle(isFullFive ? 2.0 : 1.4, 0xa0782f, baseAlpha)
+      g.strokeEllipse(cx, cy, ringR * 2, ringR * 1.56)
+      g.lineStyle(1.0, 0x484236, baseAlpha * 0.72)
+      g.strokeEllipse(cx, cy, (ringR - 10) * 2, (ringR - 10) * 1.56)
+
+      // 五行齐全时绘制 8 方位旋转八卦爻位短线
+      if (isFullFive) {
+        g.lineStyle(1.4, 0xa0782f, baseAlpha * 0.92)
+        for (let k = 0; k < 8; k++) {
+          const ang = this.rotation + (k / 8) * Math.PI * 2
+          const r1 = ringR - 8
+          const r2 = ringR + 4
+          g.lineBetween(
+            Math.round(cx + Math.cos(ang) * r1),
+            Math.round(cy + Math.sin(ang) * r1 * 0.78),
+            Math.round(cx + Math.cos(ang) * r2),
+            Math.round(cy + Math.sin(ang) * r2 * 0.78)
+          )
+        }
+      }
+    }
+
+    // 2. 沿生效武将之间的相生连线绘制泥金八卦阵脉 + 循环游走灵珠
+    const flowPhase = (this.rotation * 0.55) % 1
+    for (let i = 0; i < this.activeLinks.length; i++) {
+      const link = this.activeLinks[i]
+      const srcCol = WUXING_ATTACK_COLORS[link.sourceWuXing].primary
+      const tgtCol = WUXING_ATTACK_COLORS[link.targetWuXing].primary
+
+      // 底层淡墨晕衬 + 泥金主脉线
+      g.lineStyle(isFullFive ? 3.2 : 2.2, 0xa0782f, baseAlpha * 0.58)
+      g.lineBetween(Math.round(link.from.x), Math.round(link.from.y), Math.round(link.to.x), Math.round(link.to.y))
+
+      // 沿连线游走的五行相生灵珠（由生者流向被生者）
+      const t = (flowPhase + i * 0.21) % 1
+      const bx = Math.round(link.from.x + (link.to.x - link.from.x) * t)
+      const by = Math.round(link.from.y + (link.to.y - link.from.y) * t)
+      g.fillStyle(srcCol, 0.35)
+      g.fillCircle(bx, by, isFullFive ? 6.5 : 5)
+      g.fillStyle(tgtCol, 0.9)
+      g.fillCircle(bx, by, isFullFive ? 2.8 : 2.2)
+    }
+
+    // 3. 阵眼节点微芒（每个参与生效连线的武将脚下）
+    for (const node of this.activeNodes) {
+      const isLit = this.litNodes.has(node.wuXing)
+      const col = WUXING_ATTACK_COLORS[node.wuXing].primary
+      const nx = Math.round(node.x)
+      const ny = Math.round(node.y + 9)
+      if (isLit || isFullFive) {
+        g.lineStyle(1.4, 0xc89b3c, isLit ? 0.75 : 0.45)
+        g.strokeEllipse(nx, ny, 34, 12)
+        g.fillStyle(col, isLit ? 0.28 : 0.14)
+        g.fillEllipse(nx, ny, 28, 10)
       }
     }
   }

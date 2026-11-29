@@ -4,6 +4,7 @@ import { TroopEntity } from '@/entities/TroopEntity'
 import { DamageCalculator } from './DamageCalculator'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { WeaponFX } from '@/effects/WeaponFX'
+import { playWeaponAttackFX, WeaponVisualType } from '@/render'
 import { MilitarySituationManager } from '../military/MilitarySituationManager'
 
 /**
@@ -162,19 +163,19 @@ export class TroopBattleManager {
       this.attackFX.damageText(to, actualDamage)
     }
 
-    switch (troopData.attackStyle) {
-      case 'thrust':
-        this.weaponFX.spearThrustTo(from, to, onHit)
-        break
-      case 'slash': {
-        const dist = Phaser.Math.Distance.Between(from.x, from.y, to.x, to.y)
-        this.weaponFX.bladeSlash(from, to, onHit, Math.max(0, dist - 132))
-        break
-      }
-      case 'bow':
-        this.weaponFX.bowShot(from, to, onHit)
-        break
-    }
+    const visualWeapon: WeaponVisualType =
+      troopData.attackStyle === 'slash'
+        ? 'blade'
+        : troopData.attackStyle === 'bow'
+          ? 'bow'
+          : 'spear'
+
+    playWeaponAttackFX(this.scene, from, to, visualWeapon, 'metal', {
+      enhanced: false,
+      scale: 0.48,
+      onHit,
+      depth: 23
+    })
   }
 
   /**

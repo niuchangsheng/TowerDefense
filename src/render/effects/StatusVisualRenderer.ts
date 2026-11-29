@@ -92,31 +92,31 @@ export function drawTorsoStatusMotifs(
   graphics.clear()
   const waveOffset = Math.sin(pulsePhase) * 1.5
 
-  // 1. 【水·湿】(wet) -> 脚底沧浪水波双环
+  // 1. 【水·湿】(wet) -> 脚底花青沧浪水波双环（宋明花青矿物色）
   if (state.wet) {
-    graphics.lineStyle(1.5, 0x29b6f6, 0.75)
+    graphics.lineStyle(1.4, 0x246896, 0.72)
     graphics.strokeEllipse(0, 12, 28 + waveOffset * 2, 9)
-    graphics.lineStyle(1, 0x81d4fa, 0.5)
+    graphics.lineStyle(0.9, 0x6ea8c9, 0.48)
     graphics.strokeEllipse(0, 12, 20 - waveOffset, 5.5)
   }
 
-  // 2. 【火生土·熔岩焦土】(magma) -> 脚底赤金熔岩裂纹池
+  // 2. 【火生土·熔岩焦土】(magma) -> 脚底焦赭朱砂裂纹池
   if (state.magma) {
-    graphics.fillStyle(0xbf360c, 0.28)
+    graphics.fillStyle(0x7a2b18, 0.24)
     graphics.fillEllipse(0, 13, 32, 11)
-    graphics.lineStyle(1.4, 0xff6d00, 0.8)
+    graphics.lineStyle(1.4, 0xc84b24, 0.78)
     graphics.strokeEllipse(0, 13, 32, 11)
   }
 
-  // 3. 【木·毒】(poison) -> 躯干青翠藤蔓蚀纹
+  // 3. 【木·毒】(poison) -> 躯干石绿藤蔓蚀纹
   if (state.poisonLayers && state.poisonLayers > 0) {
-    const alpha = Math.min(0.9, 0.45 + state.poisonLayers * 0.15)
-    graphics.lineStyle(1.6, 0x43a047, alpha)
+    const alpha = Math.min(0.88, 0.48 + state.poisonLayers * 0.14)
+    graphics.lineStyle(1.5, 0x38753e, alpha)
     graphics.beginPath()
     graphics.arc(-2, 0, 11, 0.3, Math.PI - 0.3, false)
     graphics.strokePath()
-    // 毒蚀叶片小点
-    graphics.fillStyle(0x66bb6a, alpha)
+    // 石绿毒蚀叶片小点
+    graphics.fillStyle(0x5c9654, alpha)
     graphics.fillCircle(-10, 2, 2)
     graphics.fillCircle(9, 3, 2)
     if (state.poisonLayers >= 2) {
@@ -124,48 +124,48 @@ export function drawTorsoStatusMotifs(
     }
   }
 
-  // 4. 【金·裂】(bleed) -> 躯干朱砂破甲斜裂痕 + 滴血墨点
+  // 4. 【金·裂】(bleed) -> 躯干泥金破甲斜裂痕 + 朱砂滴血墨点
   if (state.bleed) {
-    graphics.lineStyle(2, 0xffca28, 0.9)
+    graphics.lineStyle(1.8, 0xc99732, 0.88)
     graphics.lineBetween(-8, -8, 7, 5)
-    graphics.lineStyle(1.5, 0xd32f2f, 0.95)
+    graphics.lineStyle(1.4, 0x9e2b25, 0.92)
     graphics.lineBetween(-6, -4, 8, 8)
     // 随步伐滴落的朱砂血珠
-    graphics.fillStyle(0xd32f2f, 0.9)
+    graphics.fillStyle(0x9e2b25, 0.88)
     graphics.fillCircle(6, 9 + Math.abs(waveOffset), 2)
     graphics.fillCircle(-5, 6 + Math.abs(waveOffset) * 0.6, 1.6)
   }
 
-  // 5. 【土·重】(heavy) -> 躯干玄岳十字镇印（泰山压顶视觉）
+  // 5. 【土·重】(heavy) -> 躯干赭金玄岳十字镇印（泰山压顶视觉）
   if (state.heavy) {
     const yOff = Math.abs(waveOffset) * 0.5
-    graphics.lineStyle(2, 0x8d6e63, 0.88)
+    graphics.lineStyle(1.8, 0x8a5a2b, 0.86)
     // 顶部横镇杠与十字中轴
     graphics.lineBetween(-11, -9 + yOff, 11, -9 + yOff)
     graphics.lineBetween(-7, -5 + yOff, 7, -5 + yOff)
     graphics.lineBetween(0, -11 + yOff, 0, 3 + yOff)
   }
 
-  // 6. 【火·灼】(burn) -> 躯干两侧升腾赤火余烬
+  // 6. 【火·灼】(burn) -> 躯干两侧升腾朱砂余烬
   if (state.burn) {
-    graphics.fillStyle(0xff5722, 0.82)
+    graphics.fillStyle(0xc83220, 0.78)
     graphics.fillTriangle(-12, 4, -9, -6 - waveOffset, -6, 4)
     graphics.fillTriangle(12, 3, 9, -7 + waveOffset, 6, 3)
-    graphics.fillStyle(0xffca28, 0.85)
+    graphics.fillStyle(0xd9a844, 0.85)
     graphics.fillCircle(-9, 1, 1.8)
     graphics.fillCircle(9, 0, 1.8)
   }
 
-  // 7. 【水生木·滋养定身】(rooted) -> 藤蔓定身囚笼（第 4 层反应持续视觉）
+  // 7. 【水生木·滋养定身】(rooted) -> 石青墨绿藤蔓定身囚笼
   if (state.rooted) {
-    graphics.lineStyle(2, 0x2e7d32, 0.92)
+    graphics.lineStyle(1.8, 0x2a5c32, 0.9)
     graphics.lineBetween(-12, 12, -8, -8)
     graphics.lineBetween(12, 12, 8, -8)
     graphics.lineBetween(-13, 4, 13, -2)
     graphics.lineBetween(-13, -2, 13, 5)
   }
 
-  // 8. 【金生水·寒芒碎冰】(frozen) -> 半透明六棱冰雕（第 4 层反应持续视觉）
+  // 8. 【金生水·寒芒碎冰】(frozen) -> 宣纸适配花青霜冰六棱冰雕
   if (state.frozen) {
     const pts = [
       { x: 0, y: -22 },
@@ -175,7 +175,7 @@ export function drawTorsoStatusMotifs(
       { x: -15, y: 9 },
       { x: -15, y: -11 }
     ]
-    graphics.fillStyle(0x80d8ff, 0.42)
+    graphics.fillStyle(0x5b96b8, 0.34)
     graphics.beginPath()
     graphics.moveTo(pts[0].x, pts[0].y)
     for (let i = 1; i < pts.length; i++) {
@@ -184,10 +184,10 @@ export function drawTorsoStatusMotifs(
     graphics.closePath()
     graphics.fillPath()
 
-    graphics.lineStyle(1.6, 0xe1f5fe, 0.9)
+    graphics.lineStyle(1.5, 0x246896, 0.85)
     graphics.strokePath()
-    // 冰晶内切棱线
-    graphics.lineStyle(0.9, 0xffffff, 0.55)
+    // 霜青内切棱线
+    graphics.lineStyle(0.9, 0xe8f3f8, 0.7)
     graphics.lineBetween(-15, -11, 15, 9)
     graphics.lineBetween(15, -11, -15, 9)
   }

@@ -284,31 +284,34 @@ export class CharacterAttackFX {
     const jitterX = offsetX ?? Phaser.Math.Between(-6, 6)
 
     let displayStr = typeof damage === 'number' ? `-${damage}` : damage
-    let textColor = color ?? '#f5f0e6'
+    let textColor = color ?? '#26211c'
+    let strokeColor = '#f7f1e3'
     let fontSize = typeof damage === 'string' ? '16px' : '18px'
     let scaleTo = 1.0
 
     if (typeof damage === 'number') {
       if (crit) {
-        displayStr = `-${damage}` // 纯粹毛笔数字，去除冗余【暴击】二字
-        textColor = '#ffd24a'
-        fontSize = '24px'
-        scaleTo = 1.3
+        displayStr = `-${damage}` // 宣纸焦朱砂暴击毛笔数字
+        textColor = '#b8251a'
+        strokeColor = '#faf4e8'
+        fontSize = '22px'
+        scaleTo = 1.24
       } else if (counter) {
-        displayStr = `-${damage}`
-        textColor = '#d97706' // 金墨色
-        fontSize = '20px'
-        scaleTo = 1.15
+        displayStr = `-${damage}` // 泥金赭色相生克制数字
+        textColor = '#9c6b1c'
+        strokeColor = '#faf4e8'
+        fontSize = '19px'
+        scaleTo = 1.12
       }
     }
 
     const text = this.scene.add
-      .text(at.x + jitterX, at.y - 14, displayStr, {
+      .text(Math.round(at.x + jitterX), Math.round(at.y - 14), displayStr, {
         fontFamily: INK_FONT,
         fontSize,
         color: textColor,
         fontStyle: 'bold',
-        stroke: '#1a1a1a',
+        stroke: strokeColor,
         strokeThickness: 2.5
       })
       .setOrigin(0.5)

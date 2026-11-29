@@ -108,8 +108,6 @@ export class ArtifactResonanceEffectManager {
     if (resonance.resonanceType === 'same') {
       // 【木系同源】：刀芒扩散弧斩，施加木系寄生种子，提高暴击
       reactionMgr.handleAttack(target, 'wood', Math.floor(stats.attack * 0.3))
-      fx.damageText(targetPos, '【青龙·同源刀芒】', { color: '#4caf50' })
-      fx.slashArc(targetPos, 0x4caf50)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
       // 【水生木·相生】：刀风带润泽之息，施加潮湿(wet)并引爆滋养，加速自身并减CD
@@ -117,8 +115,6 @@ export class ArtifactResonanceEffectManager {
       if (skillManager) {
         skillManager.reduceCooldown('skill_active_guanyu', 600)
       }
-      fx.damageText(targetPos, '【水生木·灵刃滋养】', { color: '#29b6f6' })
-      fx.inkSplash(targetPos, 0x29b6f6, 6)
       SoundFX.thud()
     }
 
@@ -157,15 +153,11 @@ export class ArtifactResonanceEffectManager {
       // 【土系同源】：震裂大地，施加重压 heavy 减速50%
       target.applySlow(3000, 0.5)
       reactionMgr.handleAttack(target, 'earth', Math.floor(stats.attack * 0.35))
-      fx.damageText(targetPos, '【当阳·同源裂石】', { color: '#b08a52' })
-      fx.inkSplash(targetPos, 0x8d6e63, 6)
       SoundFX.thud()
     } else if (resonance.resonanceType === 'generating') {
       // 【火生土·相生】：熔岩爆震，附加烈火灼烧地脉
       reactionMgr.handleAttack(target, 'fire', Math.floor(stats.attack * 0.3))
       target.applyBurn(Math.floor(stats.attack * 0.2), 3000)
-      fx.damageText(targetPos, '【火生土·熔岩地脉】', { color: '#ff7043' })
-      fx.inkSplash(targetPos, 0xff5722, 6)
       SoundFX.whoosh()
     }
 
@@ -205,8 +197,6 @@ export class ArtifactResonanceEffectManager {
       reactionMgr.handleAttack(target, 'water', Math.floor(stats.attack * 0.4))
       const extraDmg = Math.floor(stats.attack * 0.35)
       target.takeDamage(extraDmg)
-      fx.damageText(targetPos, '【龙胆·同源枪芒】', { color: '#00e5ff' })
-      fx.slashArc(targetPos, 0x00e5ff, 28)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
       // 【金生水·相生】：金戈极寒破甲，若已有 wet 则引爆【碎冰穿刺】
@@ -215,8 +205,6 @@ export class ArtifactResonanceEffectManager {
       if (hasWet) {
         const shatterDmg = Math.floor(stats.attack * 0.7)
         target.takeDamage(shatterDmg)
-        fx.damageText(targetPos, '【金生水·碎冰穿刺】', { color: '#80d8ff', crit: true })
-        fx.inkSplash(targetPos, 0x80d8ff, 8)
         if (enemyManager) {
           const nearby = enemyManager.getEnemiesInRange(targetPos, 90)
           for (const enemy of nearby) {
@@ -226,8 +214,6 @@ export class ArtifactResonanceEffectManager {
             }
           }
         }
-      } else {
-        fx.damageText(targetPos, '【金生水·锋芒注灵】', { color: '#ffd54f' })
       }
       SoundFX.thud()
     }
@@ -257,8 +243,6 @@ export class ArtifactResonanceEffectManager {
       // 【火系同源】：烈焰箭矢贯穿，沿途持续灼烧
       reactionMgr.handleAttack(target, 'fire', Math.floor(stats.attack * 0.4))
       target.applyBurn(Math.floor(stats.attack * 0.25), 3000)
-      fx.damageText(targetPos, '【射日·同源烈阳】', { color: '#ff3d00' })
-      fx.inkSplash(targetPos, 0xff3d00, 6)
       SoundFX.bowSnap()
     } else if (resonance.resonanceType === 'generating') {
       // 【木生火·相生】：命中寄生 parasite 目标引爆烈火燎原
@@ -266,8 +250,6 @@ export class ArtifactResonanceEffectManager {
       if (hasParasite) {
         const wildfireDmg = Math.floor(stats.attack * 0.8)
         target.takeDamage(wildfireDmg)
-        fx.damageText(targetPos, '【木生火·烈火燎原】', { color: '#ff6d00', crit: true })
-        fx.inkSplash(targetPos, 0xff6d00, 10)
         if (enemyManager) {
           const nearby = enemyManager.getEnemiesInRange(targetPos, 110)
           for (const enemy of nearby) {
@@ -278,7 +260,6 @@ export class ArtifactResonanceEffectManager {
         }
       } else {
         reactionMgr.handleAttack(target, 'wood', Math.floor(stats.attack * 0.2))
-        fx.damageText(targetPos, '【木生火·生机蕴火】', { color: '#ffab00' })
       }
       SoundFX.whoosh()
     }
@@ -317,8 +298,6 @@ export class ArtifactResonanceEffectManager {
       // 【金系同源】：攻击附带金系流血撕裂 bleed，暴击穿甲
       reactionMgr.handleAttack(target, 'metal', Math.floor(stats.attack * 0.45))
       target.applyArmorBreak(3000, 0.4)
-      fx.damageText(targetPos, '【神锋·同源裂甲】', { color: '#ffd700' })
-      fx.slashArc(targetPos, 0xffd700)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
       // 【土生金·相生】：厚土铸金，斩杀残血并激扬战意
@@ -326,13 +305,10 @@ export class ArtifactResonanceEffectManager {
       const targetMaxHp = target.getEnemyData().maxHealth
       if (targetHp > 0 && targetHp / targetMaxHp <= 0.25) {
         target.takeDamage(targetHp)
-        fx.damageText(targetPos, '【土生金·神锋斩决】', { color: '#ffea00', crit: true })
-        fx.inkSplash(targetPos, 0xffea00, 8)
       } else {
         const heavyDmg = Math.floor(stats.attack * 0.35)
         target.takeDamage(heavyDmg)
         reactionMgr.handleAttack(target, 'earth', Math.floor(stats.attack * 0.25))
-        fx.damageText(targetPos, '【土生金·厚土注锋】', { color: '#ffb300' })
       }
       SoundFX.thud()
     }

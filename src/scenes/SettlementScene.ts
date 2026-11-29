@@ -549,8 +549,8 @@ export default class SettlementScene extends Phaser.Scene {
         }))
       }
 
-      // 第一行（上移至 cardY - 9）：武将名 + 五行 + 【本阵魁首 MVP】朱砂印 + 右侧总伤/功勋
-      const nameTxt = inkText(this, 66, cardY - 9, heroConfig.name, {
+      // 第一行（cardY - 11）：左侧 武将名 + 五行 + 魁首印；右侧 精简总伤/相生/功勋（保证左右不碰撞）
+      const nameTxt = inkText(this, 66, cardY - 11, heroConfig.name, {
         size: 13,
         color: InkText.strong,
         bold: true,
@@ -558,19 +558,19 @@ export default class SettlementScene extends Phaser.Scene {
       })
       panel.add(nameTxt)
 
-      let badgeCursorX = 66 + nameTxt.width + 8
-      const wxTag = inkText(this, badgeCursorX, cardY - 9, `【${wxStyle?.label || '无'}】`, {
+      let badgeCursorX = 66 + nameTxt.width + 6
+      const wxTag = inkText(this, badgeCursorX, cardY - 11, `[${wxStyle?.label || '无'}]`, {
         size: 12,
         color: wxStyle?.text || InkText.faint,
         bold: true,
         originY: 0.5
       })
       panel.add(wxTag)
-      badgeCursorX += wxTag.width + 8
+      badgeCursorX += wxTag.width + 6
 
       if (isMvp) {
-        const mvpBg = this.add.rectangle(badgeCursorX + 26, cardY - 9, 52, 18, InkColor.cinnabar, 0.95)
-        const mvpTxt = inkText(this, badgeCursorX + 26, cardY - 9, '本阵魁首', {
+        const mvpBg = this.add.rectangle(badgeCursorX + 18, cardY - 11, 36, 16, InkColor.cinnabar, 0.95)
+        const mvpTxt = inkText(this, badgeCursorX + 18, cardY - 11, '魁首', {
           size: 12,
           color: '#fdfbf7',
           bold: true,
@@ -581,13 +581,13 @@ export default class SettlementScene extends Phaser.Scene {
       }
 
       const sharePct = item.totalDamage > 0 ? Math.round((item.totalDamage / teamTotalDmg) * 100) : 0
-      const aegisNote = item.aegisBrokenGrids > 0 ? ` · 破壁${item.aegisBrokenGrids}` : ''
+      const rxNote = item.reactionCount > 0 ? ` · 应×${item.reactionCount}` : ''
       const rightSummary =
         item.totalDamage > 0
-          ? `总伤 ${formatDmg(item.totalDamage)} (${sharePct}%) · 相生×${item.reactionCount}${aegisNote} · +${expPerHero}功勋`
+          ? `${formatDmg(item.totalDamage)}(${sharePct}%)${rxNote} · +${expPerHero}功勋`
           : `+${expPerHero} 功勋`
 
-      panel.add(inkText(this, w - 26, cardY - 9, rightSummary, {
+      panel.add(inkText(this, w - 24, cardY - 11, rightSummary, {
         size: 12,
         color: item.totalDamage > 0 ? InkText.ink : InkText.green,
         bold: true,
@@ -642,11 +642,11 @@ export default class SettlementScene extends Phaser.Scene {
       })
     }
 
-    // 2. 宿命神兵主材（击败关底统帅 100% 必掉）
+    // 2. 宿命神兵主材（击败关底统帅 100% 必掉，精简文案防溢出右边框）
     if (this.rewards.divineMaterial) {
       rows.push({
         label: '宿命主材',
-        value: `🛠️ 【${this.rewards.divineMaterial.name}】（铸 ${this.rewards.divineMaterial.heroName}·${this.rewards.divineMaterial.weaponName}） ×1`,
+        value: `🛠️ 【${this.rewards.divineMaterial.name}】×1（铸${this.rewards.divineMaterial.heroName}神兵）`,
         color: InkText.cinnabar
       })
     }
@@ -743,7 +743,7 @@ export default class SettlementScene extends Phaser.Scene {
     const seal = this.add.rectangle(w - 46, 26, 36, 18, InkColor.cinnabar)
     seal.setStrokeStyle(1, 0x6e1b15)
     const sealText = inkText(this, w - 46, 26, '犒赏', {
-      size: 11,
+      size: 12,
       color: '#ffffff',
       bold: true,
       originX: 0.5,

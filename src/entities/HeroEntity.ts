@@ -45,24 +45,23 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
     const wuxing = INK_WUXING[hero.wuXing]
 
-    // 1. 战术将印底座（宣纸玉盘 + 本命五行内晕 + 浓墨金石边，去文字化极简战棋质感）
+    // 1. 极简贴地水墨站台（淡墨脚影 + 本命五行细金石阵环，摒弃实心棋子圆盘，让 2D 武将自然立于山水之间）
     const tokenBg = scene.add.graphics()
-    tokenBg.fillStyle(0x000000, 0.14)
-    tokenBg.fillCircle(1, 2, 16)
-    tokenBg.fillStyle(InkColor.paperPanel, 0.98)
-    tokenBg.fillCircle(0, 0, 15.5)
-    tokenBg.fillStyle(wuxing.fill, 0.55)
-    tokenBg.fillCircle(0, 0, 13)
-    tokenBg.lineStyle(2, wuxing.border, 0.95)
-    tokenBg.strokeCircle(0, 0, 15.5)
-    tokenBg.lineStyle(0.8, InkColor.ink, 0.3)
-    tokenBg.strokeCircle(0, 0, 12.5)
-
-    // 第10章 §2：② 专属神兵常驻器灵金环 + ③ 同源/相生双色护体灵魄
     const resonance = EquipmentManager.getInstance().getHeroResonance(hero.id, hero.name)
-    if (resonance.isExclusive) {
-      tokenBg.lineStyle(1.6, 0xc89b3c, 0.9)
-      tokenBg.strokeCircle(0, 0, 18)
+    if (typeof tokenBg.fillEllipse === 'function') {
+      tokenBg.fillStyle(0x1c1814, 0.16)
+      tokenBg.fillEllipse(0, 9, 28, 10)
+      tokenBg.fillStyle(wuxing.border, 0.12)
+      tokenBg.fillEllipse(0, 9, 24, 8)
+      if (typeof tokenBg.strokeEllipse === 'function') {
+        tokenBg.lineStyle(1.4, wuxing.border, 0.72)
+        tokenBg.strokeEllipse(0, 9, 26, 9)
+        // 第10章 §2：② 专属神兵常驻器灵金环 + ③ 同源/相生双色护体灵魄
+        if (resonance.isExclusive) {
+          tokenBg.lineStyle(1.4, 0xc89b3c, 0.85)
+          tokenBg.strokeEllipse(0, 9, 32, 11.5)
+        }
+      }
     }
     this.add(tokenBg)
 
@@ -110,12 +109,12 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       scene.events?.on('update', this.onSceneUpdate)
     }
 
-    // 3. 左上角五行色微印点（纯图形色标，不塞小字）
+    // 3. 脚底前端五行微印点（克制融入地台，不遮挡人物头肩）
     const wxDot = scene.add.graphics()
-    wxDot.fillStyle(wuxing.border, 0.96)
-    wxDot.fillRoundedRect(-14, -14, 7, 7, 1.5)
-    wxDot.lineStyle(1, 0xf8f4ea, 0.85)
-    wxDot.strokeRoundedRect(-14, -14, 7, 7, 1.5)
+    wxDot.fillStyle(wuxing.border, 0.92)
+    wxDot.fillCircle(0, 13.5, 2.8)
+    wxDot.lineStyle(0.9, 0xf8f4ea, 0.85)
+    wxDot.strokeCircle(0, 13.5, 2.8)
     this.add(wxDot)
 
     // 4. 创建范围指示器

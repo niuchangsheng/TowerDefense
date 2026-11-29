@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { TroopConfig, DeployedTroop, Point } from '@/types'
 import { InkColor } from '@/ui/InkTheme'
 import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
+import { ProceduralWarriorRig, WarriorArchetype } from '@/render'
 
 /**
  * 兵种渲染实体（水墨战阵兵人风）
@@ -12,6 +13,9 @@ export class TroopEntity extends Phaser.GameObjects.Container {
   private troopData: TroopConfig
   private deployedData: DeployedTroop
   private warriorSprite: Phaser.GameObjects.Image
+  private warriorRig?: ProceduralWarriorRig
+  private readonly rigFootOffsetY: number = 9
+  private onSceneUpdate?: (_time: number, delta: number) => void
   private readonly baseSpriteX: number = 0
   private readonly baseSpriteY: number = -2
   private readonly baseSpriteScale: number = 0.50
@@ -38,6 +42,25 @@ export class TroopEntity extends Phaser.GameObjects.Container {
     this.warriorSprite = scene.add.image(this.baseSpriteX, this.baseSpriteY, textureKey)
     this.warriorSprite.setScale(this.baseSpriteScale)
     this.add(this.warriorSprite)
+
+    // 2.1 统一路线 A：我方汉军兵种亦采用 2D 五层程序化骨架，与五虎将/敌军风格完全一致
+    if (typeof scene?.add?.graphics === 'function') {
+      const archetype = this.resolveTroopArchetype(troop.type)
+      this.warriorRig = new ProceduralWarriorRig(
+        scene,
+        Math.round(deployed.position.x),
+        Math.round(deployed.position.y + this.rigFootOffsetY),
+        archetype,
+        0.22,
+        13
+      )
+      this.warriorSprite.setVisible(false)
+      this.onSceneUpdate = (_time: number, delta: number) => {
+        if (!this.active || !this.warriorRig) return
+        this.warriorRig.update(Math.min(60, Math.max(8, delta)))
+      }
+      scene.events?.on('update', this.onSceneUpdate)
+    }
 
     // 3. 范围指示器
     this.rangeIndicator = scene.add.graphics()
@@ -83,11 +106,33 @@ export class TroopEntity extends Phaser.GameObjects.Container {
     this.rangeIndicator.clear()
   }
 
+  private resolveTroopArchetype(type: string): WarriorArchetype {
+    const map: Record<string, WarriorArchetype> = {
+      spearman: 'troop_spearman',
+      archer: 'troop_archer',
+      cavalry: 'troop_cavalry',
+      swordsman: 'troop_swordsman'
+    }
+    return map[type] ?? 'troop_spearman'
+  }
+
+  setPosition(x?: number, y?: number, z?: number, w?: number): this {
+    super.setPosition(x, y, z, w)
+    if (this.warriorRig) {
+      this.warriorRig.setPosition(this.x, this.y + this.rigFootOffsetY)
+    }
+    return this
+  }
+
   /**
    * 真实冷兵器动作攻击动画：枪尖突刺 / 挽弓回弹 / 铁骑前突 / 弧刀挥砍
    * 必须在播放前中断旧动画并复位基准坐标，防止极端攻速下位移和形变累积
    */
   playAttackAnimation(): void {
+    if (this.warriorRig) {
+      this.warriorRig.triggerAttack()
+      return
+    }
     const style = this.troopData.attackStyle
 
     this.scene.tweens.killTweensOf(this.warriorSprite)
@@ -194,5 +239,17 @@ export class TroopEntity extends Phaser.GameObjects.Container {
   updatePosition(position: Point): void {
     this.deployedData.position = { x: position.x, y: position.y }
     this.setPosition(position.x, position.y)
+  }
+
+  destroy(fromScene?: boolean): void {
+    if (this.onSceneUpdate && this.scene?.events) {
+      this.scene.events.off('update', this.onSceneUpdate)
+      this.onSceneUpdate = undefined
+    }
+    if (this.warriorRig) {
+      this.warriorRig.destroy()
+      this.warriorRig = undefined
+    }
+    super.destroy(fromScene)
   }
 }

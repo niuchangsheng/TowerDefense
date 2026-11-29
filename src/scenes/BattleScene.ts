@@ -6,7 +6,7 @@ import { TerrainManager } from '@/core/terrain/TerrainManager'
 import { PathRenderer } from '@/core/terrain/PathRenderer'
 import { DeploymentZoneRenderer } from '@/core/terrain/DeploymentZoneRenderer'
 import { Hero, TroopConfig, LevelConfig, WuXing } from '@/types'
-import { WuxingBaguaArray } from '@/render'
+import { WuxingBaguaArray, BaguaHeroNode, BaguaFormationLink } from '@/render'
 import { GridCell, cellAt, cellCenter } from '@/config/constants'
 import { troops } from '@/data/troops'
 import { SaveManager } from '@/core/save/SaveManager'
@@ -197,9 +197,10 @@ export default class BattleScene extends Phaser.Scene {
     this.shanshuiBg = drawPaperBackground(this, { preset: 'battle' })
     InkSilhouetteRenderer.init(this)
 
-    // 初始化水墨天候环境特效与地面五行八卦大阵
+    // 初始化水墨天候环境特效与动态五行八卦大阵（锚定在生效相生武将之间的连线上，无连线时不凭空画圆）
     this.weatherFX = new WeatherAmbientFX(this)
-    this.baguaArray = new WuxingBaguaArray(this, Math.round(width * 0.5), Math.round(height * 0.5), 148, 4)
+    this.baguaArray = new WuxingBaguaArray(this, Math.round(width * 0.5), Math.round(height * 0.5), 148, 7)
+    this.baguaArray.setActiveFormation([], [])
     this.onWuxingReaction = (src: WuXing, tgt: WuXing) => {
       if (!this.baguaArray) return
       const fullA = this.baguaArray.lightNode(src)
@@ -855,8 +856,8 @@ export default class BattleScene extends Phaser.Scene {
     })
     bar.add(this.waveText)
 
-    // 2. 右侧军机令台印玺区（司天监天时玉璧 · 军令充能 · 策 · 出师 · 速 · 止 · 天机）
-    const rightW = 560
+    // 2. 右侧军机令台印玺区（精确计算各控件宽度与净空，彻底杜绝「天时」与「军令」重叠）
+    const rightW = 556
     const rx = width - rightW - 12
     const rightBg = this.add.graphics()
     rightBg.fillStyle(InkColor.paperPanel, 0.92)
@@ -867,20 +868,20 @@ export default class BattleScene extends Phaser.Scene {
     rightBg.strokeRoundedRect(rx + 2.5, 6.5, rightW - 5, plaqueH - 5, 3)
     bar.add(rightBg)
 
-    // 司天监天时玉璧印 (rx + 52)
-    this.createMilitaryBadge(bar, rx + 52, py)
+    // 司天监天时玉璧印 (rx + 62，最大半宽 56 -> [rx+6, rx+118])
+    this.createMilitaryBadge(bar, rx + 62, py)
 
-    // 军令蓄气条 + 锦囊策 + 出师/倍速/止/天机
+    // 军令蓄气条 (rx + 208，「军令」左缘 rx+132、进度条右缘 rx+252，与左侧留足 14px 净空)
     this.energyGaugeBar = new EnergyGaugeBar(
       this,
-      rx + 172,
+      rx + 208,
       py,
       this.battleSystem.getAugmentManager(),
       () => this.openAugmentModal()
     )
     bar.add(this.energyGaugeBar)
 
-    const augmentBtn = createInkButton(this, rx + 266, py, 54, 26, '策 0', {
+    const augmentBtn = createInkButton(this, rx + 290, py, 52, 26, '策 0', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
@@ -892,7 +893,7 @@ export default class BattleScene extends Phaser.Scene {
     const augmentTxt = augmentBtn.getAt(1) as Phaser.GameObjects.Text
     if (augmentTxt) this.augmentStatusBtnText = augmentTxt
 
-    this.earlyWaveBtn = createInkButton(this, rx + 338, py, 60, 26, '出师', {
+    this.earlyWaveBtn = createInkButton(this, rx + 356, py, 58, 26, '出师', {
       fill: InkColor.cinnabar,
       hoverFill: 0xb53a32,
       textColor: InkText.paper,
@@ -901,7 +902,7 @@ export default class BattleScene extends Phaser.Scene {
     })
     this.earlyWaveBtn.setDepth(26)
 
-    const speedBtn = createInkButton(this, rx + 402, py, 40, 26, '1X', {
+    const speedBtn = createInkButton(this, rx + 416, py, 40, 26, '1X', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
@@ -913,7 +914,7 @@ export default class BattleScene extends Phaser.Scene {
     const speedTxt = speedBtn.getAt(1) as Phaser.GameObjects.Text
     if (speedTxt) this.speedBtnText = speedTxt
 
-    const pauseBtn = createInkButton(this, rx + 452, py, 36, 26, '止', {
+    const pauseBtn = createInkButton(this, rx + 464, py, 36, 26, '止', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
@@ -925,7 +926,7 @@ export default class BattleScene extends Phaser.Scene {
     const pauseTxt = pauseBtn.getAt(1) as Phaser.GameObjects.Text
     if (pauseTxt) this.pauseBtnText = pauseTxt
 
-    const mechanicsBtn = createInkButton(this, rx + 508, py, 46, 26, '天机', {
+    const mechanicsBtn = createInkButton(this, rx + 516, py, 46, 26, '天机', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.cinnabar,
@@ -1427,11 +1428,10 @@ export default class BattleScene extends Phaser.Scene {
       this.wireUnitPress(troop)
     })
 
-    // 监听军师锦囊就绪事件
+    // 监听军师锦囊就绪事件（静默刷新军令条，不再弹出冗余文字提示）
     this.battleSystem.getAugmentManager().setCallbacks({
-      onStratagemReady: (count) => {
+      onStratagemReady: () => {
         this.energyGaugeBar?.updateProgress()
-        inkToast(this, `天命锦囊就绪 ×${count}`, 96)
       }
     })
 
@@ -1566,6 +1566,9 @@ export default class BattleScene extends Phaser.Scene {
       : null
 
     const connections = heroMgr.getLeylineConnections()
+    const baguaLinks: BaguaFormationLink[] = []
+    const baguaNodeMap = new Map<string, BaguaHeroNode>()
+
     for (const conn of connections) {
       if (conn.sourceHeroId === activeDragInstanceId || conn.targetHeroId === activeDragInstanceId) {
         continue
@@ -1579,7 +1582,19 @@ export default class BattleScene extends Phaser.Scene {
         { x: h1.x, y: h1.y, wuXing: conn.sourceWuXing },
         { x: h2.x, y: h2.y, wuXing: conn.targetWuXing }
       )
+
+      baguaLinks.push({
+        from: { x: h1.x, y: h1.y },
+        to: { x: h2.x, y: h2.y },
+        sourceWuXing: conn.sourceWuXing,
+        targetWuXing: conn.targetWuXing
+      })
+      baguaNodeMap.set(conn.sourceHeroId, { wuXing: conn.sourceWuXing, x: h1.x, y: h1.y })
+      baguaNodeMap.set(conn.targetHeroId, { wuXing: conn.targetWuXing, x: h2.x, y: h2.y })
     }
+
+    // 同步生效武将连线到动态五行八卦大阵（无生效连线时自动隐去）
+    this.baguaArray?.setActiveFormation(Array.from(baguaNodeMap.values()), baguaLinks)
 
     // 2. 拖拽新武将或波间拖拽已部署武将时，实时预览 160px 相生阵脉与双圆交叠火力区
     let dragHero: Hero | null = null
@@ -1816,8 +1831,8 @@ export default class BattleScene extends Phaser.Scene {
     if (!this.battleSystem) return
 
     this.battleSystem.update(delta)
-    this.baguaArray?.update(delta)
     this.renderGeneratingLeylines()
+    this.baguaArray?.update(delta)
     this.updateUI()
   }
 
