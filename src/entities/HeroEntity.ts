@@ -17,7 +17,7 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   private deployedData: DeployedHero
   private heroImage: Phaser.GameObjects.Image
   private warriorRig?: ProceduralWarriorRig
-  private readonly rigFootOffsetY: number = 9
+  private readonly rigFootOffsetY: number = 12
   private onSceneUpdate?: (_time: number, delta: number) => void
   private baseScaleX: number = 1
   private baseScaleY: number = 1
@@ -98,7 +98,7 @@ export class HeroEntity extends Phaser.GameObjects.Container {
         Math.round(deployed.position.x),
         Math.round(deployed.position.y + this.rigFootOffsetY),
         archetype,
-        0.24,
+        0.34,
         16
       )
       this.heroImage.setVisible(false)

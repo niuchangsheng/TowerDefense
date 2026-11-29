@@ -80,11 +80,10 @@ export class SkillExecutor {
       this.skillManager.triggerCooldown(skillId)
     }
 
-    // 主动技能与终极大招合一：统一走单条水墨战法横幅（终极阶仅就地泥金强化 + 武将头顶局部圣兽虚影，绝不重叠遮屏）
+    // 极致去横幅：取消 420px 滑入大横幅轰炸，仅保留武将头顶紧凑书法名号、局部刀气与终极圣兽局部虚影
     if (skill.type === 'active') {
-      const isUltimate = this.playFourTierSkillPresentation(hero, casterPos, skill.name)
-      this.showBaojiImage(hero.getHeroData().id, skill.name, isUltimate)
-      SoundFX.gong(0.3)
+      this.playFourTierSkillPresentation(hero, casterPos, skill.name)
+      SoundFX.gong(0.25)
     }
 
     const effectiveEffect: SkillEffect = {

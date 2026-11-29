@@ -77,11 +77,11 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(scale)
     this.add(this.warriorSprite)
 
-    // 1.1 路线 A：2D 五层程序化骨架（普通兵/精英/吕布首领行军动画）
+    // 1.1 路线 A：2D 五层程序化骨架（放大人物存在感：Boss 吕布 0.50、精英 0.36、普通兵 0.28）
     if (typeof scene?.add?.graphics === 'function') {
       const archetype: WarriorArchetype = isBoss ? 'lvbu' : isElite ? 'elite' : 'minion'
-      this.rigFootOffsetY = isBoss ? 14 : isElite ? 11 : 9
-      const rigScale = isBoss ? 0.34 : isElite ? 0.26 : 0.22
+      this.rigFootOffsetY = isBoss ? 18 : isElite ? 13 : 11
+      const rigScale = isBoss ? 0.50 : isElite ? 0.36 : 0.28
       this.warriorRig = new ProceduralWarriorRig(
         scene,
         Math.round(enemy.position.x),
@@ -391,6 +391,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.updateHealthBar()
       if (this.scene) {
         const fx = new CharacterAttackFX(this.scene)
+        fx.inkCrackShockwave({ x: this.x, y: this.y }, true)
         fx.damageText({ x: this.x, y: this.y - 28 }, '【半血狂暴·重铸铁壁】', { color: '#ff9100' })
       }
     }
@@ -441,6 +442,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.applyStun(3000)
       if (this.scene) {
         const fx = new CharacterAttackFX(this.scene)
+        fx.inkCrackShockwave({ x: this.x, y: this.y }, true)
         fx.damageText({ x: this.x, y: this.y - 24 }, '【破命门·瘫痪】', { color: '#ff3d00' })
       }
     }
@@ -453,6 +455,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.hitShake(8)
       if (this.scene) {
         const fx = new CharacterAttackFX(this.scene)
+        fx.inkCrackShockwave({ x: this.x, y: this.y }, true)
         fx.damageText({ x: this.x, y: this.y - 20 }, '【铁壁崩碎·易伤50%】', { color: '#ffd54f' })
       }
     }
@@ -526,9 +529,12 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     // 清理所有状态定时器与印章
     this.clearAllTimers()
 
-    // 播放水墨消散特效（墨散化烟）
+    // 播放「墨散归纸」水墨消散特效（普通怪化作轻墨烟；精英/Boss 叠加焦墨裂纹震波 + 35ms 极短顿帧）
     const fx = new CharacterAttackFX(this.scene)
     fx.inkDissolve({ x: this.x, y: this.y })
+    if (this.enemyData.type === 'boss' || this.enemyData.type === 'elite') {
+      fx.inkCrackShockwave({ x: this.x, y: this.y }, this.enemyData.type === 'boss')
+    }
 
     // 死亡消融动画
     this.scene.tweens.add({

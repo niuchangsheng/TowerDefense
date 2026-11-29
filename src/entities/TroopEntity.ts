@@ -14,7 +14,7 @@ export class TroopEntity extends Phaser.GameObjects.Container {
   private deployedData: DeployedTroop
   private warriorSprite: Phaser.GameObjects.Image
   private warriorRig?: ProceduralWarriorRig
-  private readonly rigFootOffsetY: number = 9
+  private readonly rigFootOffsetY: number = 11
   private onSceneUpdate?: (_time: number, delta: number) => void
   private readonly baseSpriteX: number = 0
   private readonly baseSpriteY: number = -2
@@ -51,7 +51,7 @@ export class TroopEntity extends Phaser.GameObjects.Container {
         Math.round(deployed.position.x),
         Math.round(deployed.position.y + this.rigFootOffsetY),
         archetype,
-        0.22,
+        0.27,
         13
       )
       this.warriorSprite.setVisible(false)

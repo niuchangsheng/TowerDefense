@@ -87,6 +87,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   private bottomBarContainer?: Phaser.GameObjects.Container
   private onSelectCallback: (selected: Augment) => void
   private onCloseCallback?: () => void
+  private onViewStatusCallback?: (onDone: () => void) => void
+  private isViewingStatus: boolean = false
   private escKey?: Phaser.Input.Keyboard.Key
 
   private deployedHeroIds: string[]
@@ -98,7 +100,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     deployedHeroIds: string[],
     deployedWuXing: any[],
     onSelect: (selected: Augment) => void,
-    onClose?: () => void
+    onClose?: () => void,
+    onViewStatus?: (onDone: () => void) => void
   ) {
     const width = scene.cameras.main.width
     const height = scene.cameras.main.height
@@ -109,6 +112,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     this.deployedWuXing = deployedWuXing
     this.onSelectCallback = onSelect
     this.onCloseCallback = onClose
+    this.onViewStatusCallback = onViewStatus
 
     this.setDepth(InkDepth.popup)
 
@@ -131,10 +135,11 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.createBottomBar(width, height)
     }
 
-    // 4. 监听 ESC 键直接返回
+    // 4. 监听 ESC 键直接返回（若正在上方查看已得锦囊，优先由锦囊总览关闭）
     if (scene.input.keyboard) {
       this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.once('down', () => {
+      this.escKey.on('down', () => {
+        if (this.isViewingStatus) return
         this.closeModal()
       })
     }
@@ -167,7 +172,9 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.scene,
       width / 2,
       74,
-      `点击画策即定  ·  已修得 ${pickedCount}/5 策`,
+      pickedCount > 0 && this.onViewStatusCallback
+        ? `点击画策即定  ·  已修得 ${pickedCount}/5 策（点击览策）`
+        : `点击画策即定  ·  已修得 ${pickedCount}/5 策`,
       {
         size: 13,
         color: '#e8dbbe',
@@ -175,15 +182,101 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       }
     )
 
-    const closeBtn = createInkButton(this.scene, width - 84, 48, 96, 32, '暂存返回', {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.ink,
-      fontSize: 13,
-      onClick: () => this.closeModal()
-    })
+    if (pickedCount > 0 && this.onViewStatusCallback) {
+      subtitle.setInteractive({ useHandCursor: true })
+      subtitle.on('pointerover', () => subtitle.setColor('#fff4d6'))
+      subtitle.on('pointerout', () => subtitle.setColor('#e8dbbe'))
+      subtitle.on('pointerup', () => {
+        if (this.isViewingStatus) return
+        this.isViewingStatus = true
+        this.onViewStatusCallback?.(() => {
+          this.isViewingStatus = false
+        })
+      })
+    }
+
+    const closeBtn = this.createCloseIconButton(width - 44, 46)
 
     this.add([title, subtitle, closeBtn])
+  }
+
+  /**
+   * 右上角极简宣纸圆印关闭图标（常态纯矢量 × 印，悬停朱砂高亮并轻浮「暂存返回」提示）
+   */
+  private createCloseIconButton(x: number, y: number): Phaser.GameObjects.Container {
+    const cx = Math.round(x)
+    const cy = Math.round(y)
+    const btn = this.scene.add.container(cx, cy)
+
+    const bgGfx = this.scene.add.graphics()
+    const iconGfx = this.scene.add.graphics()
+
+    const drawState = (hovered: boolean): void => {
+      bgGfx.clear()
+      iconGfx.clear()
+
+      // 贴底微影
+      bgGfx.fillStyle(0x18130e, 0.22)
+      bgGfx.fillCircle(1, 2, 17)
+
+      // 宣纸圆印底
+      bgGfx.fillStyle(hovered ? 0xfdfbf7 : InkColor.paperPanel, 0.95)
+      bgGfx.fillCircle(0, 0, 17)
+      bgGfx.lineStyle(hovered ? 1.6 : 1.3, hovered ? InkColor.cinnabar : InkColor.ink, hovered ? 0.95 : 0.72)
+      bgGfx.strokeCircle(0, 0, 17)
+      bgGfx.lineStyle(0.9, hovered ? InkColor.cinnabar : InkColor.inkFaint, 0.28)
+      bgGfx.strokeCircle(0, 0, 13.5)
+
+      // 矢量水墨关闭「×」交叉笔触
+      const strokeCol = hovered ? InkColor.cinnabar : InkColor.inkStrong
+      iconGfx.lineStyle(2.2, strokeCol, 0.95)
+      iconGfx.lineBetween(-5.5, -5.5, 5.5, 5.5)
+      iconGfx.lineBetween(5.5, -5.5, -5.5, 5.5)
+      iconGfx.fillStyle(strokeCol, 0.95)
+      iconGfx.fillCircle(-5.5, -5.5, 1.0)
+      iconGfx.fillCircle(5.5, 5.5, 1.0)
+      iconGfx.fillCircle(5.5, -5.5, 1.0)
+      iconGfx.fillCircle(-5.5, 5.5, 1.0)
+    }
+
+    drawState(false)
+
+    // 悬停轻提示胶囊（常态隐藏，悬停时在左侧轻盈浮现「暂存返回」）
+    const tipContainer = this.scene.add.container(-25, 0)
+    tipContainer.setAlpha(0)
+    const tipTxt = inkText(this.scene, -8, 0, '暂存返回', {
+      size: 12,
+      color: InkText.strong,
+      bold: true,
+      originX: 1,
+      originY: 0.5
+    })
+    const tipW = Math.round(tipTxt.width + 16)
+    const tipBg = this.scene.add.graphics()
+    tipBg.fillStyle(InkColor.paperPanel, 0.95)
+    tipBg.fillRoundedRect(-tipW, -11, tipW, 22, 4)
+    tipBg.lineStyle(1, InkColor.ink, 0.45)
+    tipBg.strokeRoundedRect(-tipW, -11, tipW, 22, 4)
+    tipContainer.add([tipBg, tipTxt])
+
+    const hit = this.scene.add.rectangle(0, 0, 38, 38, 0x000000, 0)
+    hit.setInteractive({ useHandCursor: true })
+    hit.on('pointerover', () => {
+      drawState(true)
+      btn.setScale(1.05)
+      this.scene.tweens.killTweensOf(tipContainer)
+      this.scene.tweens.add({ targets: tipContainer, alpha: 1, duration: 120 })
+    })
+    hit.on('pointerout', () => {
+      drawState(false)
+      btn.setScale(1)
+      this.scene.tweens.killTweensOf(tipContainer)
+      this.scene.tweens.add({ targets: tipContainer, alpha: 0, duration: 100 })
+    })
+    hit.on('pointerup', () => this.closeModal())
+
+    btn.add([tipContainer, bgGfx, iconGfx, hit])
+    return btn
   }
 
   private renderEmptyState(width: number, height: number): void {
@@ -283,7 +376,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     drawCardFrame(false)
     c.add(bg)
 
-    // 第一层：策系朱印与大字策名 + 四字词头
+    // 第一层：策系朱印与大字策名 + 四字词头（增加超宽自动微缩保护）
     const cleanCat = style.label.replace(/[【】]/g, '')
     const catLabel = inkText(
       scene,
@@ -297,27 +390,37 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
         originX: 0.5
       }
     )
+    if (catLabel.width > w - 44) {
+      catLabel.setScale((w - 44) / catLabel.width)
+    }
 
     const displayName = aug.name.startsWith('《') ? aug.name : `《${aug.name}》`
-    const nameText = inkText(scene, 0, -h / 2 + 78, displayName, {
-      size: 26,
+    const nameText = inkText(scene, 0, -h / 2 + 74, displayName, {
+      size: 24,
       color: InkText.strong,
       bold: true,
       originX: 0.5
     })
+    if (nameText.width > w - 36) {
+      nameText.setScale((w - 36) / nameText.width)
+    }
 
     const mechStr = (aug.mechanismTitle || aug.subtitle || '军师奇谋').replace(/[【】]/g, '')
-    const mechText = inkText(scene, 0, -h / 2 + 114, `· ${mechStr} ·`, {
-      size: 14,
+    const mechText = inkText(scene, 0, -h / 2 + 108, `· ${mechStr} ·`, {
+      size: 13,
       color: InkText.cinnabar,
       bold: true,
       originX: 0.5
     })
+    if (mechText.width > w - 36) {
+      mechText.setScale((w - 36) / mechText.width)
+    }
     c.add([catLabel, nameText, mechText])
 
-    // 第二层：中央留白画心（仅1句精炼核心机制，大面积宣纸呼吸感）
-    const ruleY = 12
-    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, 148, 0xfdfaf2, 0.9)
+    // 第二层：中央留白画心（动态字号与高度保护，杜绝长文案上下溢出撞到标题或底栏）
+    const ruleY = 24
+    const ruleH = 172
+    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, ruleH, 0xfdfaf2, 0.9)
     ruleBox.setStrokeStyle(1, style.stroke, 0.35)
     c.add(ruleBox)
 
@@ -327,21 +430,32 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       .replace(/（严格归入[^）]*）/g, '')
       .trim()
 
-    const descText = inkText(scene, -w / 2 + 28, ruleY, conciseEffect, {
+    const descWrapW = w - 54
+    const maxDescH = ruleH - 18
+    const descText = inkText(scene, -w / 2 + 27, ruleY, conciseEffect, {
       size: 14,
       bold: true,
       color: '#1e1b18',
-      wrapWidth: w - 56,
-      lineSpacing: 6,
+      wrapWidth: descWrapW,
+      lineSpacing: 5,
       originX: 0,
       originY: 0.5
     })
+    if (descText.height > maxDescH) {
+      descText.setFontSize(12)
+      descText.setLineSpacing(3)
+      descText.setWordWrapWidth(descWrapW, true)
+      if (descText.height > maxDescH) {
+        const s = maxDescH / descText.height
+        descText.setScale(s)
+      }
+    }
     c.add(descText)
 
-    // 第三层：地脚朱砂「定策」金石印章 + 精炼数值题跋
+    // 第三层：地脚朱砂「定策」金石印章 + 左对齐精炼数值题跋（严防与红印重叠）
     const bucketSummary = this.buildBucketSummary(aug)
-    const footerY = h / 2 - 38
-    const bucketBox = scene.add.rectangle(0, footerY, w - 36, 32, 0xf6efe0, 0.95)
+    const footerY = h / 2 - 36
+    const bucketBox = scene.add.rectangle(0, footerY, w - 32, 32, 0xf6efe0, 0.95)
     bucketBox.setStrokeStyle(1, 0xa0782f, 0.45)
 
     const sealBox = scene.add.rectangle(-w / 2 + 42, footerY, 44, 22, InkColor.cinnabar)
@@ -353,13 +467,18 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       originY: 0.5
     })
 
-    const bucketText = inkText(scene, 18, footerY, bucketSummary, {
+    const bucketLeftX = -w / 2 + 72
+    const maxBucketW = w - 96
+    const bucketText = inkText(scene, bucketLeftX, footerY, bucketSummary, {
       size: 12,
       color: '#8a5a14',
       bold: true,
-      originX: 0.5,
+      originX: 0,
       originY: 0.5
     })
+    if (bucketText.width > maxBucketW) {
+      bucketText.setScale(maxBucketW / bucketText.width)
+    }
     c.add([bucketBox, sealBox, sealTxt, bucketText])
 
     c.setSize(w, h)
@@ -407,7 +526,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     if (ef.attackRangeBonus) items.push(`射程 +${ef.attackRangeBonus}`)
     if (ef.costGainBonus) items.push(`军费 +${Math.round(ef.costGainBonus * 100)}%`)
     if (ef.baseMaxHealthBonus) items.push(`帅营 +${ef.baseMaxHealthBonus}`)
-    return items.slice(0, 3).join('  ·  ') || (aug.mechanismTitle || '专属机制质变').replace(/[【】]/g, '')
+    return items.slice(0, 2).join(' · ') || (aug.mechanismTitle || '专属机制质变').replace(/[【】]/g, '')
   }
 
   private createBottomBar(width: number, height: number): void {
@@ -424,7 +543,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.scene,
       width / 2,
       height - 44,
-      200,
+      hasWoodenOx ? 256 : 216,
       36,
       `◆ 易策换牌（余 ${count}）${oxBonusNote} ◆`,
       {

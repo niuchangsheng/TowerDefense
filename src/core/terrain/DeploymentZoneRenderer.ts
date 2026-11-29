@@ -204,38 +204,19 @@ export class DeploymentZoneRenderer {
   }
 
   /**
-   * 绘制棋盘星位十字微墨点（仅在非行军路线、且避开顶底UI栏的合法战场上绘制，透气留白）
+   * 绘制极淡宣纸布防格线（去除满屏十字 `+` 与四角交叉痕，仅留轻透微框指引落子）
    */
   private drawGridPattern(graphics: Phaser.GameObjects.Graphics, _area: Area): void {
     const gridSize = GRID.cellSize
-    const tick = 3
 
+    graphics.lineStyle(0.8, InkColor.ink, 0.07)
     for (let r = 2; r < GRID.rows - 2; r++) {
       for (let c = 1; c < GRID.cols - 1; c++) {
         if (this.pathCells.has(`${c},${r}`)) continue
 
-        const cx = c * gridSize + gridSize / 2
-        const cy = r * gridSize + gridSize / 2
-
-        // 格子中心极微弱星位点与十字细纹（宋明弈谱棋盘意境）
-        graphics.lineStyle(1, InkColor.ink, 0.14)
-        graphics.lineBetween(cx - tick, cy, cx + tick, cy)
-        graphics.lineBetween(cx, cy - tick, cx, cy + tick)
-
-        // 四隅极轻折角微痕
-        const x0 = c * gridSize + 4
-        const y0 = r * gridSize + 4
-        const x1 = (c + 1) * gridSize - 4
-        const y1 = (r + 1) * gridSize - 4
-        graphics.lineStyle(0.8, InkColor.ink, 0.08)
-        graphics.lineBetween(x0, y0, x0 + 3, y0)
-        graphics.lineBetween(x0, y0, x0, y0 + 3)
-        graphics.lineBetween(x1 - 3, y0, x1, y0)
-        graphics.lineBetween(x1, y0, x1, y0 + 3)
-        graphics.lineBetween(x0, y1 - 3, x0, y1)
-        graphics.lineBetween(x0, y1, x0 + 3, y1)
-        graphics.lineBetween(x1 - 3, y1, x1, y1)
-        graphics.lineBetween(x1, y1 - 3, x1, y1)
+        const x0 = c * gridSize + 2
+        const y0 = r * gridSize + 2
+        graphics.strokeRoundedRect(x0, y0, gridSize - 4, gridSize - 4, 3)
       }
     }
   }

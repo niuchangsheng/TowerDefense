@@ -154,9 +154,11 @@ export class ProceduralWarriorRig {
     // Layer 1: 飘动披风
     if (this.style.cape !== null) {
       const wave = Math.sin(t * 4.2) * 8
-      g.fillStyle(this.style.cape, 0.94)
+      g.fillStyle(this.style.cape, 0.96)
       g.fillTriangle(px(-12), py(-92 + breath), px(-52 + wave), py(-10), px(-8), py(-14))
-      g.lineStyle(Math.max(1, 1.6 * s), this.style.trim, 0.85)
+      g.lineStyle(Math.max(1.1, 2.0 * s), 0x1a1714, 0.85)
+      g.lineBetween(px(-12), py(-92 + breath), px(-52 + wave), py(-10))
+      g.lineStyle(Math.max(1, 1.8 * s), this.style.trim, 0.9)
       g.lineBetween(px(-50 + wave), py(-11), px(-10), py(-14))
     }
 
@@ -183,12 +185,15 @@ export class ProceduralWarriorRig {
       Math.abs(68 * s),
       Math.max(2, 6 * s)
     )
-    // 鎏金腰带 & 护心镜 & 左右肩甲
+    // 鎏金腰带 & 护心镜 & 左右肩甲（焦墨提边增强工笔清晰度）
     g.fillStyle(this.style.trim, 1)
     g.fillRect(Math.min(px(-21), px(21)), py(-60 + breath), Math.abs(42 * s), Math.max(2, 6 * s))
     g.fillCircle(px(0), py(-78 + breath), Math.max(2, 8.5 * s))
     g.fillEllipse(px(-23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
     g.fillEllipse(px(23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
+    g.lineStyle(Math.max(1.1, 2.2 * s), 0x1a1714, 0.88)
+    g.strokeEllipse(px(-23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
+    g.strokeEllipse(px(23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
 
     // Layer 4: 特征头部（冠冕 / 长髯 / 吕布双长雉鸡翎）
     const hy = -116 + breath

@@ -18,19 +18,20 @@ export class BattleDamageStatsPanel {
   private static readonly PANEL_W = 236
   private static readonly ROW_H = 38
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
+  constructor(scene: Phaser.Scene, x: number, y: number, align: 'left' | 'right' = 'left') {
     this.scene = scene
     this.rootContainer = scene.add.container(Math.round(x), Math.round(y))
     this.rootContainer.setDepth(28)
 
-    // 顶部折叠切换按钮（右对齐于 x, y，无现代Emoji，采用朱砂小印风格）
+    // 顶部折叠切换按钮（支持左对齐或右对齐于 x, y）
     const btnW = 96
     const btnH = 26
-    this.toggleBtnBg = scene.add.rectangle(-btnW / 2, btnH / 2, btnW, btnH, InkColor.paperPanel, 0.92)
+    const btnCenterX = align === 'left' ? btnW / 2 : -btnW / 2
+    this.toggleBtnBg = scene.add.rectangle(btnCenterX, btnH / 2, btnW, btnH, InkColor.paperPanel, 0.92)
     this.toggleBtnBg.setStrokeStyle(1.2, InkColor.ink, 0.7)
     this.toggleBtnBg.setInteractive({ useHandCursor: true })
 
-    this.toggleBtnText = inkText(scene, -btnW / 2, btnH / 2, '战功录 ▸', {
+    this.toggleBtnText = inkText(scene, btnCenterX, btnH / 2, '战功录 ▸', {
       size: 12,
       color: InkText.strong,
       bold: true,
@@ -54,7 +55,7 @@ export class BattleDamageStatsPanel {
       this.toggle()
     })
 
-    this.bodyContainer = scene.add.container(-BattleDamageStatsPanel.PANEL_W, btnH + 6)
+    this.bodyContainer = scene.add.container(align === 'left' ? 0 : -BattleDamageStatsPanel.PANEL_W, btnH + 6)
     this.bodyContainer.setVisible(false)
 
     this.rootContainer.add([this.toggleBtnBg, this.toggleBtnText, this.bodyContainer])

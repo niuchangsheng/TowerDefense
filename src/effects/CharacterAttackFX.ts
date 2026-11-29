@@ -419,6 +419,63 @@ export class CharacterAttackFX {
   }
 
   /**
+   * 精英/Boss 阵亡与铁壁击穿专属：焦墨裂纹震波 + 35ms 极短顿帧
+   */
+  inkCrackShockwave(at: Point, isBoss: boolean = false): void {
+    if (!this.scene?.add?.graphics || !this.scene?.tweens) return
+
+    const cx = Math.round(at.x)
+    const cy = Math.round(at.y)
+    const maxR = isBoss ? 58 : 38
+    const g = this.scene.add.graphics()
+    g.setDepth(32)
+
+    // 焦墨扩环 + 6 道放射裂纹
+    g.lineStyle(isBoss ? 2.4 : 1.8, 0x1a1714, 0.85)
+    g.strokeCircle(cx, cy, maxR * 0.42)
+    g.lineStyle(1.4, 0x9e2b25, 0.72)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25
+      const r0 = maxR * 0.28
+      const r1 = maxR * (0.78 + (i % 2) * 0.22)
+      g.lineBetween(
+        Math.round(cx + Math.cos(a) * r0),
+        Math.round(cy + Math.sin(a) * r0),
+        Math.round(cx + Math.cos(a) * r1),
+        Math.round(cy + Math.sin(a) * r1)
+      )
+    }
+
+    this.scene.tweens.add({
+      targets: g,
+      alpha: 0,
+      scaleX: 1.45,
+      scaleY: 1.45,
+      duration: 340,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        if (g.scene) g.destroy()
+      }
+    })
+
+    // 35ms 极短顿帧 + 轻微镜头震感（零卡顿风险，自动恢复 timeScale）
+    if (this.scene.cameras?.main?.shake) {
+      this.scene.cameras.main.shake(isBoss ? 140 : 90, isBoss ? 0.005 : 0.003)
+    }
+    if (this.scene.tweens && this.scene.time && typeof this.scene.time.delayedCall === 'function') {
+      const prevScale = this.scene.tweens.timeScale
+      if (prevScale > 0.2) {
+        this.scene.tweens.timeScale = 0.08
+        this.scene.time.delayedCall(35, () => {
+          if (this.scene?.tweens) {
+            this.scene.tweens.timeScale = prevScale
+          }
+        })
+      }
+    }
+  }
+
+  /**
    * 对外暴露"墨点"纹理 key（并确保已生成）
    * 供其他特效（如 WeaponFX 的箭尾迹）复用同一张运行时纹理。
    */

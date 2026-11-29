@@ -168,12 +168,20 @@ export class PathRenderer {
     const rectW = isHorizontal ? maxX - minX : width
     const rectH = isHorizontal ? width : maxY - minY
 
-    // 1. 夯土路基底色（温暖古朴黄土色）
-    g.fillStyle(0xd5c8b4, 0.48)
+    // 1. 夯土路基底色（温润素雅古道，去密集青石框线与路边碎点）
+    g.fillStyle(0xd5c7b2, 0.44)
     g.fillRect(rectX, rectY, rectW, rectH)
 
-    // 2. 官道两侧自然毛边墨线
-    g.lineStyle(1.2, 0x6e6353, 0.25)
+    // 1.5 内侧柔和淡砂中轴带
+    g.fillStyle(0xc8b89e, 0.22)
+    if (isHorizontal) {
+      g.fillRect(rectX, rectY + 6, rectW, rectH - 12)
+    } else {
+      g.fillRect(rectX + 6, rectY, rectW - 12, rectH)
+    }
+
+    // 2. 官道两侧极淡墨线
+    g.lineStyle(1.0, 0x6e6353, 0.22)
     if (isHorizontal) {
       g.beginPath()
       g.moveTo(rectX, rectY)
@@ -188,77 +196,6 @@ export class PathRenderer {
       g.moveTo(rectX + rectW, rectY)
       g.lineTo(rectX + rectW, rectY + rectH)
       g.strokePath()
-    }
-
-    // 3. 铺筑错落青石板（大小相间、长短不一，彻底告别铁轨栅栏感）
-    if (isHorizontal) {
-      let curX = rectX + 6
-      while (curX < rectX + rectW - 14) {
-        // 随机步长 16~28px
-        const slabW = 16 + (Math.sin(curX * 3.7) * 0.5 + 0.5) * 12
-        const midY = rectY + halfW + Math.sin(curX * 0.15) * 5
-
-        // 上半块青石板
-        g.fillStyle(0x76796c, 0.22)
-        g.fillRect(curX, rectY + 3, slabW - 2, midY - (rectY + 3))
-
-        // 下半块青石板（错位）
-        const offsetNext = 4
-        g.fillStyle(0x6e7265, 0.25)
-        g.fillRect(curX + offsetNext, midY + 1, slabW - 2, (rectY + rectH - 3) - (midY + 1))
-
-        // 细微石缝墨线
-        g.lineStyle(0.8, 0x4e4a3e, 0.16)
-        g.beginPath()
-        g.moveTo(curX + offsetNext, midY + 1)
-        g.lineTo(curX + offsetNext + slabW - 2, midY + 1)
-        g.strokePath()
-
-        // 路边散碎卵石与荒草
-        if (Math.sin(curX * 5.3) > 0.2) {
-          g.fillStyle(0x5a5448, 0.45)
-          g.fillCircle(curX + 2, rectY + 1, 1.6)
-        }
-        if (Math.cos(curX * 4.1) > 0.3) {
-          g.fillStyle(0x3a4832, 0.50)
-          g.fillCircle(curX + 5, rectY + rectH - 1, 1.8)
-        }
-
-        curX += slabW + 2
-      }
-    } else {
-      let curY = rectY + 6
-      while (curY < rectY + rectH - 14) {
-        const slabH = 16 + (Math.sin(curY * 3.7) * 0.5 + 0.5) * 12
-        const midX = rectX + halfW + Math.sin(curY * 0.15) * 5
-
-        // 左半块青石板
-        g.fillStyle(0x76796c, 0.22)
-        g.fillRect(rectX + 3, curY, midX - (rectX + 3), slabH - 2)
-
-        // 右半块青石板（错位）
-        const offsetNext = 4
-        g.fillStyle(0x6e7265, 0.25)
-        g.fillRect(midX + 1, curY + offsetNext, (rectX + rectW - 3) - (midX + 1), slabH - 2)
-
-        // 细微石缝墨线
-        g.lineStyle(0.8, 0x4e4a3e, 0.16)
-        g.beginPath()
-        g.moveTo(midX + 1, curY + offsetNext)
-        g.lineTo(midX + 1, curY + offsetNext + slabH - 2)
-        g.strokePath()
-
-        if (Math.sin(curY * 5.3) > 0.2) {
-          g.fillStyle(0x5a5448, 0.45)
-          g.fillCircle(rectX + 1, curY + 2, 1.6)
-        }
-        if (Math.cos(curY * 4.1) > 0.3) {
-          g.fillStyle(0x3a4832, 0.50)
-          g.fillCircle(rectX + rectW - 1, curY + 5, 1.8)
-        }
-
-        curY += slabH + 2
-      }
     }
   }
 
@@ -431,35 +368,21 @@ export class PathRenderer {
     const x = pCorner.x - halfW
     const y = pCorner.y - halfW
 
-    // 1. 夯土转角方块基底（与相邻路段天衣无缝拼合）
-    g.fillStyle(0xd5c8b4, 0.48)
+    // 1. 夯土转角方块基底（与相邻路段素雅无缝拼合）
+    g.fillStyle(0xd5c7b2, 0.44)
     g.fillRect(x, y, size, size)
-
-    // 2. 铺设自然相接的青石板
-    g.fillStyle(0x76796c, 0.28)
-    g.fillRect(x + 2, y + 2, size / 2 - 3, size / 2 - 3)
-    g.fillStyle(0x6e7265, 0.30)
-    g.fillRect(x + size / 2 + 1, y + 2, size / 2 - 3, size / 2 - 3)
-    g.fillRect(x + 2, y + size / 2 + 1, size / 2 - 3, size / 2 - 3)
-    g.fillStyle(0x76796c, 0.28)
-    g.fillRect(x + size / 2 + 1, y + size / 2 + 1, size / 2 - 3, size / 2 - 3)
-
-    // 石缝墨线
-    g.lineStyle(1, 0x4e4a3e, 0.22)
-    g.strokeRect(x + 2, y + 2, size / 2 - 3, size / 2 - 3)
-    g.strokeRect(x + size / 2 + 1, y + 2, size / 2 - 3, size / 2 - 3)
-    g.strokeRect(x + 2, y + size / 2 + 1, size / 2 - 3, size / 2 - 3)
-    g.strokeRect(x + size / 2 + 1, y + size / 2 + 1, size / 2 - 3, size / 2 - 3)
+    g.fillStyle(0xc8b89e, 0.22)
+    g.fillRect(x + 6, y + 6, size - 12, size - 12)
   }
 
   /**
-   * 渲染动态行军飞羽箭头（单羽墨矢，温和呼吸动效）
+   * 渲染动态行军飞羽箭头（疏朗留白：每 150px 一枚淡墨微矢）
    */
   private renderMarchingChevrons(): void {
     const g = this.chevronGraphics
     g.clear()
 
-    const chevronDist = 72
+    const chevronDist = 150
 
     for (let i = 0; i < this.path.length - 1; i++) {
       const p0 = this.path[i]
@@ -540,234 +463,131 @@ export class PathRenderer {
   }
 
   /**
-   * 创建起点：黄巾前哨营寨
+   * 创建起点：极简写意敌营箭楼与黄巾战旗（去碎木栅栏、燎炉与冗余木牌，回归宋画留白）
    */
   private createYellowTurbanOutpost(x: number, y: number): void {
-    const outpost = this.scene.add.container(x, y)
+    const outpost = this.scene.add.container(Math.round(x), Math.round(y))
 
-    // A. 尖木鹿砦（阻隔敌兵）
-    const barrier = this.scene.add.graphics()
-    barrier.lineStyle(3.2, 0x3d2b1b, 0.95)
-    // 上鹿砦
-    barrier.beginPath()
-    barrier.moveTo(-8, -44)
-    barrier.lineTo(16, -26)
-    barrier.moveTo(16, -44)
-    barrier.lineTo(-8, -26)
-    // 下鹿砦
-    barrier.moveTo(-8, 26)
-    barrier.lineTo(16, 44)
-    barrier.moveTo(16, 26)
-    barrier.lineTo(-8, 44)
-    barrier.strokePath()
+    // A. 焦墨写意箭楼剪影 + 贴地淡墨影
+    const towerG = this.scene.add.graphics()
+    towerG.fillStyle(0x1c1814, 0.16)
+    towerG.fillEllipse(0, 14, 44, 14)
 
-    // B. 双侧烽火燎炉（铁鼎铸炉 + 升腾烈焰）
-    const braziers = this.scene.add.graphics()
-    // 铁鼎基座
-    braziers.fillStyle(0x201814, 0.95)
-    braziers.fillRect(4, -36, 14, 7)
-    braziers.fillRect(4, 29, 14, 7)
-    // 三足铁支架
-    braziers.lineStyle(1.8, 0x18120e, 0.95)
-    braziers.beginPath()
-    braziers.moveTo(5, -29); braziers.lineTo(2, -22)
-    braziers.moveTo(17, -29); braziers.lineTo(20, -22)
-    braziers.moveTo(5, 36); braziers.lineTo(2, 43)
-    braziers.moveTo(17, 36); braziers.lineTo(20, 43)
-    braziers.strokePath()
+    // 箭楼木台基座与双柱
+    towerG.fillStyle(0x3a3026, 0.92)
+    towerG.fillRect(-13, -12, 26, 24)
+    towerG.fillStyle(0x26201a, 0.95)
+    towerG.fillRect(-16, -16, 32, 4)
+    // 飞檐屋顶剪影
+    towerG.beginPath()
+    towerG.moveTo(-20, -16)
+    towerG.lineTo(0, -28)
+    towerG.lineTo(20, -16)
+    towerG.closePath()
+    towerG.fillPath()
+    // 拱形营门留白
+    towerG.fillStyle(0xe8e0cf, 0.88)
+    towerG.fillRoundedRect(-5, -2, 10, 14, 4)
 
-    // 燎炉火苗
-    const fireGraphics = this.scene.add.graphics()
-    this.drawBrazierFlames(fireGraphics)
-
-    // 火苗摇曳跳跃动效
-    const flameTween = this.scene.tweens.add({
-      targets: fireGraphics,
-      scaleY: { from: 0.85, to: 1.25 },
-      scaleX: { from: 0.95, to: 1.05 },
-      alpha: { from: 0.85, to: 1.0 },
-      duration: 350,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut'
-    })
-    this.activeTweens.push(flameTween)
-
-    // C. 苍天黄旗（破损燕尾旗）
+    // B. 赭黄燕尾敌旗（随风轻拂）
     const flagG = this.scene.add.graphics()
-    // 竹木旗杆
-    flagG.lineStyle(2.5, 0x38281a, 0.95)
+    flagG.lineStyle(2, 0x2c241c, 0.92)
+    flagG.lineBetween(10, -18, 10, -48)
+    flagG.fillStyle(0xc89b3c, 0.92)
     flagG.beginPath()
-    flagG.moveTo(8, -26)
-    flagG.lineTo(8, -66)
-    flagG.strokePath()
-    // 黄天战旗
-    flagG.fillStyle(0xdcb032, 0.95)
-    flagG.beginPath()
-    flagG.moveTo(8, -66)
-    flagG.lineTo(34, -58)
-    flagG.lineTo(25, -49)
-    flagG.lineTo(36, -40)
-    flagG.lineTo(8, -40)
+    flagG.moveTo(10, -48)
+    flagG.lineTo(32, -42)
+    flagG.lineTo(24, -35)
+    flagG.lineTo(33, -28)
+    flagG.lineTo(10, -28)
     flagG.closePath()
     flagG.fillPath()
-    // 旗面黑墨破烂边
-    flagG.lineStyle(1.2, 0x22180e, 0.75)
+    flagG.lineStyle(1, 0x2c241c, 0.65)
     flagG.strokePath()
 
-    // 旗帜微风飘拂
     const flagTween = this.scene.tweens.add({
       targets: flagG,
-      scaleX: { from: 0.92, to: 1.06 },
-      duration: 700,
+      scaleX: { from: 0.93, to: 1.05 },
+      duration: 780,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut'
     })
     this.activeTweens.push(flagTween)
 
-    // D. 古旧木牌「賊營」
-    const signG = this.scene.add.graphics()
-    signG.fillStyle(0x3e2e1e, 0.95)
-    signG.fillRoundedRect(-14, -13, 28, 26, 4)
-    signG.lineStyle(1.2, 0x1f160e, 0.95)
-    signG.strokeRoundedRect(-14, -13, 28, 26, 4)
-
-    const signText = inkText(this.scene, 0, 0, '賊\n營', {
-      size: 11,
-      color: InkText.paper,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-
-    outpost.add([barrier, braziers, fireGraphics, flagG, signG, signText])
+    outpost.add([towerG, flagG])
     this.outpostContainer.add(outpost)
   }
 
   /**
-   * 绘制燎炉烈焰
-   */
-  private drawBrazierFlames(g: Phaser.GameObjects.Graphics): void {
-    g.clear()
-    // 上燎炉烈焰
-    g.fillStyle(0xee6e1a, 0.92)
-    g.fillTriangle(6, -36, 11, -48, 16, -36)
-    g.fillStyle(0xf8b824, 0.98)
-    g.fillTriangle(8, -36, 11, -44, 14, -36)
-
-    // 下燎炉烈焰
-    g.fillStyle(0xee6e1a, 0.92)
-    g.fillTriangle(6, 29, 11, 17, 16, 29)
-    g.fillStyle(0xf8b824, 0.98)
-    g.fillTriangle(8, 29, 11, 21, 14, 29)
-  }
-
-  /**
-   * 创建终点：大汉三军辕门
+   * 创建终点：极简写意大汉朱漆辕门与「帥」字大旗（去战鼓、杂戟与冗余方印，与上方帅营血条自然留白）
    */
   private createHanCommandGate(x: number, y: number): void {
-    const gate = this.scene.add.container(x, y)
+    const gate = this.scene.add.container(Math.round(x), Math.round(y))
 
-    // A. 朱漆高门跨梁（辕门门坊）
+    // A. 朱漆飞檐辕门剪影 + 贴地淡墨影
     const gateG = this.scene.add.graphics()
-    // 两侧粗壮朱漆立柱
-    gateG.fillStyle(0x6a1f1a, 0.98)
-    gateG.fillRect(-14, -42, 7, 84)
-    gateG.fillRect(7, -42, 7, 84)
-    // 柱脚石磉
-    gateG.fillStyle(0x423d38, 0.98)
-    gateG.fillRect(-16, -44, 11, 6)
-    gateG.fillRect(-16, 38, 11, 6)
-    gateG.fillRect(5, -44, 11, 6)
-    gateG.fillRect(5, 38, 11, 6)
-    // 跨道横木梁（飞檐式拱门）
-    gateG.fillStyle(0x5a1814, 0.98)
-    gateG.fillRect(-20, -44, 40, 6)
-    gateG.fillRect(-22, -47, 44, 3)
+    gateG.fillStyle(0x1c1814, 0.16)
+    gateG.fillEllipse(0, 16, 48, 14)
 
-    // B. 交叉戟槊（威严兵器架）
-    gateG.lineStyle(2, 0x3d352c, 0.95)
+    // 朱漆双柱与石磉
+    gateG.fillStyle(0x7a241f, 0.95)
+    gateG.fillRect(-13, -18, 5, 32)
+    gateG.fillRect(8, -18, 5, 32)
+    gateG.fillStyle(0x3a342e, 0.9)
+    gateG.fillRect(-15, 11, 9, 4)
+    gateG.fillRect(6, 11, 9, 4)
+
+    // 飞檐门梁（鎏金细边）
+    gateG.fillStyle(0x5c1915, 0.96)
     gateG.beginPath()
-    gateG.moveTo(-10, -58); gateG.lineTo(-10, -36)
-    gateG.moveTo(10, -58); gateG.lineTo(10, -36)
-    gateG.strokePath()
-    // 铜戟枪尖
-    gateG.fillStyle(0xd2af50, 0.98)
-    gateG.fillTriangle(-10, -64, -13, -56, -7, -56)
-    gateG.fillTriangle(10, -64, 7, -56, 13, -56)
+    gateG.moveTo(-22, -16)
+    gateG.lineTo(-16, -24)
+    gateG.lineTo(16, -24)
+    gateG.lineTo(22, -16)
+    gateG.closePath()
+    gateG.fillPath()
+    gateG.lineStyle(1.2, 0xc89b3c, 0.85)
+    gateG.lineBetween(-19, -18, 19, -18)
 
-    // C. 军中重炮战鼓
-    const drumG = this.scene.add.graphics()
-    drumG.fillStyle(0x7c231e, 0.95)
-    drumG.fillCircle(16, 28, 11)
-    drumG.fillStyle(0xdfcfb4, 0.95)
-    drumG.fillCircle(16, 28, 8)
-    drumG.lineStyle(1.5, 0x221810, 0.85)
-    drumG.strokeCircle(16, 28, 8)
-
-    // D. 大汉「帥」字金边燕尾大旗
+    // B. 朱砂金边「帥」字燕尾大旗
     const bannerG = this.scene.add.graphics()
-    // 旗杆
-    bannerG.lineStyle(2.5, 0x1b1410, 0.95)
-    bannerG.beginPath()
-    bannerG.moveTo(-14, -38)
-    bannerG.lineTo(-14, -86)
-    bannerG.strokePath()
-    // 金色矛尖
-    bannerG.fillStyle(0xd4af37, 0.95)
-    bannerG.fillTriangle(-14, -91, -16, -85, -12, -85)
+    bannerG.lineStyle(2, 0x26201a, 0.95)
+    bannerG.lineBetween(-11, -18, -11, -54)
+    bannerG.fillStyle(0xc89b3c, 0.95)
+    bannerG.fillTriangle(-11, -58, -13, -53, -9, -53)
 
-    // 帅旗朱砂底
-    bannerG.fillStyle(0x9e2a2b, 0.98)
+    bannerG.fillStyle(0x9e2b25, 0.95)
     bannerG.beginPath()
-    bannerG.moveTo(-14, -86)
-    bannerG.lineTo(-46, -76)
-    bannerG.lineTo(-35, -65)
-    bannerG.lineTo(-48, -54)
-    bannerG.lineTo(-14, -54)
+    bannerG.moveTo(-11, -53)
+    bannerG.lineTo(-37, -46)
+    bannerG.lineTo(-29, -38)
+    bannerG.lineTo(-38, -30)
+    bannerG.lineTo(-11, -30)
     bannerG.closePath()
     bannerG.fillPath()
-    // 锦金飞边
-    bannerG.lineStyle(1.5, 0xd4af37, 0.98)
+    bannerG.lineStyle(1.2, 0xd4af37, 0.9)
     bannerG.strokePath()
 
-    // 旗心「帥」字
-    const shuaiText = inkText(this.scene, -28, -67, '帥', {
-      size: 14,
-      color: '#f8eedc',
+    const shuaiText = inkText(this.scene, -23, -41, '帥', {
+      size: 12,
+      color: '#faf4e8',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    // 旗帜迎风展动
     const bannerTween = this.scene.tweens.add({
       targets: [bannerG, shuaiText],
-      scaleX: { from: 0.92, to: 1.06 },
-      duration: 850,
+      scaleX: { from: 0.93, to: 1.05 },
+      duration: 860,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut'
     })
     this.activeTweens.push(bannerTween)
 
-    // E. 朱砂方印「大營」
-    const sealG = this.scene.add.graphics()
-    sealG.fillStyle(InkColor.cinnabar, 0.95)
-    sealG.fillRoundedRect(-14, -13, 28, 26, 3)
-    sealG.lineStyle(1.2, 0x781e18, 0.95)
-    sealG.strokeRoundedRect(-14, -13, 28, 26, 3)
-
-    const sealText = inkText(this.scene, 0, 0, '大\n營', {
-      size: 11,
-      color: InkText.paper,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-
-    gate.add([gateG, drumG, bannerG, shuaiText, sealG, sealText])
+    gate.add([gateG, bannerG, shuaiText])
     this.outpostContainer.add(gate)
   }
 
