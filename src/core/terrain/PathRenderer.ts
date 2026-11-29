@@ -28,6 +28,10 @@ export class PathRenderer {
   private chevronGraphics: Phaser.GameObjects.Graphics
   private outpostContainer: Phaser.GameObjects.Container
   private activeTweens: Phaser.Tweens.Tween[] = []
+  private chevronNodes: Array<{ x: number; y: number; dir: number }> = []
+  private chevronPhase: number = 0
+  private chevronAccumMs: number = 0
+  private onChevronUpdate?: (_time: number, delta: number) => void
 
   constructor(
     scene: Phaser.Scene,
@@ -54,14 +58,16 @@ export class PathRenderer {
 
     if (!this.path || this.path.length < 2) return
 
-    // 1. 逐段分析路基与河流木桥
+    // 1. 逐段分析路基与河流木桥（内拐角处回缩半路宽，杜绝半透明叠色重影）
     for (let i = 0; i < this.path.length - 1; i++) {
       const p0 = this.path[i]
       const p1 = this.path[i + 1]
-      this.renderPathSegment(p0, p1)
+      const trimStart = i > 0
+      const trimEnd = i < this.path.length - 2
+      this.renderPathSegment(p0, p1, trimStart, trimEnd)
     }
 
-    // 2. 渲染转弯处自然平滑青石道口
+    // 2. 渲染转弯处无缝圆润夯土道口
     for (let i = 1; i < this.path.length - 1; i++) {
       this.drawCornerJunction(this.path[i - 1], this.path[i], this.path[i + 1])
     }
@@ -74,41 +80,54 @@ export class PathRenderer {
   }
 
   /**
-   * 渲染单段路径（区分陆地官道与河流栈道）
+   * 渲染单段路径（区分陆地官道与河流栈道；拐角端回缩半路宽以无缝衔接转角）
    */
-  private renderPathSegment(p0: Point, p1: Point): void {
+  private renderPathSegment(
+    p0: Point,
+    p1: Point,
+    trimStart: boolean = false,
+    trimEnd: boolean = false
+  ): void {
     const isHorizontal = p0.y === p1.y
     const isVertical = p0.x === p1.x
     const segDist = this.calculateDistance(p0, p1)
     if (segDist <= 0) return
 
     const roadWidth = 36
+    const halfW = roadWidth / 2
+    const dx = (p1.x - p0.x) / segDist
+    const dy = (p1.y - p0.y) / segDist
+
+    const effP0: Point = trimStart && segDist > halfW * 2
+      ? { x: p0.x + dx * halfW, y: p0.y + dy * halfW }
+      : p0
+    const effP1: Point = trimEnd && segDist > halfW * 2
+      ? { x: p1.x - dx * halfW, y: p1.y - dy * halfW }
+      : p1
 
     // 检测是否有河流穿过该路段
-    const riverInterval = this.detectRiverCrossing(p0, p1)
+    const riverInterval = this.detectRiverCrossing(effP0, effP1)
 
     if (riverInterval) {
-      // 拆分为：陆道1 -> 木栈道 -> 陆道2
+      // 拆分为：陆道1 -> 浅绛木栈桥 -> 陆道2
       const [t0, t1] = riverInterval
 
       if (t0 > 0.04) {
-        const pSub0 = p0
-        const pSub1 = this.interpolate(p0, p1, t0)
-        this.drawLandRoad(pSub0, pSub1, isHorizontal, isVertical, roadWidth)
+        const pSub1 = this.interpolate(effP0, effP1, t0)
+        this.drawLandRoad(effP0, pSub1, isHorizontal, isVertical, roadWidth)
       }
 
-      const pBr0 = this.interpolate(p0, p1, t0)
-      const pBr1 = this.interpolate(p0, p1, t1)
+      const pBr0 = this.interpolate(effP0, effP1, t0)
+      const pBr1 = this.interpolate(effP0, effP1, t1)
       this.drawWoodenBridge(pBr0, pBr1, isHorizontal, isVertical, roadWidth)
 
       if (t1 < 0.96) {
-        const pSub2 = this.interpolate(p0, p1, t1)
-        const pSub3 = p1
-        this.drawLandRoad(pSub2, pSub3, isHorizontal, isVertical, roadWidth)
+        const pSub2 = this.interpolate(effP0, effP1, t1)
+        this.drawLandRoad(pSub2, effP1, isHorizontal, isVertical, roadWidth)
       }
     } else {
       // 全段皆为陆路官道
-      this.drawLandRoad(p0, p1, isHorizontal, isVertical, roadWidth)
+      this.drawLandRoad(effP0, effP1, isHorizontal, isVertical, roadWidth)
     }
   }
 
@@ -200,7 +219,7 @@ export class PathRenderer {
   }
 
   /**
-   * 绘制涉水木栈道（温润木质、石台、水桩、寻杖护栏）
+   * 绘制浅绛水墨跨河木栈桥（淡染杉木、素雅石台、轻逸单线扶手，与宋画山水官道气韵合一）
    */
   private drawWoodenBridge(
     p0: Point,
@@ -222,166 +241,152 @@ export class PathRenderer {
     const rectW = isHorizontal ? maxX - minX : width
     const rectH = isHorizontal ? width : maxY - minY
 
-    // 1. 两岸青石桥台（连接陆地与木桥的加固基石）
-    g.fillStyle(0x5a554a, 0.85)
+    // 1. 桥下水中柔和墨影与水桩涟漪
+    const pilingDist = 34
     if (isHorizontal) {
-      // 左桥台
-      g.fillRect(rectX, rectY - 2, 10, rectH + 4)
-      g.lineStyle(1.2, 0x2e2b24, 0.9)
-      g.strokeRect(rectX, rectY - 2, 10, rectH + 4)
-      // 右桥台
-      g.fillRect(rectX + rectW - 10, rectY - 2, 10, rectH + 4)
-      g.strokeRect(rectX + rectW - 10, rectY - 2, 10, rectH + 4)
-    } else {
-      g.fillRect(rectX - 2, rectY, rectW + 4, 10)
-      g.lineStyle(1.2, 0x2e2b24, 0.9)
-      g.strokeRect(rectX - 2, rectY, rectW + 4, 10)
-      g.fillRect(rectX - 2, rectY + rectH - 10, rectW + 4, 10)
-      g.strokeRect(rectX - 2, rectY + rectH - 10, rectW + 4, 10)
-    }
+      g.fillStyle(0x2d3b42, 0.14)
+      g.fillRect(rectX + 8, rectY + 4, rectW - 16, rectH + 3)
 
-    // 2. 桥下粗木纵梁（暖棕硬木）
-    g.fillStyle(0x422915, 0.95)
-    if (isHorizontal) {
-      g.fillRect(rectX + 6, rectY + 4, rectW - 12, 5)
-      g.fillRect(rectX + 6, rectY + rectH - 9, rectW - 12, 5)
-    } else {
-      g.fillRect(rectX + 4, rectY + 6, 5, rectH - 12)
-      g.fillRect(rectX + rectW - 9, rectY + 6, 5, rectH - 12)
-    }
-
-    // 3. 桥下扎入水中的圆木桩立柱与白波涟漪
-    const pilingDist = 32
-    if (isHorizontal) {
-      for (let px = rectX + 16; px <= rectX + rectW - 16; px += pilingDist) {
-        const pyTop = rectY - 3
-        const pyBottom = rectY + rectH + 3
-
-        // 入水白色水花与波圈
-        g.lineStyle(1.4, 0x6e9ab4, 0.65)
-        g.strokeEllipse(px, pyTop - 1, 9, 4)
-        g.strokeEllipse(px, pyBottom + 1, 9, 4)
-
-        // 深黑棕木桩
-        g.fillStyle(0x28190d, 0.98)
-        g.fillRect(px - 4, pyTop - 5, 8, 12)
-        g.fillRect(px - 4, pyBottom - 7, 8, 12)
+      for (let px = rectX + 18; px <= rectX + rectW - 18; px += pilingDist) {
+        g.lineStyle(1.0, 0x5d8294, 0.42)
+        g.strokeEllipse(px, rectY - 2, 10, 3.5)
+        g.strokeEllipse(px, rectY + rectH + 2, 10, 3.5)
+        g.fillStyle(0x5c4a38, 0.72)
+        g.fillRect(px - 2.5, rectY - 4, 5, 6)
+        g.fillRect(px - 2.5, rectY + rectH - 2, 5, 6)
       }
     } else {
-      for (let py = rectY + 16; py <= rectY + rectH - 16; py += pilingDist) {
-        const pxLeft = rectX - 3
-        const pxRight = rectX + rectW + 3
+      g.fillStyle(0x2d3b42, 0.14)
+      g.fillRect(rectX + 4, rectY + 8, rectW + 3, rectH - 16)
 
-        g.lineStyle(1.4, 0x6e9ab4, 0.65)
-        g.strokeEllipse(pxLeft - 1, py, 4, 9)
-        g.strokeEllipse(pxRight + 1, py, 4, 9)
-
-        g.fillStyle(0x28190d, 0.98)
-        g.fillRect(pxLeft - 5, py - 4, 12, 8)
-        g.fillRect(pxRight - 7, py - 4, 12, 8)
+      for (let py = rectY + 18; py <= rectY + rectH - 18; py += pilingDist) {
+        g.lineStyle(1.0, 0x5d8294, 0.42)
+        g.strokeEllipse(rectX - 2, py, 3.5, 10)
+        g.strokeEllipse(rectX + rectW + 2, py, 3.5, 10)
+        g.fillStyle(0x5c4a38, 0.72)
+        g.fillRect(rectX - 4, py - 2.5, 6, 5)
+        g.fillRect(rectX + rectW - 2, py - 2.5, 6, 5)
       }
     }
 
-    // 4. 铺设木桥横向木条板（饱满暖木色，木纹与木钉清晰可见）
-    const plankWidth = 6.5
+    // 2. 两岸素雅青石桥台（浅绛青灰，柔和过渡官道）
+    g.fillStyle(0x9a9181, 0.76)
+    g.lineStyle(1.0, 0x4f473b, 0.55)
     if (isHorizontal) {
-      for (let bx = rectX + 10; bx < rectX + rectW - 10; bx += plankWidth) {
-        // 交替暖木棕与深核桃棕
-        const pCol = (bx % 2 === 0) ? 0x82542e : 0x744926
-        g.fillStyle(pCol, 0.98)
-        g.fillRect(bx, rectY + 1, plankWidth - 1.2, rectH - 2)
+      g.fillRoundedRect(rectX, rectY - 1.5, 9, rectH + 3, 2)
+      g.strokeRoundedRect(rectX, rectY - 1.5, 9, rectH + 3, 2)
+      g.fillRoundedRect(rectX + rectW - 9, rectY - 1.5, 9, rectH + 3, 2)
+      g.strokeRoundedRect(rectX + rectW - 9, rectY - 1.5, 9, rectH + 3, 2)
+    } else {
+      g.fillRoundedRect(rectX - 1.5, rectY, rectW + 3, 9, 2)
+      g.strokeRoundedRect(rectX - 1.5, rectY, rectW + 3, 9, 2)
+      g.fillRoundedRect(rectX - 1.5, rectY + rectH - 9, rectW + 3, 9, 2)
+      g.strokeRoundedRect(rectX - 1.5, rectY + rectH - 9, rectW + 3, 9, 2)
+    }
 
-        // 板缝阴影线
-        g.fillStyle(0x28160b, 0.8)
-        g.fillRect(bx + plankWidth - 1.2, rectY + 1, 1.2, rectH - 2)
-
-        // 左右铁钉圆点
-        g.fillStyle(0x190e06, 0.9)
-        g.fillCircle(bx + 2.5, rectY + 5, 1.3)
-        g.fillCircle(bx + 2.5, rectY + rectH - 5, 1.3)
+    // 3. 浅绛淡染杉木桥板（温润淡赭、极细墨缝，去除生硬黑铁钉）
+    const plankWidth = 7
+    let plankIdx = 0
+    if (isHorizontal) {
+      for (let bx = rectX + 9; bx < rectX + rectW - 9; bx += plankWidth) {
+        const w = Math.min(plankWidth - 1, rectX + rectW - 9 - bx)
+        const pCol = plankIdx % 2 === 0 ? 0xcab492 : 0xc0a783
+        g.fillStyle(pCol, 0.84)
+        g.fillRect(bx, rectY + 1.5, w, rectH - 3)
+        g.fillStyle(0x5b4936, 0.32)
+        g.fillRect(bx + w, rectY + 1.5, 1, rectH - 3)
+        plankIdx++
       }
     } else {
-      for (let by = rectY + 10; by < rectY + rectH - 10; by += plankWidth) {
-        const pCol = (by % 2 === 0) ? 0x82542e : 0x744926
-        g.fillStyle(pCol, 0.98)
-        g.fillRect(rectX + 1, by, rectW - 2, plankWidth - 1.2)
-
-        g.fillStyle(0x28160b, 0.8)
-        g.fillRect(rectX + 1, by + plankWidth - 1.2, rectW - 2, 1.2)
-
-        g.fillStyle(0x190e06, 0.9)
-        g.fillCircle(rectX + 5, by + 2.5, 1.3)
-        g.fillCircle(rectX + rectW - 5, by + 2.5, 1.3)
+      for (let by = rectY + 9; by < rectY + rectH - 9; by += plankWidth) {
+        const h = Math.min(plankWidth - 1, rectY + rectH - 9 - by)
+        const pCol = plankIdx % 2 === 0 ? 0xcab492 : 0xc0a783
+        g.fillStyle(pCol, 0.84)
+        g.fillRect(rectX + 1.5, by, rectW - 3, h)
+        g.fillStyle(0x5b4936, 0.32)
+        g.fillRect(rectX + 1.5, by + h, rectW - 3, 1)
+        plankIdx++
       }
     }
 
-    // 5. 两舷寻杖木护栏与朱漆望柱结纽
-    g.lineStyle(2.5, 0x482b16, 0.98)
+    // 4. 轻逸单线寻杖扶手 + 仅于桥头点缀微缩朱漆柱头（克制留白）
+    g.lineStyle(1.6, 0x5d4935, 0.78)
     if (isHorizontal) {
-      // 上横梁扶手
-      g.beginPath()
-      g.moveTo(rectX + 6, rectY)
-      g.lineTo(rectX + rectW - 6, rectY)
-      // 下横梁扶手
-      g.moveTo(rectX + 6, rectY + rectH)
-      g.lineTo(rectX + rectW - 6, rectY + rectH)
-      g.strokePath()
-
-      // 护栏立柱与朱红结纽
-      for (let px = rectX + 16; px <= rectX + rectW - 16; px += pilingDist) {
-        g.fillStyle(0x361f0e, 0.98)
-        g.fillRect(px - 2.5, rectY - 6, 5, 10)
-        g.fillRect(px - 2.5, rectY + rectH - 4, 5, 10)
-
-        // 柱顶朱漆结纽
-        g.fillStyle(0xa62b24, 0.95)
-        g.fillCircle(px, rectY - 6, 2.2)
-        g.fillCircle(px, rectY + rectH + 6, 2.2)
+      g.lineBetween(rectX + 6, rectY + 0.5, rectX + rectW - 6, rectY + 0.5)
+      g.lineBetween(rectX + 6, rectY + rectH - 0.5, rectX + rectW - 6, rectY + rectH - 0.5)
+      for (const endX of [rectX + 8, rectX + rectW - 8]) {
+        g.fillStyle(0x4b3826, 0.85)
+        g.fillRect(endX - 1.5, rectY - 3, 3, 5)
+        g.fillRect(endX - 1.5, rectY + rectH - 2, 3, 5)
+        g.fillStyle(0xa63c32, 0.82)
+        g.fillCircle(endX, rectY - 3, 1.8)
+        g.fillCircle(endX, rectY + rectH + 3, 1.8)
       }
     } else {
-      g.beginPath()
-      g.moveTo(rectX, rectY + 6)
-      g.lineTo(rectX, rectY + rectH - 6)
-      g.moveTo(rectX + rectW, rectY + 6)
-      g.lineTo(rectX + rectW, rectY + rectH - 6)
-      g.strokePath()
-
-      for (let py = rectY + 16; py <= rectY + rectH - 16; py += pilingDist) {
-        g.fillStyle(0x361f0e, 0.98)
-        g.fillRect(rectX - 6, py - 2.5, 10, 5)
-        g.fillRect(rectX + rectW - 4, py - 2.5, 10, 5)
-
-        g.fillStyle(0xa62b24, 0.95)
-        g.fillCircle(rectX - 6, py, 2.2)
-        g.fillCircle(rectX + rectW + 6, py, 2.2)
+      g.lineBetween(rectX + 0.5, rectY + 6, rectX + 0.5, rectY + rectH - 6)
+      g.lineBetween(rectX + rectW - 0.5, rectY + 6, rectX + rectW - 0.5, rectY + rectH - 6)
+      for (const endY of [rectY + 8, rectY + rectH - 8]) {
+        g.fillStyle(0x4b3826, 0.85)
+        g.fillRect(rectX - 3, endY - 1.5, 5, 3)
+        g.fillRect(rectX + rectW - 2, endY - 1.5, 5, 3)
+        g.fillStyle(0xa63c32, 0.82)
+        g.fillCircle(rectX - 3, endY, 1.8)
+        g.fillCircle(rectX + rectW + 3, endY, 1.8)
       }
     }
   }
 
   /**
-   * 转弯处自然平滑青石道口（告别生硬齿轮/铜钱，自然圆润过渡）
+   * 转弯处无缝圆润夯土道口（与回缩后的相邻路段 0 重叠拼合，仅描外沿淡墨线）
    */
-  private drawCornerJunction(_pPrev: Point, pCorner: Point, _pNext: Point): void {
+  private drawCornerJunction(pPrev: Point, pCorner: Point, pNext: Point): void {
     const g = this.pathGraphics
     const halfW = 18
     const size = 36
     const x = pCorner.x - halfW
     const y = pCorner.y - halfW
 
-    // 1. 夯土转角方块基底（与相邻路段素雅无缝拼合）
+    const inDx = Math.sign(pCorner.x - pPrev.x)
+    const inDy = Math.sign(pCorner.y - pPrev.y)
+    const outDx = Math.sign(pNext.x - pCorner.x)
+    const outDy = Math.sign(pNext.y - pCorner.y)
+
+    const openLeft = inDx > 0 || outDx < 0
+    const openRight = inDx < 0 || outDx > 0
+    const openTop = inDy > 0 || outDy < 0
+    const openBottom = inDy < 0 || outDy > 0
+
+    const outerRadius = 10
+    const radii = {
+      tl: !openLeft && !openTop ? outerRadius : 0,
+      tr: !openRight && !openTop ? outerRadius : 0,
+      br: !openRight && !openBottom ? outerRadius : 0,
+      bl: !openLeft && !openBottom ? outerRadius : 0
+    }
+
     g.fillStyle(0xd5c7b2, 0.44)
-    g.fillRect(x, y, size, size)
+    g.fillRoundedRect(x, y, size, size, radii)
+
     g.fillStyle(0xc8b89e, 0.22)
-    g.fillRect(x + 6, y + 6, size - 12, size - 12)
+    g.fillRoundedRect(x + 6, y + 6, size - 12, size - 12, {
+      tl: radii.tl > 0 ? 5 : 0,
+      tr: radii.tr > 0 ? 5 : 0,
+      br: radii.br > 0 ? 5 : 0,
+      bl: radii.bl > 0 ? 5 : 0
+    })
+
+    g.lineStyle(1.0, 0x6e6353, 0.22)
+    if (!openTop) g.lineBetween(x + radii.tl, y, x + size - radii.tr, y)
+    if (!openBottom) g.lineBetween(x + radii.bl, y + size, x + size - radii.br, y + size)
+    if (!openLeft) g.lineBetween(x, y + radii.tl, x, y + size - radii.bl)
+    if (!openRight) g.lineBetween(x + size, y + radii.tr, x + size, y + size - radii.br)
   }
 
   /**
-   * 渲染动态行军飞羽箭头（疏朗留白：每 150px 一枚淡墨微矢）
+   * 渲染动态行军飞羽箭头（疏朗留白：每 150px 一枚淡墨微矢，沿行军方向顺次波浪流光）
    */
   private renderMarchingChevrons(): void {
-    const g = this.chevronGraphics
-    g.clear()
-
+    this.chevronNodes = []
     const chevronDist = 150
 
     for (let i = 0; i < this.path.length - 1; i++) {
@@ -394,24 +399,39 @@ export class PathRenderer {
       for (let j = 1; j <= count; j++) {
         const ratio = j / (count + 1)
         const pos = this.interpolate(p0, p1, ratio)
-
-        // 绘制书法飞羽箭头
-        this.drawBrushChevron(g, pos.x, pos.y, dir)
+        this.chevronNodes.push({ x: pos.x, y: pos.y, dir })
       }
     }
 
-    // 呼吸浮动动画（温和微光，不夺目却清晰）
-    if (this.isAnimated) {
-      const tween = this.scene.tweens.add({
-        targets: this.chevronGraphics,
-        alpha: { from: 0.35, to: 0.85 },
-        duration: 1200,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut'
+    this.drawChevronsFrame(0)
+
+    if (this.isAnimated && this.scene?.events) {
+      this.onChevronUpdate = (_time: number, delta: number) => {
+        this.chevronAccumMs += delta
+        if (this.chevronAccumMs < 50) return
+        this.chevronPhase += this.chevronAccumMs * 0.0032
+        this.chevronAccumMs = 0
+        this.drawChevronsFrame(this.chevronPhase)
+      }
+      this.scene.events.on('update', this.onChevronUpdate)
+      this.scene.events.once('shutdown', () => {
+        if (this.onChevronUpdate) {
+          this.scene?.events?.off('update', this.onChevronUpdate)
+          this.onChevronUpdate = undefined
+        }
       })
-      this.activeTweens.push(tween)
     }
+  }
+
+  private drawChevronsFrame(phase: number): void {
+    const g = this.chevronGraphics
+    if (!g || !g.active) return
+    g.clear()
+    this.chevronNodes.forEach((node, idx) => {
+      const wave = 0.5 + 0.5 * Math.sin(phase - idx * 0.85)
+      const alpha = 0.22 + 0.52 * wave
+      this.drawBrushChevron(g, node.x, node.y, node.dir, alpha)
+    })
   }
 
   /**
@@ -421,21 +441,21 @@ export class PathRenderer {
     g: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
-    dir: number
+    dir: number,
+    alpha: number = 0.55
   ): void {
     const cos = Math.cos(dir)
     const sin = Math.sin(dir)
-    const size = 10
+    const size = 9.5
 
-    g.lineStyle(2.4, 0x221a14, 0.65)
+    g.lineStyle(2.2, 0x221a14, alpha)
 
-    // 单道书法飞羽箭
     const tipX = x + cos * 5
     const tipY = y + sin * 5
-    const backLX = x - cos * size - sin * (size * 0.70)
-    const backLY = y - sin * size + cos * (size * 0.70)
-    const backRX = x - cos * size + sin * (size * 0.70)
-    const backRY = y - sin * size - cos * (size * 0.70)
+    const backLX = x - cos * size - sin * (size * 0.7)
+    const backLY = y - sin * size + cos * (size * 0.7)
+    const backRX = x - cos * size + sin * (size * 0.7)
+    const backRY = y - sin * size - cos * (size * 0.7)
 
     g.beginPath()
     g.moveTo(backLX, backLY)
@@ -628,6 +648,11 @@ export class PathRenderer {
    * 清除所有渲染与缓动
    */
   private clearAll(): void {
+    if (this.onChevronUpdate) {
+      this.scene?.events?.off('update', this.onChevronUpdate)
+      this.onChevronUpdate = undefined
+    }
+    this.chevronNodes = []
     this.activeTweens.forEach(t => t.stop())
     this.activeTweens = []
 

@@ -129,15 +129,38 @@ export class HeroEntity extends Phaser.GameObjects.Container {
     this.skillCooldownOverlay = scene.add.graphics()
     this.add(this.skillCooldownOverlay)
 
-    // 6. 绝技就绪朱砂宝珠（无字图形微光点）
+    // 6. 绝技就绪鎏金四芒星印（告别现代 App 小红点，呈武侠气满将发之韵）
     const readyG = scene.add.graphics()
-    readyG.fillStyle(InkColor.cinnabar, 0.96)
-    readyG.fillCircle(0, 0, 4)
-    readyG.lineStyle(1, 0xfdfbf7, 0.9)
-    readyG.strokeCircle(0, 0, 4)
-    this.skillReadyIndicator = scene.add.container(11, -11, [readyG])
+    readyG.fillStyle(0xe5bc54, 0.32)
+    readyG.fillCircle(0, 0, 6.2)
+    readyG.fillStyle(0xf7dd8a, 0.96)
+    readyG.beginPath()
+    readyG.moveTo(0, -5.8)
+    readyG.lineTo(1.8, -1.8)
+    readyG.lineTo(5.8, 0)
+    readyG.lineTo(1.8, 1.8)
+    readyG.lineTo(0, 5.8)
+    readyG.lineTo(-1.8, 1.8)
+    readyG.lineTo(-5.8, 0)
+    readyG.lineTo(-1.8, -1.8)
+    readyG.closePath()
+    readyG.fillPath()
+    readyG.fillStyle(InkColor.cinnabar, 0.92)
+    readyG.fillCircle(0, 0, 1.6)
+    this.skillReadyIndicator = scene.add.container(13, -14, [readyG])
     this.skillReadyIndicator.setAlpha(0)
     this.add(this.skillReadyIndicator)
+    if (scene?.tweens?.add) {
+      scene.tweens.add({
+        targets: this.skillReadyIndicator,
+        scaleX: { from: 0.86, to: 1.14 },
+        scaleY: { from: 0.86, to: 1.14 },
+        duration: 760,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut'
+      })
+    }
 
     // 设置深度
     this.setDepth(15)
@@ -302,6 +325,30 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   }
 
   /**
+   * 沿脚下透视椭圆绘制气韵弧线（贴合 2.5D 站位，告别胸口平面圆环）
+   */
+  private strokeFootArc(
+    g: Phaser.GameObjects.Graphics,
+    rx: number,
+    ry: number,
+    cy: number,
+    ratio: number
+  ): void {
+    const steps = Math.max(4, Math.round(28 * ratio))
+    const startA = -Math.PI / 2
+    const sweep = Math.PI * 2 * ratio
+    g.beginPath()
+    for (let i = 0; i <= steps; i++) {
+      const a = startA + (sweep * i) / steps
+      const px = Math.cos(a) * rx
+      const py = cy + Math.sin(a) * ry
+      if (i === 0) g.moveTo(px, py)
+      else g.lineTo(px, py)
+    }
+    g.strokePath()
+  }
+
+  /**
    * 更新技能冷却显示
    * @param cooldownPercent 冷却百分比（0-1，1表示就绪）
    */
@@ -313,20 +360,18 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
     const clamped = Math.max(0, Math.min(1, cooldownPercent))
     if (clamped >= 1) {
-      // 绝技就绪：外圈朱砂气韵光环 + 右上角朱砂宝珠点亮
-      this.skillCooldownBar.lineStyle(1.8, InkColor.cinnabar, 0.92)
-      this.skillCooldownBar.strokeCircle(0, 0, 16.5)
+      // 绝技就绪：脚下透视鎏金+朱砂双气韵阵环 + 肩侧四芒星芒
+      this.skillCooldownBar.lineStyle(2.0, 0xd9ad43, 0.92)
+      this.strokeFootArc(this.skillCooldownBar, 19.5, 7.6, 9, 1)
+      this.skillCooldownBar.lineStyle(1.1, InkColor.cinnabar, 0.72)
+      this.strokeFootArc(this.skillCooldownBar, 22.5, 8.8, 9, 1)
       this.skillReadyIndicator.setAlpha(1)
     } else {
-      // 蓄气中：顺时针水墨蓄气圆弧（去除生硬黑方框遮罩）
+      // 蓄气中：脚下顺时针淡墨蓄气透视弧
       this.skillReadyIndicator.setAlpha(0)
       if (clamped > 0.02) {
-        const startAngle = -Math.PI / 2
-        const endAngle = startAngle + Math.PI * 2 * clamped
-        this.skillCooldownBar.lineStyle(1.6, InkColor.ink, 0.55)
-        this.skillCooldownBar.beginPath()
-        this.skillCooldownBar.arc(0, 0, 16.5, startAngle, endAngle, false)
-        this.skillCooldownBar.strokePath()
+        this.skillCooldownBar.lineStyle(1.5, InkColor.ink, 0.45)
+        this.strokeFootArc(this.skillCooldownBar, 18.5, 7.2, 9, clamped)
       }
     }
   }

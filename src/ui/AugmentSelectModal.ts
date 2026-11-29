@@ -87,8 +87,6 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   private bottomBarContainer?: Phaser.GameObjects.Container
   private onSelectCallback: (selected: Augment) => void
   private onCloseCallback?: () => void
-  private onViewStatusCallback?: (onDone: () => void) => void
-  private isViewingStatus: boolean = false
   private escKey?: Phaser.Input.Keyboard.Key
 
   private deployedHeroIds: string[]
@@ -100,8 +98,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     deployedHeroIds: string[],
     deployedWuXing: any[],
     onSelect: (selected: Augment) => void,
-    onClose?: () => void,
-    onViewStatus?: (onDone: () => void) => void
+    onClose?: () => void
   ) {
     const width = scene.cameras.main.width
     const height = scene.cameras.main.height
@@ -112,7 +109,6 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     this.deployedWuXing = deployedWuXing
     this.onSelectCallback = onSelect
     this.onCloseCallback = onClose
-    this.onViewStatusCallback = onViewStatus
 
     this.setDepth(InkDepth.popup)
 
@@ -135,11 +131,10 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.createBottomBar(width, height)
     }
 
-    // 4. 监听 ESC 键直接返回（若正在上方查看已得锦囊，优先由锦囊总览关闭）
+    // 4. 监听 ESC 键直接返回
     if (scene.input.keyboard) {
       this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.on('down', () => {
-        if (this.isViewingStatus) return
+      this.escKey.once('down', () => {
         this.closeModal()
       })
     }
@@ -159,8 +154,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   private createHeader(width: number): void {
-    const pickedCount = this.augmentManager.getActiveAugments().length
-    const title = inkText(this.scene, width / 2, 44, '◆ 运筹帷幄 · 军师定计 ◆', {
+    const title = inkText(this.scene, width / 2, 56, '◆ 运筹帷幄 · 军师定计 ◆', {
       size: 24,
       color: '#fdfbf7',
       bold: true,
@@ -168,36 +162,9 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     })
     title.setStroke('#1c1915', 3.5)
 
-    const subtitle = inkText(
-      this.scene,
-      width / 2,
-      74,
-      pickedCount > 0 && this.onViewStatusCallback
-        ? `点击画策即定  ·  已修得 ${pickedCount}/5 策（点击览策）`
-        : `点击画策即定  ·  已修得 ${pickedCount}/5 策`,
-      {
-        size: 13,
-        color: '#e8dbbe',
-        originX: 0.5
-      }
-    )
+    const closeBtn = this.createCloseIconButton(width - 44, 56)
 
-    if (pickedCount > 0 && this.onViewStatusCallback) {
-      subtitle.setInteractive({ useHandCursor: true })
-      subtitle.on('pointerover', () => subtitle.setColor('#fff4d6'))
-      subtitle.on('pointerout', () => subtitle.setColor('#e8dbbe'))
-      subtitle.on('pointerup', () => {
-        if (this.isViewingStatus) return
-        this.isViewingStatus = true
-        this.onViewStatusCallback?.(() => {
-          this.isViewingStatus = false
-        })
-      })
-    }
-
-    const closeBtn = this.createCloseIconButton(width - 44, 46)
-
-    this.add([title, subtitle, closeBtn])
+    this.add([title, closeBtn])
   }
 
   /**

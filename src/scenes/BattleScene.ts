@@ -38,6 +38,7 @@ import { MilitarySituationDetailModal } from '@/ui/MilitarySituationDetailModal'
 import { AugmentStatusModal } from '@/ui/AugmentStatusModal'
 import { MechanicsModal } from '@/ui/MechanicsModal'
 import { WeatherDetailPopover, drawWeatherVectorIcon } from '@/ui/WeatherDetailPopover'
+import { WaveBeaconPopover } from '@/ui/WaveBeaconPopover'
 import { StratagemRelicBar } from '@/ui/StratagemRelicBar'
 import { MilitarySituation } from '@/types/militarySituation'
 import { EndlessModeManager } from '@/core/level/EndlessModeManager'
@@ -60,15 +61,17 @@ interface UnitDrag {
   originalDepth: number
 }
 
-/** 底部栏武将槽位（上阵后置灰） */
+/** 底部栏武将槽位（上阵后置灰；军粮不足时淡化标红） */
 interface DockHeroItem {
+  hero: Hero
   image: Phaser.GameObjects.Image
   nameText: Phaser.GameObjects.Text
   costText: Phaser.GameObjects.Text
 }
 
-/** 底部栏兵种槽位（冷却时变暗） */
+/** 底部栏兵种槽位（军粮不足时淡化标红） */
 interface DockTroopItem {
+  troop: TroopConfig
   icon: Phaser.GameObjects.Image
   nameText: Phaser.GameObjects.Text
   costText: Phaser.GameObjects.Text
@@ -94,6 +97,9 @@ export default class BattleScene extends Phaser.Scene {
   private baseHealthBarGfx?: Phaser.GameObjects.Graphics
   private lastBaseHealthSig: string = ''
   private waveText!: Phaser.GameObjects.Text
+  private waveBeaconDotGfx?: Phaser.GameObjects.Graphics
+  private currentWaveTextColor: string = InkText.strong
+  private lastWaveDisplaySig: string = ''
   private speedBtnText!: Phaser.GameObjects.Text
   private pauseBtnBg?: Phaser.GameObjects.Rectangle
   private pauseIconGfx?: Phaser.GameObjects.Graphics
@@ -105,11 +111,17 @@ export default class BattleScene extends Phaser.Scene {
   private militaryModal: MilitarySituationModal | null = null
   private militaryDetailModal: MilitarySituationDetailModal | null = null
   private weatherPopover: WeatherDetailPopover | null = null
+  private waveBeaconPopover: WaveBeaconPopover | null = null
+  private grainPopover: Phaser.GameObjects.Container | null = null
+  private grainPopoverMask: Phaser.GameObjects.Rectangle | null = null
+  private grainPopoverEsc?: () => void
   private militaryBadgeContainer?: Phaser.GameObjects.Container
   private militarySealBg?: Phaser.GameObjects.Rectangle
   private militaryWeatherIconGfx?: Phaser.GameObjects.Graphics
   private weatherBadgeAnchorX: number = 640
+  private waveBadgeAnchorX: number = 640
   private lastMilitaryTacticId: string | null = null
+  private lastAnnouncedWeatherKey: string | null = null
   private readonly speedOptions: number[] = [1.0, 2.0, 3.0, 5.0]
   private startWave: number = 1
   private weatherFX!: WeatherAmbientFX
@@ -128,7 +140,10 @@ export default class BattleScene extends Phaser.Scene {
   private dockHeight = 66
   private isDockCollapsed: boolean = false
   private dockToggleBtn?: Phaser.GameObjects.Container
+  private dockToggleBgGfx?: Phaser.GameObjects.Graphics
   private dockToggleText?: Phaser.GameObjects.Text
+  private backConfirmArmed: boolean = false
+  private backConfirmTimer?: Phaser.Time.TimerEvent
 
   // 拖拽部署
   private dragPayload: DragPayload | null = null
@@ -216,7 +231,6 @@ export default class BattleScene extends Phaser.Scene {
       const fullA = this.baguaArray.lightNode(src)
       const fullB = this.baguaArray.lightNode(tgt)
       if (fullA || fullB) {
-        inkToast(this, '【五行八卦齐鸣 · 周天流转】', 105)
         this.baguaArray.resetNodes()
       }
     }
@@ -234,6 +248,11 @@ export default class BattleScene extends Phaser.Scene {
       this.weatherFX?.destroy()
       this.weatherPopover?.close()
       this.weatherPopover = null
+      this.waveBeaconPopover?.close()
+      this.waveBeaconPopover = null
+      this.closeGrainPopover()
+      this.backConfirmTimer?.remove(false)
+      this.backConfirmTimer = undefined
       this.stratagemRelicBar?.destroy()
       this.stratagemRelicBar = null
       this.mechanicsModal?.destroy()
@@ -725,56 +744,97 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * 属性卡：单位头顶的宣纸小片（按住时显示五维属性与相生阵脉状态）
+   * 属性浮笺：长按战场单位上方展开宣纸详卡（五行色标 + 向下无缝指角 + 阵脉搭档高亮）
    */
   private showUnitInfo(unit: RangeUnit): void {
     this.hideUnitInfo()
 
     let title: string
     let line: string
+    let leylineLine: string | null = null
+    let accentHex: number = InkColor.inkFaint
+    let accentText: string = InkText.strong
+
     if (unit instanceof HeroEntity) {
       const hero = unit.getHeroData()
       const stats = unit.getEffectiveStats()
       const wuxing = INK_WUXING[hero.wuXing]
+      accentHex = wuxing.border
+      accentText = wuxing.text
       const partner = this.battleSystem.getHeroBattleManager().getHeroLeylinePartner(unit.getDeployedData().instanceId)
-      const leylineTag = partner ? ` · 【脉:${partner.getHeroData().name}】` : ''
-      title = `${hero.name} (${hero.star ?? 1}★ Lv.${hero.level}) · ${wuxing.label}${leylineTag}`
+      title = `${hero.name} · ${hero.star ?? 1}★ Lv.${hero.level}  [${wuxing.label}]`
       const critR = Math.round((stats.critRate ?? 0.1) * 100)
       const critD = Math.round((stats.critDamage ?? 0.5) * 100)
       line = `攻 ${stats.attack} · 速 ${stats.attackSpeed.toFixed(1)}/s · 程 ${stats.attackRange} · 暴 ${critR}%/+${critD}%`
+      if (partner) {
+        const rx = getGeneratingReactionPreviewTitle(hero.wuXing, partner.getHeroData().wuXing)
+        leylineLine = `阵脉搭档：${partner.getHeroData().name}${rx ? `（${rx}）` : ''}`
+      }
     } else {
       const troop = unit.getTroopData()
       title = `${troop.name} · ${troop.displayChar}`
-      line = `攻 ${troop.baseAttack} · 速 ${troop.attackSpeed.toFixed(1)}/秒 · 程 ${troop.attackRange}`
+      line = `攻 ${troop.baseAttack} · 速 ${troop.attackSpeed.toFixed(1)}/s · 程 ${troop.attackRange}`
     }
 
     const width = this.cameras.main.width
-    const offsetY = unit instanceof HeroEntity ? 92 : 50
-    const cx = Phaser.Math.Clamp(unit.x, 140, width - 140)
-    const c = this.add.container(cx, unit.y - offsetY)
-    c.setDepth(45)
-
-    const titleText = inkText(this, 0, -9, title, {
-      size: 12,
+    const padX = 14
+    const titleText = inkText(this, padX, 12, title, {
+      size: 13,
       color: InkText.strong,
       bold: true,
-      originX: 0.5
+      originX: 0,
+      originY: 0.5
     })
-    const lineText = inkText(this, 0, 9, line, {
+    const lineText = inkText(this, padX, 30, line, {
       size: 12,
-      color: InkText.ink,
-      originX: 0.5
+      color: InkText.wash,
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
-    const w = Math.max(titleText.width, lineText.width) + 20
-    const h = 40
+
+    const children: Phaser.GameObjects.GameObject[] = [titleText, lineText]
+    let maxW = Math.max(titleText.width, lineText.width)
+    let cardH = 42
+
+    if (leylineLine) {
+      const leyTxt = inkText(this, padX, 48, leylineLine, {
+        size: 12,
+        color: accentText,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      maxW = Math.max(maxW, leyTxt.width)
+      cardH = 60
+      children.push(leyTxt)
+    }
+
+    const cardW = Math.round(maxW + padX * 2)
+    const cardX = Math.max(12, Math.min(width - cardW - 12, Math.round(unit.x - cardW / 2)))
+    const unitTopGap = unit instanceof HeroEntity ? 44 : 30
+    const cardY = Math.max(46, Math.round(unit.y - unitTopGap - cardH))
+
+    const c = this.add.container(cardX, cardY)
+    c.setDepth(45)
 
     const bg = this.add.graphics()
-    bg.fillStyle(InkColor.paperPanel, 0.94)
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, InkRadius.sm)
-    bg.lineStyle(1, InkColor.ink, 0.55)
-    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, InkRadius.sm)
-    c.add([bg, titleText, lineText])
+    const caretX = Math.max(16, Math.min(cardW - 16, Math.round(unit.x - cardX)))
+    bg.fillStyle(0x18130e, 0.16)
+    bg.fillRoundedRect(2, 3, cardW, cardH, 5)
+    bg.fillStyle(InkColor.paper, 0.97)
+    bg.fillRoundedRect(0, 0, cardW, cardH, 5)
+    bg.fillStyle(accentHex, 0.92)
+    bg.fillRoundedRect(0, 0, 3.5, cardH, { tl: 5, tr: 0, bl: 5, br: 0 })
+    bg.lineStyle(1.2, InkColor.ink, 0.62)
+    bg.strokeRoundedRect(0, 0, cardW, cardH, 5)
+    bg.fillStyle(InkColor.paper, 0.99)
+    bg.fillTriangle(caretX - 5.5, cardH - 1.5, caretX, cardH + 5, caretX + 5.5, cardH - 1.5)
+    bg.lineStyle(1.2, InkColor.ink, 0.62)
+    bg.lineBetween(caretX - 5.5, cardH, caretX, cardH + 5)
+    bg.lineBetween(caretX, cardH + 5, caretX + 5.5, cardH)
 
+    c.add([bg, ...children])
     this.unitInfoContainer = c
   }
 
@@ -784,27 +844,52 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * 底部栏状态：已上阵武将置灰
+   * 底部栏状态：已上阵武将置灰 + 实时军粮不足视觉反馈（立绘淡化 + 费用转朱砂）
    */
   private updateDockState(): void {
-    if (this.dockHintText) {
-      this.dockHintText.setText('按住观势 · 拖回撤阵')
-      this.dockHintText.setColor(InkText.faint)
-    }
+    const currentCost = this.battleSystem.getState().currentCost
 
     for (const [heroId, item] of this.dockHeroItems) {
       const deployed = this.battleSystem.isHeroDeployed(heroId)
-      const textAlpha = deployed ? 0.4 : 1
-      item.image.setAlpha(deployed ? 0.3 : 1)
-      item.image.setTint(deployed ? 0x8a8a8a : 0xffffff)
-      item.nameText.setAlpha(textAlpha)
-      item.costText.setAlpha(textAlpha)
+      const effectiveCost = this.battleSystem.getEffectiveHeroDeploymentCost(item.hero)
+      const affordable = currentCost >= effectiveCost
+
+      if (deployed) {
+        item.image.setAlpha(0.3)
+        item.image.setTint(0x8a8a8a)
+        item.nameText.setAlpha(0.4)
+        item.costText.setAlpha(0.4)
+        item.costText.setColor(InkText.faint)
+      } else if (!affordable) {
+        item.image.setAlpha(0.54)
+        item.image.setTint(0xc8c2b8)
+        item.nameText.setAlpha(0.75)
+        item.costText.setAlpha(0.95)
+        item.costText.setColor(InkText.cinnabar)
+      } else {
+        item.image.setAlpha(1)
+        item.image.clearTint()
+        item.nameText.setAlpha(1)
+        item.costText.setAlpha(1)
+        item.costText.setColor(InkText.gold)
+      }
     }
 
     for (const item of this.dockTroopItems.values()) {
-      item.icon.setAlpha(1)
-      item.nameText.setAlpha(1)
-      item.costText.setAlpha(1)
+      const affordable = currentCost >= item.troop.deploymentCost
+      if (!affordable) {
+        item.icon.setAlpha(0.54)
+        item.icon.setTint(0xc8c2b8)
+        item.nameText.setAlpha(0.75)
+        item.costText.setAlpha(0.95)
+        item.costText.setColor(InkText.cinnabar)
+      } else {
+        item.icon.setAlpha(1)
+        item.icon.clearTint()
+        item.nameText.setAlpha(1)
+        item.costText.setAlpha(1)
+        item.costText.setColor(InkText.gold)
+      }
     }
   }
 
@@ -880,8 +965,26 @@ export default class BattleScene extends Phaser.Scene {
     midRule.lineBetween(midX + 46, 10, midX + 46, 32)
     bar.add(midRule)
 
-    // 居中对称波次文本（涵盖 [midX + 46, midX + midW] 中心）
-    this.waveText = inkText(this, Math.round(midX + 111), py, '1 / 15', {
+    // 居中对称波次/烽火区（涵盖 [midX + 46, midX + midW] 中心，点击展开烽火战阵浮笺）
+    const waveCenterX = Math.round(midX + 111)
+    this.waveBadgeAnchorX = waveCenterX
+    const waveHit = this.add.rectangle(waveCenterX, py, 126, 28, 0x000000, 0)
+    waveHit.setInteractive({ useHandCursor: true })
+    waveHit.on('pointerover', () => {
+      this.waveText?.setColor(InkText.cinnabar)
+    })
+    waveHit.on('pointerout', () => {
+      this.waveText?.setColor(this.currentWaveTextColor)
+    })
+    waveHit.on('pointerdown', () => {
+      this.toggleWaveBeaconPopover()
+    })
+    bar.add(waveHit)
+
+    this.waveBeaconDotGfx = this.add.graphics()
+    bar.add(this.waveBeaconDotGfx)
+
+    this.waveText = inkText(this, waveCenterX, py, '1 / 15', {
       size: 14,
       color: InkText.strong,
       bold: true,
@@ -1074,8 +1177,10 @@ export default class BattleScene extends Phaser.Scene {
 
     const hit = this.add.rectangle(0, 0, 26, 26, 0x000000, 0)
     hit.setInteractive({ useHandCursor: true })
+    hit.on('pointerover', () => iconContainer.setScale(1.07))
+    hit.on('pointerout', () => iconContainer.setScale(1))
     hit.on('pointerdown', () => {
-      inkToast(this, '军粮：用于征召部署武将与兵卒（击杀敌军与清波可获军粮）', 92)
+      this.toggleGrainPopover()
     })
 
     const g = this.add.graphics()
@@ -1228,9 +1333,6 @@ export default class BattleScene extends Phaser.Scene {
         this.augmentModal = null
         this.battleSystem.setPaused(false)
         this.energyGaugeBar.updateProgress()
-      },
-      (onStatusClosed) => {
-        this.openAugmentStatusModal(onStatusClosed)
       }
     )
   }
@@ -1397,16 +1499,44 @@ export default class BattleScene extends Phaser.Scene {
     })
     this.deployDock.add(hitBg)
 
-    // 2. 左侧退阵按钮
-    const backBtn = createInkButton(this, dockX - dockW / 2 + 42, dockY, 56, 30, '退阵', {
+    // 2. 左侧退阵按钮（二次轻确认防误触：首点转朱砂「确认?」，2.5s 自动还原）
+    this.backConfirmArmed = false
+    const backBtn = createInkButton(this, dockX - dockW / 2 + 42, dockY, 58, 30, '退阵', {
       fill: InkColor.paperDeep,
       hoverFill: InkColor.paper,
       textColor: InkText.ink,
-      fontSize: 13,
+      fontSize: 12,
       stroke: InkColor.ink,
       onClick: () => {
-        this.scene.start('TitleScene')
+        const bgRect = backBtn.getAt(0) as Phaser.GameObjects.Rectangle
+        const labelTxt = backBtn.getAt(1) as Phaser.GameObjects.Text
+        if (this.backConfirmArmed) {
+          this.backConfirmTimer?.remove(false)
+          this.backConfirmArmed = false
+          this.scene.start('TitleScene')
+          return
+        }
+        this.backConfirmArmed = true
+        bgRect?.setFillStyle(InkColor.cinnabar, 0.96)
+        labelTxt?.setText('确认退阵')
+        labelTxt?.setColor(InkText.paper)
+        this.backConfirmTimer?.remove(false)
+        this.backConfirmTimer = this.time.delayedCall(2500, () => {
+          this.backConfirmArmed = false
+          if (bgRect?.active) bgRect.setFillStyle(InkColor.paperDeep, 1)
+          if (labelTxt?.active) {
+            labelTxt.setText('退阵')
+            labelTxt.setColor(InkText.ink)
+          }
+        })
       }
+    })
+    const backBgRect = backBtn.getAt(0) as Phaser.GameObjects.Rectangle
+    backBgRect?.on('pointerover', () => {
+      if (this.backConfirmArmed) backBgRect.setFillStyle(0xb53a32, 0.98)
+    })
+    backBgRect?.on('pointerout', () => {
+      if (this.backConfirmArmed) backBgRect.setFillStyle(InkColor.cinnabar, 0.96)
     })
     this.deployDock.add(backBtn)
 
@@ -1431,9 +1561,9 @@ export default class BattleScene extends Phaser.Scene {
       x += 58
     }
 
-    // 5. 右侧卷尾：布阵期为朱砂虎符「击鼓出师」，交火期留白不堆文字
+    // 5. 右侧卷尾：布阵期为朱砂虎符「击鼓出师」，交火期呈精炼题识
     const actionX = dockX + dockW / 2 - 62
-    this.dockHintText = inkText(this, actionX, dockY, '拖回撤阵', {
+    this.dockHintText = inkText(this, actionX, dockY, '按住观势 · 拖回撤', {
       size: 12,
       color: InkText.faint,
       originX: 0.5,
@@ -1460,19 +1590,53 @@ export default class BattleScene extends Phaser.Scene {
     )
     this.deployDock.add(this.deployStartBtn)
 
-    // 6. 独立居中收起/展开小拉耳（位于卷轴正上方，战斗中一键收起享受全幅山水）
+    // 6. 与卷轴顶边无缝融合的半拱小拉耳（去生硬四边补丁方框，战斗中一键藏卷赏山水）
     const tabY = height - this.dockHeight - 13
-    this.dockToggleBtn = createInkButton(this, dockX, tabY, 56, 18, '▾ 藏卷', {
-      fill: InkColor.paperPanel,
-      hoverFill: InkColor.paper,
-      textColor: InkText.faint,
-      fontSize: 12,
-      stroke: InkColor.inkFaint,
-      onClick: () => this.toggleDeployDockCollapse()
+    const tabContainer = this.add.container(Math.round(dockX), Math.round(tabY))
+    tabContainer.setDepth(36)
+    this.dockToggleBgGfx = this.add.graphics()
+    const tabHit = this.add.rectangle(0, 0, 62, 20, 0x000000, 0)
+    tabHit.setInteractive({ useHandCursor: true })
+    this.dockToggleText = inkText(this, 0, 1, '▾ 藏卷', {
+      size: 12,
+      color: InkText.faint,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
     })
-    this.dockToggleBtn.setDepth(36)
-    const toggleTxt = this.dockToggleBtn.getAt(1) as Phaser.GameObjects.Text
-    if (toggleTxt) this.dockToggleText = toggleTxt
+    tabContainer.add([this.dockToggleBgGfx, this.dockToggleText, tabHit])
+    this.drawDockToggleTab(false)
+
+    tabHit.on('pointerover', () => {
+      this.drawDockToggleTab(true)
+      this.dockToggleText?.setColor(InkText.strong)
+    })
+    tabHit.on('pointerout', () => {
+      this.drawDockToggleTab(false)
+      this.dockToggleText?.setColor(InkText.faint)
+    })
+    tabHit.on('pointerup', () => this.toggleDeployDockCollapse())
+    this.dockToggleBtn = tabContainer
+  }
+
+  private drawDockToggleTab(hovered: boolean): void {
+    const g = this.dockToggleBgGfx
+    if (!g) return
+    g.clear()
+    const w = 60
+    const h = 19
+    const r = { tl: 7, tr: 7, bl: 0, br: 0 }
+    g.fillStyle(hovered ? InkColor.paper : InkColor.paperPanel, hovered ? 0.98 : 0.93)
+    g.fillRoundedRect(-w / 2, -h / 2, w, h + 1, r)
+    g.lineStyle(1.2, InkColor.ink, hovered ? 0.78 : 0.58)
+    g.beginPath()
+    g.moveTo(-w / 2, h / 2)
+    g.lineTo(-w / 2, -h / 2 + 7)
+    g.arc(-w / 2 + 7, -h / 2 + 7, 7, Math.PI, Math.PI * 1.5, false)
+    g.lineTo(w / 2 - 7, -h / 2)
+    g.arc(w / 2 - 7, -h / 2 + 7, 7, Math.PI * 1.5, Math.PI * 2, false)
+    g.lineTo(w / 2, h / 2)
+    g.strokePath()
   }
 
   /**
@@ -1482,7 +1646,7 @@ export default class BattleScene extends Phaser.Scene {
     const height = this.cameras.main.height
     this.isDockCollapsed = !this.isDockCollapsed
     const targetDockY = this.isDockCollapsed ? this.dockHeight + 10 : 0
-    const targetTabY = this.isDockCollapsed ? height - 12 : height - this.dockHeight - 13
+    const targetTabY = this.isDockCollapsed ? height - 10 : height - this.dockHeight - 13
 
     this.tweens.add({
       targets: this.deployDock,
@@ -1500,6 +1664,7 @@ export default class BattleScene extends Phaser.Scene {
       })
     }
     this.dockToggleText?.setText(this.isDockCollapsed ? '▴ 展卷' : '▾ 藏卷')
+    this.drawDockToggleTab(false)
   }
 
   private addDockHero(hero: Hero, x: number, y: number): void {
@@ -1532,7 +1697,7 @@ export default class BattleScene extends Phaser.Scene {
       this.deployDock.add(nameText)
       this.deployDock.add(costText)
 
-      this.dockHeroItems.set(hero.id, { image: heroImage, nameText, costText })
+      this.dockHeroItems.set(hero.id, { hero, image: heroImage, nameText, costText })
     }
   }
 
@@ -1563,7 +1728,7 @@ export default class BattleScene extends Phaser.Scene {
     this.deployDock.add(nameText)
     this.deployDock.add(costText)
 
-    this.dockTroopItems.set(troop.id, { icon: troopIcon, nameText, costText })
+    this.dockTroopItems.set(troop.id, { troop, icon: troopIcon, nameText, costText })
   }
 
   /**
@@ -1622,28 +1787,33 @@ export default class BattleScene extends Phaser.Scene {
       }
     })
 
-    this.battleSystem.onWaveStart((wave) => {
-      const ws = this.battleSystem.getWeatherSystem()
-      const weather = ws.getCurrentWeather()
-      const secWeather = ws.getCurrentSecondaryWeather()
-      if (wave === 16 || wave === 26 || wave === 36) {
-        const beacon = EndlessModeManager.getBeaconTierInfo(wave)
-        this.showTemporaryMessage(
-          `【${beacon.title}】${beacon.mechanicSummary} · 灵石保底 +${Math.round(beacon.gemMinRollPercentile * 100)}%`
-        )
-      } else if (secWeather) {
-        this.showTemporaryMessage(`第 ${wave} 波 · 双象【${weather.name} · ${secWeather.name}】`)
-      } else {
-        this.showTemporaryMessage(`第 ${wave} 波 · 天时【${weather.name}】`)
-      }
-    })
+    // 记录初始天时键值并同步战前天象氛围（新一波到来静默出兵，仅在天时真正流转变化时弹出提示）
+    const initWs = this.battleSystem.getWeatherSystem()
+    const initWeather = initWs.getCurrentWeather()
+    const initSec = initWs.getCurrentSecondaryWeather()
+    this.lastAnnouncedWeatherKey = initSec ? `${initWeather.id}+${initSec.id}` : initWeather.id
+    const initMood = initWeather.ambientWeatherKey || 'clear'
+    this.weatherFX.setWeather(initWeather.id)
+    this.shanshuiBg?.setWeatherMood(initMood)
 
-    // 无弹窗动态天时轮转监听
+    // 无弹窗动态天时轮转监听（仅天时发生变化时提示）
     this.battleSystem.onWeatherChanged((weather) => {
+      const ws = this.battleSystem.getWeatherSystem()
+      const secWeather = ws.getCurrentSecondaryWeather()
+      const nextKey = secWeather ? `${weather.id}+${secWeather.id}` : weather.id
       const mood = weather.ambientWeatherKey || 'clear'
       this.updateMilitaryBadge()
-      this.weatherFX.setWeather(mood)
+      this.weatherFX.setWeather(weather.id)
       this.shanshuiBg?.setWeatherMood(mood)
+
+      if (nextKey !== this.lastAnnouncedWeatherKey) {
+        this.lastAnnouncedWeatherKey = nextKey
+        if (secWeather) {
+          this.showTemporaryMessage(`天时流转 · 双象【${weather.name} · ${secWeather.name}】`)
+        } else {
+          this.showTemporaryMessage(`天时流转 · 【${weather.name}】`)
+        }
+      }
     })
 
     // 第 15 波通关抉择：【凯旋班师】 vs 【乘胜北伐 (Wave 16+)】
@@ -1954,6 +2124,11 @@ export default class BattleScene extends Phaser.Scene {
    * 展开/收起「司天观星浮笺」天时详情卡
    */
   private toggleWeatherPopover(): void {
+    this.closeGrainPopover()
+    if (this.waveBeaconPopover) {
+      this.waveBeaconPopover.close()
+      this.waveBeaconPopover = null
+    }
     if (this.weatherPopover) {
       this.weatherPopover.close()
       this.weatherPopover = null
@@ -1969,6 +2144,198 @@ export default class BattleScene extends Phaser.Scene {
         this.weatherPopover = null
       }
     )
+  }
+
+  /**
+   * 展开/收起「烽火战阵浮笺」（查看无尽烽火Ⅰ/Ⅱ/Ⅲ机制倍率与战役三段节拍）
+   */
+  private toggleWaveBeaconPopover(): void {
+    this.closeGrainPopover()
+    if (this.weatherPopover) {
+      this.weatherPopover.close()
+      this.weatherPopover = null
+    }
+    if (this.waveBeaconPopover) {
+      this.waveBeaconPopover.close()
+      this.waveBeaconPopover = null
+      return
+    }
+    const state = this.battleSystem.getState()
+    const wave = Math.max(1, state.currentWave || this.startWave || 1)
+    this.waveBeaconPopover = new WaveBeaconPopover(
+      this,
+      wave,
+      this.battleSystem.isEndlessMode(),
+      this.currentLevelConfig?.name || '战役征伐',
+      this.battleSystem.getWeatherSystem(),
+      this.waveBadgeAnchorX,
+      () => {
+        this.waveBeaconPopover = null
+      }
+    )
+  }
+
+  /**
+   * 展开/收起左上「军粮辎重」宣纸浮笺（替换旧版黑框 Toast，与天时/烽火浮笺视觉统一）
+   */
+  private toggleGrainPopover(): void {
+    if (this.weatherPopover) {
+      this.weatherPopover.close()
+      this.weatherPopover = null
+    }
+    if (this.waveBeaconPopover) {
+      this.waveBeaconPopover.close()
+      this.waveBeaconPopover = null
+    }
+    if (this.grainPopover) {
+      this.closeGrainPopover()
+      return
+    }
+
+    const viewW = this.cameras.main.width
+    const viewH = this.cameras.main.height
+    const cardW = 264
+    const cardX = 12
+    const cardY = 46
+    const padX = 14
+    const innerW = cardW - padX * 2
+
+    const mask = this.add.rectangle(0, 0, viewW, viewH, 0x000000, 0.001)
+    mask.setOrigin(0, 0)
+    mask.setDepth(44)
+    mask.setInteractive()
+    mask.on('pointerdown', () => this.closeGrainPopover())
+    this.grainPopoverMask = mask
+
+    this.grainPopoverEsc = () => this.closeGrainPopover()
+    this.input.keyboard?.on('keydown-ESC', this.grainPopoverEsc)
+
+    const card = this.add.container(cardX, cardY)
+    card.setDepth(45)
+
+    const bgGfx = this.add.graphics()
+    card.add(bgGfx)
+
+    const state = this.battleSystem.getState()
+    const augMgr = this.battleSystem.getAugmentManager()
+    const costPct = Math.round((augMgr.getCostGainMultiplier() - 1) * 100)
+    const hasWoodenOx = augMgr.hasSpecialAugment('aug_wooden_ox')
+
+    let cursorY = 12
+    const titleTxt = inkText(this, padX, cursorY + 7, '军粮辎重', {
+      size: 15,
+      color: InkText.strong,
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const curValTxt = inkText(this, cardW - padX, cursorY + 7, `现存 ${state.currentCost}`, {
+      size: 13,
+      color: '#4f6e3f',
+      bold: true,
+      originX: 1,
+      originY: 0.5
+    })
+    card.add([titleTxt, curValTxt])
+    cursorY += 20
+
+    const sep = this.add.graphics()
+    sep.lineStyle(1, InkColor.ink, 0.14)
+    sep.lineBetween(padX, cursorY, cardW - padX, cursorY)
+    card.add(sep)
+    cursorY += 8
+
+    const addRow = (tag: string, tagCol: number, body: string): void => {
+      const tagG = this.add.graphics()
+      tagG.fillStyle(tagCol, 0.92)
+      tagG.fillRoundedRect(padX, cursorY + 1, 36, 18, 3)
+      const tagT = inkText(this, padX + 18, cursorY + 10, tag, {
+        size: 12,
+        color: '#fdfbf7',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      const bodyT = inkText(this, padX + 44, cursorY + 1, body, {
+        size: 12,
+        color: InkText.ink,
+        bold: true,
+        originX: 0,
+        originY: 0,
+        wrapWidth: innerW - 44,
+        lineSpacing: 3
+      })
+      card.add([tagG, tagT, bodyT])
+      cursorY += Math.max(20, Math.ceil(bodyT.height) + 2) + 6
+    }
+
+    addRow('征召', 0x5f7a4a, '拖拽武将/兵卒出阵；拖回底栏全额返还')
+    addRow('补给', 0xa0782f, '击杀敌军、清波赏赐及提前「击鼓」+8')
+
+    if (costPct > 0 || hasWoodenOx) {
+      const bonusParts: string[] = []
+      if (costPct > 0) bonusParts.push(`军费获取 +${costPct}%`)
+      if (hasWoodenOx) bonusParts.push('木牛流马每波 +10')
+      const bonusTxt = inkText(this, padX + 8, cursorY + 5, `锦囊增益：${bonusParts.join(' · ')}`, {
+        size: 12,
+        color: '#4f6e3f',
+        bold: true,
+        originX: 0,
+        originY: 0,
+        wrapWidth: innerW - 16
+      })
+      const bh = Math.ceil(bonusTxt.height) + 10
+      const bbg = this.add.graphics()
+      bbg.fillStyle(0xe8eddf, 0.85)
+      bbg.fillRoundedRect(padX, cursorY, innerW, bh, 3)
+      bbg.fillStyle(0x5f7a4a, 0.88)
+      bbg.fillRoundedRect(padX, cursorY, 2.5, bh, 1)
+      card.add([bbg, bonusTxt])
+      cursorY += bh + 6
+    }
+
+    const cardH = Math.round(cursorY + 6)
+    const caretX = 20 // 精准对准顶部军粮袋图标中心 (x = 32 -> 32 - 12 = 20)
+
+    const cardHit = this.add.rectangle(cardW / 2, cardH / 2, cardW, cardH, 0x000000, 0)
+    cardHit.setInteractive()
+    card.addAt(cardHit, 0)
+
+    bgGfx.fillStyle(0x18130e, 0.16)
+    bgGfx.fillRoundedRect(2, 4, cardW, cardH, 6)
+    bgGfx.fillStyle(InkColor.paper, 0.98)
+    bgGfx.fillRoundedRect(0, 0, cardW, cardH, 6)
+    bgGfx.lineStyle(1.3, InkColor.ink, 0.66)
+    bgGfx.strokeRoundedRect(0, 0, cardW, cardH, 6)
+    bgGfx.lineStyle(1, 0x5f7a4a, 0.28)
+    bgGfx.strokeRoundedRect(3.5, 3.5, cardW - 7, cardH - 7, 4)
+
+    bgGfx.fillStyle(InkColor.paper, 0.99)
+    bgGfx.fillTriangle(caretX - 6, 1.8, caretX, -5.5, caretX + 6, 1.8)
+    bgGfx.lineStyle(1.3, InkColor.ink, 0.66)
+    bgGfx.lineBetween(caretX - 6, 0, caretX, -5.5)
+    bgGfx.lineBetween(caretX, -5.5, caretX + 6, 0)
+
+    card.setAlpha(0)
+    card.setY(cardY - 5)
+    this.tweens.add({ targets: card, alpha: 1, y: cardY, duration: 130, ease: 'Cubic.easeOut' })
+    SoundFX.whoosh(0.15)
+    this.grainPopover = card
+  }
+
+  private closeGrainPopover(): void {
+    if (this.grainPopoverEsc) {
+      this.input?.keyboard?.off('keydown-ESC', this.grainPopoverEsc)
+      this.grainPopoverEsc = undefined
+    }
+    if (this.grainPopoverMask) {
+      this.grainPopoverMask.destroy()
+      this.grainPopoverMask = null
+    }
+    if (this.grainPopover) {
+      this.grainPopover.destroy()
+      this.grainPopover = null
+    }
   }
 
   /**
@@ -2089,18 +2456,32 @@ export default class BattleScene extends Phaser.Scene {
     const startHp = this.currentLevelConfig?.playerStartHealth || 20
     this.refreshBaseHealthBar(state.playerHealth, Math.max(startHp, state.playerHealth))
 
-    // 部署阶段显示为布阵，战斗中显示波次（中匾居中对称）
+    // 部署阶段显示为布阵，战斗中显示波次（中匾居中对称 + 烽火重数色韵分层）
+    let waveLabel = ''
+    let waveColor: string = InkText.strong
+    let beaconDotColor: number | null = null
+
     if (this.isDeploymentPhase) {
-      this.waveText.setText('布阵待发')
+      waveLabel = '布阵待发'
       this.earlyWaveBtn.setVisible(false)
     } else {
       if (this.battleSystem.isEndlessMode()) {
         const beacon = EndlessModeManager.getBeaconTierInfo(state.currentWave)
         const roman = beacon.tier === 1 ? 'Ⅰ' : beacon.tier === 2 ? 'Ⅱ' : beacon.tier >= 3 ? 'Ⅲ' : ''
         const prefix = roman ? `烽火${roman}` : '无尽'
-        this.waveText.setText(`${prefix}·${state.currentWave}波`)
+        waveLabel = `${prefix}·${state.currentWave}波`
+        if (beacon.tier === 1) {
+          waveColor = '#8c4e15'
+          beaconDotColor = 0xb56b26
+        } else if (beacon.tier === 2) {
+          waveColor = '#264673'
+          beaconDotColor = 0x3b5984
+        } else if (beacon.tier >= 3) {
+          waveColor = InkText.cinnabar
+          beaconDotColor = InkColor.cinnabar
+        }
       } else {
-        this.waveText.setText(`第 ${state.currentWave} / ${state.totalWaves} 波`)
+        waveLabel = `第 ${state.currentWave} / ${state.totalWaves} 波`
       }
 
       // 动态更新击鼓迎敌按钮状态
@@ -2109,6 +2490,31 @@ export default class BattleScene extends Phaser.Scene {
       const earlyWaveTxt = this.earlyWaveBtn.getAt(1) as Phaser.GameObjects.Text
       if (earlyWaveTxt && earlyWaveTxt.text !== '击鼓') {
         earlyWaveTxt.setText('击鼓')
+      }
+    }
+
+    const waveSig = `${waveLabel}|${waveColor}|${beaconDotColor ?? 'none'}`
+    if (waveSig !== this.lastWaveDisplaySig) {
+      this.lastWaveDisplaySig = waveSig
+      this.currentWaveTextColor = waveColor
+      this.waveText.setText(waveLabel)
+      this.waveText.setColor(waveColor)
+      this.waveText.setX(beaconDotColor !== null ? this.waveBadgeAnchorX + 4 : this.waveBadgeAnchorX)
+
+      if (this.waveBeaconDotGfx) {
+        this.waveBeaconDotGfx.clear()
+        if (beaconDotColor !== null) {
+          const dx = Math.round(this.waveText.x - this.waveText.width / 2 - 8)
+          const dy = 21
+          this.waveBeaconDotGfx.fillStyle(beaconDotColor, 0.95)
+          this.waveBeaconDotGfx.beginPath()
+          this.waveBeaconDotGfx.moveTo(dx, dy - 3.6)
+          this.waveBeaconDotGfx.lineTo(dx + 3.6, dy)
+          this.waveBeaconDotGfx.lineTo(dx, dy + 3.6)
+          this.waveBeaconDotGfx.lineTo(dx - 3.6, dy)
+          this.waveBeaconDotGfx.closePath()
+          this.waveBeaconDotGfx.fillPath()
+        }
       }
     }
 
