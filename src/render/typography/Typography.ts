@@ -42,6 +42,85 @@ export interface InkTextOptions {
   }
 }
 
+/** 禁行首标点（避头） */
+const CJK_NO_LINE_START = /^[，。！？、；：）》】”’%.,!?;:)\]]$/
+/** 禁行尾开括号/引号（避尾） */
+const CJK_NO_LINE_END = /^[（《【“‘(\[]$/
+
+/**
+ * 中英混排自动换行算法（CJK + 避头尾规则）
+ *
+ * 解决 Phaser 默认 `advancedWordWrap` 遇到中文空格（如“叠满 3 层”）时提前整段断行的痛点：
+ * - 连续英文/数字/百分比/符号（如 `+35%`、`120px`、`1.5s`、`Defense`）保持不可拆分；
+ * - 汉字按字流式填满行宽，不留突兀半行空白；
+ * - 自动遵守中文避头尾（行首不出现 `，。！？）】》` 等闭标点，行尾不滞留孤立开括号）。
+ */
+export function wrapCjkText(
+  rawText: string,
+  maxWidth: number,
+  measure: (str: string) => number
+): string {
+  if (!rawText || maxWidth <= 0) return rawText
+
+  const paragraphs = rawText.split('\n')
+  const wrappedParagraphs = paragraphs.map((para) => {
+    if (!para) return ''
+
+    // 分词：英文/数字/符号词团、单个空格、或单个汉字/标点
+    const tokens = para.match(/[A-Za-z0-9_.+%-]+|\s|./gu) || []
+    const lines: string[] = []
+    let currentLine = ''
+
+    for (const token of tokens) {
+      if (currentLine === '' && /^\s+$/.test(token)) {
+        continue
+      }
+      const candidate = currentLine + token
+      if (currentLine === '' || measure(candidate) <= maxWidth) {
+        currentLine = candidate
+        continue
+      }
+
+      // 避头：行首禁出现闭标点，容许其贴合于当前行尾
+      if (CJK_NO_LINE_START.test(token)) {
+        lines.push((currentLine + token).trimEnd())
+        currentLine = ''
+        continue
+      }
+
+      // 避尾：当前行尾若为孤立开括号/引号，将其推入下一行与后文同行
+      if (currentLine.length > 1 && CJK_NO_LINE_END.test(currentLine.slice(-1))) {
+        const movedOpen = currentLine.slice(-1)
+        lines.push(currentLine.slice(0, -1).trimEnd())
+        currentLine = /^\s+$/.test(token) ? movedOpen : movedOpen + token
+        continue
+      }
+
+      lines.push(currentLine.trimEnd())
+      currentLine = /^\s+$/.test(token) ? '' : token
+    }
+
+    if (currentLine.trimEnd().length > 0) {
+      lines.push(currentLine.trimEnd())
+    }
+    return lines.join('\n')
+  })
+
+  return wrappedParagraphs.join('\n')
+}
+
+function createCjkWordWrapCallback(
+  maxWidth: number
+): (text: string, textObject: Phaser.GameObjects.Text) => string {
+  return (text: string, textObject: Phaser.GameObjects.Text): string => {
+    const ctx = textObject?.context
+    if (!ctx || typeof ctx.measureText !== 'function') {
+      return text
+    }
+    return wrapCjkText(text, maxWidth, (str) => ctx.measureText(str).width)
+  }
+}
+
 /**
  * 水墨风文字工厂（自动套用楷体栈、高分辨率超采样与字重增强）。
  * 默认 origin (0, 0.5)。
@@ -90,6 +169,14 @@ export function inkText(
     padding: padding ?? { left: 2, right: 2, top: 1, bottom: 1 }
   }
 
+  // 4. 中英混排流式换行（避头尾规则，杜绝汉字空格处提前断行）
+  if (wrapWidth !== undefined) {
+    textStyle.wordWrap = {
+      width: wrapWidth,
+      callback: createCjkWordWrapCallback(wrapWidth)
+    }
+  }
+
   // 严禁将 undefined 的 stroke/strokeThickness 传入 Phaser TextStyle，
   // 否则 Phaser 的 GetAdvancedValue 返回 undefined，导致 (undefined / 2) = NaN，
   // 进而造成 linePositionY = NaN，文字在 Canvas 2D 上完全不可见！
@@ -102,9 +189,6 @@ export function inkText(
 
   const text = scene.add.text(Math.round(x), Math.round(y), content, textStyle)
   text.setOrigin(originX, originY)
-  if (wrapWidth !== undefined) {
-    text.setWordWrapWidth(wrapWidth, true)
-  }
   if (shadow) {
     text.setShadow(
       shadow.x ?? 0,

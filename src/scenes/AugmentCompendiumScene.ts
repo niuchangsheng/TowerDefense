@@ -3,18 +3,18 @@ import { Augment, StratagemCategory } from '@/types/augment'
 import { AUGMENT_POOL, REPEATABLE_AUGMENTS } from '@/data/augments'
 import { heroes, getHeroConfig } from '@/data/heroes'
 import { AugmentManager } from '@/core/augment/AugmentManager'
-import { AugmentSelectModal, getStratagemStyle } from '@/ui/AugmentSelectModal'
+import { AugmentSelectModal, getStratagemStyle, STRATAGEM_STYLE_MAP } from '@/ui/AugmentSelectModal'
 import { AugmentStatusModal } from '@/ui/AugmentStatusModal'
+import { WUXING_PALETTE } from '@/data/mechanics'
 import { WuXing } from '@/types'
 import {
   InkColor,
   InkText,
   INK_WUXING,
   drawPaperBackground,
-  createPanel,
+  drawCornerBrackets,
+  ShanshuiShaderHandle,
   inkText,
-  inkRule,
-  createInkButton,
   createPageBackButton,
   inkToast
 } from '@/ui/InkTheme'
@@ -32,14 +32,38 @@ export type FilterTab =
 interface TabDef {
   key: FilterTab
   title: string
+  accent: number
+  textHex: string
 }
 
+interface CardVisualRef {
+  augmentId: string
+  aug: Augment
+  y: number
+  height: number
+  drawBg: (selected: boolean, hovered: boolean) => void
+  titleTxt: Phaser.GameObjects.Text
+}
+
+const WUXING_FILTER_ORDER: Array<{ key: WuXing | 'all'; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'metal', label: '金' },
+  { key: 'water', label: '水' },
+  { key: 'wood', label: '木' },
+  { key: 'fire', label: '火' },
+  { key: 'earth', label: '土' }
+]
+
+const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥']
+
 /**
- * 【天命锦囊】专页
- * 严格遵循玩家视角第一眼信息架构：
- * 1. 第一眼：谁的 / 改什么（五行/名将徽章 + 《锦囊名》 + 【四字词头】）
- * 2. 第二眼：选了有多爽（1句精炼核心效果 + 醒目数值胶囊 Tag）
- * 3. 第三眼：什么时候拿最赚（契合阵容 / 最佳天时 / 专克强敌 三格速览）
+ * 【天命锦囊】典藏专页（宋明水墨长卷版）
+ *
+ * UED 核心设计：
+ * 1. 宋画长卷视觉体系：与主界面、乾坤经纬一脉相承的居中卷首题眉、宣纸矿物五色与版心暗晕；
+ * 2. 策系筛选 + 模拟拆策顶栏：7 大策系胶囊与「模拟拆策 / 已选锦囊」演练台一目了然；
+ * 3. 左栏锦囊名录卷：顺时针五行速筛 + 带水墨滑块的流畅滚轮列表 + 空态一键重置，彻底杜绝滚轮监听泄漏；
+ * 4. 右栏精解卷轴：卷首名号典故 + 【原规则 → 质变后】对照与动态数值胶囊 + 实战三格指南 + 底部相生五环/同系快切。
  */
 export default class AugmentCompendiumScene extends Phaser.Scene {
   private allAugments: Augment[] = []
@@ -52,15 +76,29 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private simAugmentManager: AugmentManager = new AugmentManager()
   private simWaveStep: number = 0
 
-  // UI 容器与组件
+  // 场景资源与容器
+  private shanshuiBg: ShanshuiShaderHandle | null = null
   private headerContainer: Phaser.GameObjects.Container | null = null
-  private bodyContainer: Phaser.GameObjects.Container | null = null
-  private tabButtons: Phaser.GameObjects.Container[] = []
-  private listContainer!: Phaser.GameObjects.Container
+  private toolbarContainer: Phaser.GameObjects.Container | null = null
+  private leftPanelContainer: Phaser.GameObjects.Container | null = null
+  private wuXingBarContainer: Phaser.GameObjects.Container | null = null
+  private listContainer: Phaser.GameObjects.Container | null = null
+  private listMaskGraphics: Phaser.GameObjects.Graphics | null = null
+  private scrollbarTrackGfx: Phaser.GameObjects.Graphics | null = null
+  private scrollbarThumbGfx: Phaser.GameObjects.Graphics | null = null
+  private detailContainer: Phaser.GameObjects.Container | null = null
+
+  // 列表滚动与卡片引用
   private listScrollY = 0
   private maxScrollLimit = 0
-  private cardContainers: Phaser.GameObjects.Container[] = []
-  private detailContainer: Phaser.GameObjects.Container | null = null
+  private listAreaBounds = { x: 66, y: 168, w: 376, h: 522 }
+  private cardRefs: CardVisualRef[] = []
+  private wheelHandler?: (
+    pointer: Phaser.Input.Pointer,
+    gameObjects: Phaser.GameObjects.GameObject[],
+    dx: number,
+    dy: number
+  ) => void
 
   constructor() {
     super({ key: 'AugmentCompendiumScene' })
@@ -71,18 +109,57 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.currentTab = 'all'
     this.selectedWuXingFilter = 'all'
     this.listScrollY = 0
+    this.maxScrollLimit = 0
     this.selectedAugmentId = data?.augmentId || this.allAugments[0]?.id || null
     this.simAugmentManager.reset()
     this.simWaveStep = 0
+    this.cardRefs = []
   }
 
   create(): void {
-    drawPaperBackground(this)
+    SoundFX.unlock()
 
-    this.renderHeader()
-    this.renderStratagemBody()
+    this.events.once('shutdown', () => {
+      if (this.wheelHandler) {
+        this.input.off('wheel', this.wheelHandler)
+        this.wheelHandler = undefined
+      }
+      if (this.listMaskGraphics) {
+        this.listMaskGraphics.destroy()
+        this.listMaskGraphics = null
+      }
+      this.shanshuiBg?.destroy()
+      this.shanshuiBg = null
+    })
 
+    const width = this.cameras.main.width
+    const height = this.cameras.main.height
+
+    // 1. 宣纸底纹 + GLSL 水墨山水长卷
+    this.shanshuiBg = drawPaperBackground(this, {
+      preset: 'scroll',
+      seed: 2028,
+      includeAccents: true
+    })
+
+    // 2. 长卷边缘柔晕与版心细线
+    this.createScrollFrame(width, height)
+
+    // 3. 居中卷首题眉
+    this.createHeader(width)
+
+    // 4. 策系筛选与模拟演练顶栏
+    this.renderToolbar(width)
+
+    // 5. 左侧锦囊名录卷（一次性挂载唯一滚轮事件）
+    this.buildLeftListShell(width, height)
+
+    // 6. 右侧锦囊精解卷轴
+    this.filterAndRenderList()
+
+    // 7. 标准水墨返回按钮
     createPageBackButton(this, () => {
+      SoundFX.stamp(0.4)
       try {
         this.scene.start('TitleScene')
       } catch (err) {
@@ -91,152 +168,317 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     })
   }
 
-  private renderHeader(): void {
+  // ==================== 1. 长卷底框与卷首题眉 ====================
+
+  private createScrollFrame(width: number, height: number): void {
+    const g = this.add.graphics()
+    g.setDepth(2)
+
+    const topBands = [
+      { h: 36, a: 0.04 },
+      { h: 20, a: 0.03 },
+      { h: 8, a: 0.03 }
+    ]
+    topBands.forEach((b) => {
+      g.fillStyle(0x463a28, b.a)
+      g.fillRect(0, 0, width, b.h)
+      g.fillRect(0, height - b.h, width, b.h)
+    })
+
+    const marginX = Math.round((width - 1188) / 2)
+    g.lineStyle(1, InkColor.ink, 0.07)
+    g.lineBetween(marginX, 18, marginX, height - 18)
+    g.lineBetween(width - marginX, 18, width - marginX, height - 18)
+  }
+
+  private createHeader(width: number): void {
     if (this.headerContainer) {
       this.headerContainer.destroy()
     }
-    this.headerContainer = this.add.container(0, 0)
+    const centerX = Math.round(width / 2)
+    this.headerContainer = this.add.container(centerX, 38)
+    this.headerContainer.setDepth(10)
 
-    const titleObj = inkText(this, 32, 40, '天命锦囊', {
-      size: 30,
+    const sealSize = 32
+    const titleText = inkText(this, 0, -1, '天 命 锦 囊', {
+      size: 26,
       color: InkText.strong,
-      bold: true
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
-    const sealRect = this.add.rectangle(32 + titleObj.width + 16, 40, 14, 14, InkColor.cinnabar)
-    const subObj = inkText(this, 32 + titleObj.width + 32, 40, '· 五大策系 · 30卷三国奇谋一览', {
-      size: 15,
-      color: InkText.faint
+    const subText = inkText(this, 0, 1, '五大典故策系 · 三十卷三国奇谋', {
+      size: 13,
+      color: InkText.faint,
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
-    const rule = inkRule(this, null, 32, 68, this.cameras.main.width - 64, 0.4)
 
-    this.headerContainer.add([titleObj, sealRect, subObj, rule])
+    const gapSeal = 12
+    const gapSep = 16
+    const totalW = sealSize + gapSeal + titleText.width + gapSep * 2 + 1 + subText.width
+    const startX = Math.round(-totalW / 2)
+
+    const sealG = this.add.graphics()
+    sealG.fillStyle(InkColor.cinnabar, 0.95)
+    sealG.fillRoundedRect(startX, -16, sealSize, sealSize, 4)
+    sealG.lineStyle(1.2, 0xf8f3e6, 0.78)
+    sealG.strokeRoundedRect(startX + 3, -13, sealSize - 6, sealSize - 6, 2)
+
+    const sealText = inkText(this, Math.round(startX + sealSize / 2), 0, '策', {
+      size: 17,
+      color: '#fdfaf3',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+
+    titleText.setX(Math.round(startX + sealSize + gapSeal))
+    const sepX = Math.round(titleText.x + titleText.width + gapSep)
+    subText.setX(sepX + gapSep)
+
+    const decoG = this.add.graphics()
+    decoG.lineStyle(1.2, InkColor.inkFaint, 0.4)
+    decoG.lineBetween(sepX, -9, sepX, 9)
+
+    decoG.lineStyle(1, InkColor.ink, 0.2)
+    decoG.lineBetween(-574, 26, -12, 26)
+    decoG.lineBetween(12, 26, 574, 26)
+    decoG.lineStyle(0.8, 0xa0782f, 0.34)
+    decoG.lineBetween(-420, 29, -16, 29)
+    decoG.lineBetween(16, 29, 420, 29)
+
+    decoG.fillStyle(0xa0782f, 0.75)
+    decoG.fillPoints(
+      [
+        { x: 0, y: 22 },
+        { x: 5, y: 26 },
+        { x: 0, y: 30 },
+        { x: -5, y: 26 }
+      ],
+      true
+    )
+
+    this.headerContainer.add([sealG, sealText, titleText, subText, decoG])
   }
 
-  private renderStratagemBody(): void {
-    this.tabButtons.forEach(b => b.destroy())
-    this.tabButtons = []
-    this.cardContainers = []
-    if (this.detailContainer) {
-      this.detailContainer.destroy()
-      this.detailContainer = null
-    }
-    if (this.bodyContainer) {
-      this.bodyContainer.destroy()
-      this.bodyContainer = null
-    }
+  // ==================== 2. 策系筛选栏 + 模拟演练台 ====================
 
-    this.bodyContainer = this.add.container(0, 0)
-
-    const height = this.cameras.main.height
-    this.renderTabs()
-    this.renderListPanel(height)
-    this.renderDetailPanel()
-    if (this.selectedAugmentId) {
-      this.selectAugment(this.selectedAugmentId)
+  private renderToolbar(width: number): void {
+    if (this.toolbarContainer) {
+      this.toolbarContainer.destroy()
     }
-  }
+    this.toolbarContainer = this.add.container(0, 0)
+    this.toolbarContainer.setDepth(10)
 
-  private renderTabs(): void {
+    const leftEdge = Math.round((width - 1148) / 2) // 66
+    const rightEdge = leftEdge + 1148 // 1214
+    const barY = 92
+
     const tabs: TabDef[] = [
-      { key: 'all', title: '全部' },
-      { key: '五行异变策', title: '五行异变' },
-      { key: '相生连环策', title: '相生连环' },
-      { key: '攻防逆转策', title: '攻防逆转' },
-      { key: '奇谋战法策', title: '奇谋战法' },
-      { key: '观星借天策', title: '观星借天' },
-      { key: 'repeatable', title: '无尽精进' }
+      { key: 'all', title: '全部', accent: InkColor.cinnabar, textHex: InkText.cinnabar },
+      {
+        key: '五行异变策',
+        title: '五行异变',
+        accent: STRATAGEM_STYLE_MAP['五行异变策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['五行异变策'].text
+      },
+      {
+        key: '相生连环策',
+        title: '相生连环',
+        accent: STRATAGEM_STYLE_MAP['相生连环策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['相生连环策'].text
+      },
+      {
+        key: '攻防逆转策',
+        title: '攻防逆转',
+        accent: STRATAGEM_STYLE_MAP['攻防逆转策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['攻防逆转策'].text
+      },
+      {
+        key: '奇谋战法策',
+        title: '奇谋战法',
+        accent: STRATAGEM_STYLE_MAP['奇谋战法策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['奇谋战法策'].text
+      },
+      {
+        key: '观星借天策',
+        title: '观星借天',
+        accent: STRATAGEM_STYLE_MAP['观星借天策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['观星借天策'].text
+      },
+      {
+        key: 'repeatable',
+        title: '无尽精进',
+        accent: STRATAGEM_STYLE_MAP['无尽精进策'].stroke,
+        textHex: STRATAGEM_STYLE_MAP['无尽精进策'].text
+      }
     ]
 
-    let tabX = 32
-    const tabY = 92
+    let tabX = leftEdge
     const tabGap = 8
-
-    this.tabButtons.forEach(btn => btn.destroy())
-    this.tabButtons = []
 
     for (const tab of tabs) {
       const isActive = this.currentTab === tab.key
       const count = this.getTabCount(tab.key)
-      const label = `${tab.title} (${count})`
-      const btnW = tab.key === 'all' ? 88 : 114
+      const label = `${tab.title} ${count}`
 
-      const btn = createInkButton(this, Math.round(tabX + btnW / 2), tabY, btnW, 30, label, {
-        fill: isActive ? InkColor.cinnabar : InkColor.paperDeep,
-        hoverFill: isActive ? 0xb53a32 : InkColor.paperPanel,
-        textColor: isActive ? InkText.paper : InkText.ink,
-        fontSize: 12,
-        stroke: isActive ? 0xd4af37 : InkColor.inkFaint,
-        onClick: () => {
-          if (this.currentTab === tab.key) return
-          SoundFX.thud(0.15)
-          this.currentTab = tab.key
-          this.listScrollY = 0
-          this.renderTabs()
-          this.filterAndRenderList()
-        }
+      const txt = inkText(this, 0, 0, label, {
+        size: 12,
+        color: isActive ? '#fbf7ee' : InkText.strong,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
       })
 
-      this.tabButtons.push(btn)
-      tabX += btnW + tabGap
-    }
+      const hasDot = tab.key !== 'all'
+      const pillW = Math.round(txt.width + (hasDot ? 28 : 20))
+      const pillH = 30
+      const cx = Math.round(tabX + pillW / 2)
 
-    // 右侧：模拟三选一与已选构筑
-    const simPickedCount = this.simAugmentManager.getActiveAugments().length
+      const btn = this.add.container(cx, barY)
+      const bg = this.add.graphics()
 
-    const simDrawBtn = createInkButton(
-      this,
-      1088,
-      tabY,
-      128,
-      30,
-      '模拟拆策',
-      {
-        fill: 0x8a5a14,
-        hoverFill: 0xa06b1e,
-        textColor: '#fdfbf7',
-        fontSize: 12,
-        stroke: 0xd4af37,
-        onClick: () => this.openSimulateDraftModal()
-      }
-    )
-
-    const simStatusBtn = createInkButton(
-      this,
-      1204,
-      tabY,
-      88,
-      30,
-      `已选(${simPickedCount})`,
-      {
-        fill: InkColor.paperPanel,
-        hoverFill: InkColor.paperDeep,
-        textColor: InkText.strong,
-        fontSize: 12,
-        stroke: InkColor.ink,
-        onClick: () => {
-          SoundFX.thud(0.2)
-          new AugmentStatusModal(
-            this,
-            this.simAugmentManager,
-            () => {
-              this.renderTabs()
-            },
-            () => {
-              this.simAugmentManager.reset()
-              this.simWaveStep = 0
-              this.renderTabs()
-              inkToast(this, '已清空已选锦囊，可重新模拟三选一', 96)
-            }
-          )
+      const drawTabBg = (hovered: boolean) => {
+        bg.clear()
+        if (isActive) {
+          bg.fillStyle(tab.accent, 0.96)
+          bg.fillRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 5)
+          bg.lineStyle(1.2, 0xf8f3e6, 0.55)
+          bg.strokeRoundedRect(-pillW / 2 + 2, -pillH / 2 + 2, pillW - 4, pillH - 4, 3.5)
+        } else {
+          bg.fillStyle(hovered ? 0xf6f0e3 : InkColor.paperPanel, hovered ? 0.95 : 0.8)
+          bg.fillRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 5)
+          bg.lineStyle(1.1, hovered ? tab.accent : InkColor.inkFaint, hovered ? 0.85 : 0.38)
+          bg.strokeRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 5)
+        }
+        if (hasDot) {
+          bg.fillStyle(isActive ? 0xfbf7ee : tab.accent, isActive ? 0.9 : 0.9)
+          bg.fillCircle(Math.round(-pillW / 2 + 11), 0, 3.2)
         }
       }
-    )
+      drawTabBg(false)
 
-    this.tabButtons.push(simDrawBtn, simStatusBtn)
+      if (hasDot) {
+        txt.setX(4)
+      }
+
+      const hit = this.add.zone(0, 0, pillW, pillH).setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => {
+        if (!isActive) {
+          drawTabBg(true)
+          txt.setColor(tab.textHex)
+        }
+      })
+      hit.on('pointerout', () => {
+        if (!isActive) {
+          drawTabBg(false)
+          txt.setColor(InkText.strong)
+        }
+      })
+      hit.on('pointerdown', () => {
+        if (this.currentTab === tab.key) return
+        SoundFX.stamp(0.28)
+        this.currentTab = tab.key
+        this.listScrollY = 0
+        this.renderToolbar(width)
+        this.filterAndRenderList()
+      })
+
+      btn.add([bg, txt, hit])
+      this.toolbarContainer.add(btn)
+      tabX += pillW + tabGap
+    }
+
+    // 右侧演练台操作按钮（自右向左齐边排布）
+    const simPickedCount = this.simAugmentManager.getActiveAugments().length
+
+    // 1. 已选构筑按钮
+    const statusLabel = simPickedCount > 0 ? `已选构筑 (${simPickedCount})` : '已选构筑 (0)'
+    const statusTxt = inkText(this, 0, 0, statusLabel, {
+      size: 12,
+      color: simPickedCount > 0 ? InkText.cinnabar : InkText.strong,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const statusW = Math.round(Math.max(106, statusTxt.width + 22))
+    const statusCx = Math.round(rightEdge - statusW / 2)
+    const statusBtn = this.add.container(statusCx, barY)
+    const statusBg = this.add.graphics()
+    const drawStatusBg = (hovered: boolean) => {
+      statusBg.clear()
+      statusBg.fillStyle(hovered ? 0xf6f0e3 : InkColor.paperPanel, 0.94)
+      statusBg.fillRoundedRect(-statusW / 2, -15, statusW, 30, 5)
+      statusBg.lineStyle(
+        1.2,
+        simPickedCount > 0 || hovered ? InkColor.cinnabar : InkColor.inkFaint,
+        simPickedCount > 0 || hovered ? 0.85 : 0.48
+      )
+      statusBg.strokeRoundedRect(-statusW / 2, -15, statusW, 30, 5)
+    }
+    drawStatusBg(false)
+    const statusHit = this.add.zone(0, 0, statusW, 30).setInteractive({ useHandCursor: true })
+    statusHit.on('pointerover', () => drawStatusBg(true))
+    statusHit.on('pointerout', () => drawStatusBg(false))
+    statusHit.on('pointerdown', () => {
+      SoundFX.thud(0.2)
+      new AugmentStatusModal(
+        this,
+        this.simAugmentManager,
+        () => {
+          this.renderToolbar(width)
+        },
+        () => {
+          this.simAugmentManager.reset()
+          this.simWaveStep = 0
+          this.renderToolbar(width)
+          inkToast(this, '已清空已选锦囊，可重新模拟三选一', 96)
+        }
+      )
+    })
+    statusBtn.add([statusBg, statusTxt, statusHit])
+
+    // 2. 模拟拆策按钮（泥金鎏边印钮 + 矢量锦囊微标）
+    const simW = 114
+    const simCx = Math.round(statusCx - statusW / 2 - 10 - simW / 2)
+    const simBtn = this.add.container(simCx, barY)
+    const simBg = this.add.graphics()
+    const drawSimBg = (hovered: boolean) => {
+      simBg.clear()
+      simBg.fillStyle(hovered ? 0xa37820 : 0x8f6b18, 0.96)
+      simBg.fillRoundedRect(-simW / 2, -15, simW, 30, 5)
+      simBg.lineStyle(1.1, 0xf6e6be, 0.72)
+      simBg.strokeRoundedRect(-simW / 2 + 2, -13, simW - 4, 26, 3.5)
+
+      // 小型锦囊矢量微标
+      const ix = -36
+      simBg.lineStyle(1.3, 0xfbf7ee, 0.95)
+      simBg.strokeRoundedRect(ix - 5, -4, 10, 10, 3)
+      simBg.lineBetween(ix - 3, -4, ix - 4, -7)
+      simBg.lineBetween(ix + 3, -4, ix + 4, -7)
+      simBg.lineBetween(ix - 4, -7, ix + 4, -7)
+    }
+    drawSimBg(false)
+    const simTxt = inkText(this, 8, 0, '模拟拆策', {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const simHit = this.add.zone(0, 0, simW, 30).setInteractive({ useHandCursor: true })
+    simHit.on('pointerover', () => drawSimBg(true))
+    simHit.on('pointerout', () => drawSimBg(false))
+    simHit.on('pointerdown', () => this.openSimulateDraftModal(width))
+    simBtn.add([simBg, simTxt, simHit])
+
+    this.toolbarContainer.add([statusBtn, simBtn])
   }
 
   public getTabCount(tab: FilterTab): number {
-    return this.allAugments.filter(a => this.matchesTab(a, tab)).length
+    return this.allAugments.filter((a) => this.matchesTab(a, tab)).length
   }
 
   public matchesTab(a: Augment, tab: FilterTab): boolean {
@@ -264,11 +506,8 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * 开启局内三选一拆锦囊模拟演练
-   */
-  private openSimulateDraftModal(): void {
-    SoundFX.stamp(0.3)
+  private openSimulateDraftModal(width: number): void {
+    SoundFX.stamp(0.32)
     const simWaves = [1, 4, 7, 10, 13]
     const currentWave = simWaves[this.simWaveStep % simWaves.length]
 
@@ -279,7 +518,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
 
     this.simAugmentManager.grantInstantStratagem()
-    const deployedHeroIds = heroes.map(h => h.id)
+    const deployedHeroIds = heroes.map((h) => h.id)
     const deployedWuXing: WuXing[] = ['metal', 'wood', 'water', 'fire', 'earth']
 
     new AugmentSelectModal(
@@ -287,10 +526,10 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       this.simAugmentManager,
       deployedHeroIds,
       deployedWuXing,
-      selected => {
+      (selected) => {
         this.simWaveStep++
-        this.selectAugment(selected.id)
-        this.renderTabs()
+        this.selectAugment(selected.id, true)
+        this.renderToolbar(width)
         inkToast(
           this,
           `已选《${selected.name}》（Wave ${currentWave} · ${this.simAugmentManager.getActiveAugments().length}/5）`,
@@ -298,100 +537,199 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
         )
       },
       () => {
-        this.renderTabs()
-      }
+        this.renderToolbar(width)
+      },
+      { backdropAlpha: 0.62 }
     )
   }
 
-  private renderListPanel(height: number): void {
-    const listX = 32
-    const listY = 120
-    const listW = 384
-    const listH = height - listY - 24
+  // ==================== 3. 左栏：锦囊名录卷（五行速筛 + 可滚列表 + 水墨滑块） ====================
 
-    const listPanel = createPanel(this, listX, listY, listW, listH, {
-      alpha: 0.55,
-      strokeWidth: 1.5
-    })
-    if (this.bodyContainer) this.bodyContainer.add(listPanel)
+  private buildLeftListShell(width: number, height: number): void {
+    const leftX = Math.round((width - 1148) / 2) // 66
+    const listY = 122
+    const listW = 376
+    const listH = height - listY - 22 // 576
 
-    // 列表顶部五行快速筛选栏
-    const headerBar = this.add.container(listX, listY)
-    const headerBg = this.add.rectangle(listW / 2, 20, listW - 4, 36, InkColor.paperDeep, 0.7)
-    headerBg.setStrokeStyle(1, InkColor.inkFaint, 0.3)
-    const headerLbl = inkText(this, 14, 20, '五行：', {
-      size: 12,
-      color: InkText.strong,
-      bold: true
-    })
-    headerBar.add([headerBg, headerLbl])
+    this.leftPanelContainer = this.add.container(leftX, listY)
+    this.leftPanelContainer.setDepth(10)
 
-    const wxFilters: { key: WuXing | 'all'; label: string }[] = [
-      { key: 'all', label: '全部' },
-      { key: 'metal', label: '金' },
-      { key: 'wood', label: '木' },
-      { key: 'water', label: '水' },
-      { key: 'fire', label: '火' },
-      { key: 'earth', label: '土' }
-    ]
+    const panelBg = this.add.graphics()
+    panelBg.fillStyle(0xf3ede1, 0.93)
+    panelBg.fillRoundedRect(0, 0, listW, listH, 6)
+    panelBg.lineStyle(1.3, InkColor.inkFaint, 0.44)
+    panelBg.strokeRoundedRect(0, 0, listW, listH, 6)
+    drawCornerBrackets(panelBg, 5, 5, listW - 10, listH - 10, 10, 0x8f7a5a, 0.45)
 
-    let fx = 64
-    for (const wf of wxFilters) {
-      const isAct = this.selectedWuXingFilter === wf.key
-      const wxTheme = wf.key !== 'all' ? INK_WUXING[wf.key] : null
-      const pillW = wf.key === 'all' ? 48 : 42
-      const pill = createInkButton(this, Math.round(fx + pillW / 2), 20, pillW, 24, wf.label, {
-        fill: isAct ? InkColor.cinnabar : wxTheme ? wxTheme.fill : InkColor.paperPanel,
-        hoverFill: isAct ? 0xb53a32 : InkColor.paper,
-        textColor: isAct ? '#ffffff' : wxTheme ? wxTheme.text : InkText.ink,
-        fontSize: 12,
-        stroke: isAct ? 0xd4af37 : wxTheme ? wxTheme.border : InkColor.inkFaint,
-        onClick: () => {
-          SoundFX.thud(0.15)
-          this.selectedWuXingFilter = wf.key
-          this.listScrollY = 0
-          this.renderStratagemBody()
-        }
-      })
-      headerBar.add(pill)
-      fx += pillW + 8
+    // 顶部五行筛选条底板
+    panelBg.fillStyle(InkColor.paperDeep, 0.72)
+    panelBg.fillRoundedRect(1, 1, listW - 2, 42, { tl: 6, tr: 6, bl: 0, br: 0 })
+    panelBg.lineStyle(1, InkColor.inkFaint, 0.28)
+    panelBg.lineBetween(1, 43, listW - 1, 43)
+    this.leftPanelContainer.add(panelBg)
+
+    // 五行筛选按钮容器
+    this.wuXingBarContainer = this.add.container(0, 0)
+    this.leftPanelContainer.add(this.wuXingBarContainer)
+    this.renderWuXingFilterBar(listW)
+
+    // 列表滚动视口与几何遮罩
+    const scrollTopY = listY + 46
+    const scrollViewH = listH - 52
+    this.listAreaBounds = { x: leftX, y: scrollTopY, w: listW, h: scrollViewH }
+
+    if (this.listMaskGraphics) {
+      this.listMaskGraphics.destroy()
     }
-    if (this.bodyContainer) this.bodyContainer.add(headerBar)
+    this.listMaskGraphics = this.make.graphics({ x: 0, y: 0 })
+    this.listMaskGraphics.fillStyle(0xffffff, 1)
+    this.listMaskGraphics.fillRect(leftX + 2, scrollTopY, listW - 12, scrollViewH)
+    const mask = this.listMaskGraphics.createGeometryMask()
 
-    const scrollTopY = listY + 40
-    const scrollViewH = listH - 42
-
-    const maskG = this.make.graphics({ x: 0, y: 0 })
-    maskG.fillRect(listX + 2, scrollTopY, listW - 4, scrollViewH)
-    const mask = maskG.createGeometryMask()
-
-    this.listContainer = this.add.container(listX, scrollTopY)
+    this.listContainer = this.add.container(leftX, scrollTopY)
+    this.listContainer.setDepth(11)
     this.listContainer.setMask(mask)
-    if (this.bodyContainer) this.bodyContainer.add(this.listContainer)
 
-    this.input.on(
-      'wheel',
-      (_pointer: Phaser.Input.Pointer, _gameObjects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
-        if (this.maxScrollLimit <= 0) return
-        const px = _pointer.x
-        const py = _pointer.y
-        if (px < listX || px > listX + listW || py < scrollTopY || py > scrollTopY + scrollViewH) return
-        this.listScrollY = Phaser.Math.Clamp(this.listScrollY - dy * 0.7, -this.maxScrollLimit, 0)
-        this.tweens.killTweensOf(this.listContainer)
-        this.tweens.add({
-          targets: this.listContainer,
-          y: scrollTopY + this.listScrollY,
-          duration: 120,
-          ease: 'Sine.easeOut'
-        })
+    // 右侧纤细水墨滚动条轨道 + 滑块
+    this.scrollbarTrackGfx = this.add.graphics()
+    this.scrollbarThumbGfx = this.add.graphics()
+    this.leftPanelContainer.add([this.scrollbarTrackGfx, this.scrollbarThumbGfx])
+
+    // 唯一滚轮监听（绝不重复绑定）
+    if (this.wheelHandler) {
+      this.input.off('wheel', this.wheelHandler)
+    }
+    this.wheelHandler = (
+      pointer: Phaser.Input.Pointer,
+      _gameObjects: Phaser.GameObjects.GameObject[],
+      _dx: number,
+      dy: number
+    ) => {
+      if (this.maxScrollLimit <= 0 || !this.listContainer) return
+      const b = this.listAreaBounds
+      if (pointer.x < b.x || pointer.x > b.x + b.w || pointer.y < b.y || pointer.y > b.y + b.h) {
+        return
       }
-    )
+      this.scrollListTo(this.listScrollY - dy * 0.72, true)
+    }
+    this.input.on('wheel', this.wheelHandler)
+  }
 
-    this.filterAndRenderList()
+  private renderWuXingFilterBar(listW: number): void {
+    if (!this.wuXingBarContainer) return
+    this.wuXingBarContainer.removeAll(true)
+
+    let fx = 12
+    const fy = 22
+
+    for (const wf of WUXING_FILTER_ORDER) {
+      const isAct = this.selectedWuXingFilter === wf.key
+      const pal = wf.key !== 'all' ? WUXING_PALETTE[wf.key] : null
+      const pillW = wf.key === 'all' ? 46 : 36
+      const pillH = 24
+      const cx = Math.round(fx + pillW / 2)
+
+      const btn = this.add.container(cx, fy)
+      const bg = this.add.graphics()
+
+      const drawPill = (hovered: boolean) => {
+        bg.clear()
+        if (isAct) {
+          bg.fillStyle(pal ? pal.color : InkColor.cinnabar, 0.96)
+          bg.fillRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 4)
+        } else {
+          bg.fillStyle(hovered ? (pal ? pal.lightBg : 0xf7f2e7) : 0xf4eee2, 0.94)
+          bg.fillRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 4)
+          bg.lineStyle(1, pal ? pal.border : InkColor.inkFaint, hovered ? 0.9 : 0.45)
+          bg.strokeRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, 4)
+        }
+      }
+      drawPill(false)
+
+      const txt = inkText(this, 0, 0, wf.label, {
+        size: 12,
+        color: isAct ? '#fbf7ee' : pal ? pal.hex : InkText.strong,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+
+      const hit = this.add.zone(0, 0, pillW, pillH).setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => {
+        if (!isAct) drawPill(true)
+      })
+      hit.on('pointerout', () => {
+        if (!isAct) drawPill(false)
+      })
+      hit.on('pointerdown', () => {
+        if (this.selectedWuXingFilter === wf.key) return
+        SoundFX.thud(0.15)
+        this.selectedWuXingFilter = wf.key
+        this.listScrollY = 0
+        this.renderWuXingFilterBar(listW)
+        this.filterAndRenderList()
+      })
+
+      btn.add([bg, txt, hit])
+      this.wuXingBarContainer.add(btn)
+      fx += pillW + 6
+    }
+
+    // 右侧实时卷数统计（稍后在 filterAndRenderList 更新）
+    const countTxt = inkText(this, listW - 12, fy, '', {
+      size: 12,
+      color: InkText.faint,
+      bold: true,
+      originX: 1,
+      originY: 0.5
+    })
+    countTxt.setName('wxCountTxt')
+    this.wuXingBarContainer.add(countTxt)
+  }
+
+  private scrollListTo(targetScrollY: number, animate: boolean): void {
+    if (!this.listContainer) return
+    this.listScrollY = Phaser.Math.Clamp(Math.round(targetScrollY), -this.maxScrollLimit, 0)
+    const destY = Math.round(this.listAreaBounds.y + this.listScrollY)
+
+    this.tweens.killTweensOf(this.listContainer)
+    if (animate) {
+      this.tweens.add({
+        targets: this.listContainer,
+        y: destY,
+        duration: 110,
+        ease: 'Cubic.easeOut'
+      })
+    } else {
+      this.listContainer.setY(destY)
+    }
+    this.updateScrollbar()
+  }
+
+  private updateScrollbar(): void {
+    if (!this.scrollbarTrackGfx || !this.scrollbarThumbGfx) return
+    this.scrollbarTrackGfx.clear()
+    this.scrollbarThumbGfx.clear()
+
+    if (this.maxScrollLimit <= 0) return
+
+    const trackX = this.listAreaBounds.w - 9
+    const trackTop = 52
+    const trackH = this.listAreaBounds.h - 12
+    const totalContentH = this.listAreaBounds.h + this.maxScrollLimit
+    const thumbH = Math.max(36, Math.round((this.listAreaBounds.h / totalContentH) * trackH))
+    const progress = Math.abs(this.listScrollY) / this.maxScrollLimit
+    const thumbY = Math.round(trackTop + progress * (trackH - thumbH))
+
+    this.scrollbarTrackGfx.fillStyle(InkColor.inkFaint, 0.14)
+    this.scrollbarTrackGfx.fillRoundedRect(trackX, trackTop, 4, trackH, 2)
+
+    this.scrollbarThumbGfx.fillStyle(0x8f7a5a, 0.68)
+    this.scrollbarThumbGfx.fillRoundedRect(trackX, thumbY, 4, thumbH, 2)
   }
 
   private filterAndRenderList(): void {
-    this.filteredAugments = this.allAugments.filter(a => {
+    this.filteredAugments = this.allAugments.filter((a) => {
       if (!this.matchesTab(a, this.currentTab)) return false
       if (this.selectedWuXingFilter !== 'all') {
         return Boolean(a.wuXingRequirement && a.wuXingRequirement.includes(this.selectedWuXingFilter))
@@ -399,45 +737,111 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       return true
     })
 
-    this.cardContainers.forEach(c => c.destroy())
-    this.cardContainers = []
+    // 刷新左侧卷数显示
+    const countTxt = this.wuXingBarContainer?.getByName('wxCountTxt') as
+      | Phaser.GameObjects.Text
+      | undefined
+    if (countTxt) {
+      countTxt.setText(`${this.filteredAugments.length} 卷`)
+    }
+
     if (!this.listContainer) return
     this.listContainer.removeAll(true)
+    this.cardRefs = []
+    this.listScrollY = 0
+    this.listContainer.setY(this.listAreaBounds.y)
 
-    const cardW = 364
-    const cardH = 68
+    if (this.filteredAugments.length === 0) {
+      this.maxScrollLimit = 0
+      this.updateScrollbar()
+      this.renderEmptyListState()
+      this.selectedAugmentId = null
+      this.renderDetailPanel()
+      return
+    }
+
+    const cardW = this.listAreaBounds.w - 28 // 348px，为右侧滑块留足空隙
+    const cardH = 72
     const gap = 8
     const padX = 10
     const padY = 8
 
     let currentY = padY
-
-    for (let i = 0; i < this.filteredAugments.length; i++) {
-      const aug = this.filteredAugments[i]
-      const card = this.createAugmentCard(padX, currentY, cardW, cardH, aug)
-      this.listContainer.add(card)
-      this.cardContainers.push(card)
+    for (const aug of this.filteredAugments) {
+      const { container, ref } = this.createAugmentCard(padX, currentY, cardW, cardH, aug)
+      this.listContainer.add(container)
+      this.cardRefs.push(ref)
       currentY += cardH + gap
     }
 
     const totalHeight = currentY + padY
-    const viewHeight = this.cameras.main.height - 120 - 24 - 42
-    this.maxScrollLimit = Math.max(0, totalHeight - viewHeight)
+    this.maxScrollLimit = Math.max(0, totalHeight - this.listAreaBounds.h)
+    this.updateScrollbar()
 
-    if (!this.filteredAugments.some(a => a.id === this.selectedAugmentId)) {
-      if (this.filteredAugments[0]) {
-        this.selectAugment(this.filteredAugments[0].id)
-      }
+    if (!this.filteredAugments.some((a) => a.id === this.selectedAugmentId)) {
+      this.selectAugment(this.filteredAugments[0].id, false)
     } else if (this.selectedAugmentId) {
       this.refreshCardHighlight(this.selectedAugmentId)
+      this.renderDetailPanel()
     }
   }
 
+  private renderEmptyListState(): void {
+    if (!this.listContainer) return
+    const cx = Math.round((this.listAreaBounds.w - 10) / 2)
+    const cy = Math.round(this.listAreaBounds.h / 2 - 20)
+
+    const msg = inkText(this, cx, cy, '当前策系与五行筛选暂无匹配锦囊', {
+      size: 13,
+      color: InkText.faint,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+
+    const btnW = 112
+    const btnH = 30
+    const resetBtn = this.add.container(cx, cy + 38)
+    const bg = this.add.graphics()
+    const drawReset = (hovered: boolean) => {
+      bg.clear()
+      bg.fillStyle(hovered ? InkColor.cinnabar : InkColor.paperDeep, 0.94)
+      bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 4)
+      bg.lineStyle(1.1, InkColor.cinnabar, 0.8)
+      bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 4)
+    }
+    drawReset(false)
+
+    const txt = inkText(this, 0, 0, '重置全部筛选', {
+      size: 12,
+      color: InkText.cinnabar,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const hit = this.add.zone(0, 0, btnW, btnH).setInteractive({ useHandCursor: true })
+    hit.on('pointerover', () => {
+      drawReset(true)
+      txt.setColor('#fbf7ee')
+    })
+    hit.on('pointerout', () => {
+      drawReset(false)
+      txt.setColor(InkText.cinnabar)
+    })
+    hit.on('pointerdown', () => {
+      SoundFX.stamp(0.28)
+      this.currentTab = 'all'
+      this.selectedWuXingFilter = 'all'
+      this.renderToolbar(this.cameras.main.width)
+      this.renderWuXingFilterBar(this.listAreaBounds.w)
+      this.filterAndRenderList()
+    })
+    resetBtn.add([bg, txt, hit])
+    this.listContainer.add([msg, resetBtn])
+  }
+
   /**
-   * 极简左栏卡片：玩家第一眼只看 3 件事
-   * 1. 《锦囊名称》 + 【四字词头】
-   * 2. 谁能用（武将专属 / 五行标识 / 通用）
-   * 3. 1个最核心的加成亮点
+   * 极简左栏宣纸卡片（348 × 72，左 4px 矿物色条，杜绝文字拥挤与裁切）
    */
   private createAugmentCard(
     x: number,
@@ -445,402 +849,619 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     w: number,
     h: number,
     aug: Augment
-  ): Phaser.GameObjects.Container {
-    const container = this.add.container(x, y)
-    const isSelected = this.selectedAugmentId === aug.id
+  ): { container: Phaser.GameObjects.Container; ref: CardVisualRef } {
+    const container = this.add.container(Math.round(x), Math.round(y))
     const style = getStratagemStyle(aug)
+    const bg = this.add.graphics()
 
-    // 卡片底板
-    const bg = this.add.rectangle(w / 2, h / 2, w, h, isSelected ? 0xf6efe0 : style.tint, 0.96)
-    bg.setStrokeStyle(isSelected ? 2.2 : 1, isSelected ? InkColor.cinnabar : style.stroke, isSelected ? 1 : 0.65)
-    bg.setInteractive({ useHandCursor: true })
-    container.add(bg)
+    const drawBg = (selected: boolean, hovered: boolean) => {
+      bg.clear()
+      const fill = selected ? 0xfcf8ef : hovered ? 0xf8f3e8 : 0xf5efe3
+      bg.fillStyle(fill, 0.97)
+      bg.fillRoundedRect(0, 0, w, h, 5)
+      bg.lineStyle(
+        selected ? 1.8 : hovered ? 1.3 : 1.0,
+        selected ? InkColor.cinnabar : hovered ? style.stroke : InkColor.inkFaint,
+        selected ? 0.95 : hovered ? 0.72 : 0.32
+      )
+      bg.strokeRoundedRect(0, 0, w, h, 5)
 
-    // 左侧策系印色竖条
-    const colorBar = this.add.rectangle(3, h / 2, 5, h - 8, style.stroke, 0.95)
-    container.add(colorBar)
-
-    // 第一行：大字锦囊名 + 四字词头 + 右上角契合标签
-    const nameTxt = inkText(this, 14, 22, `《${aug.name}》`, {
-      size: 16,
-      color: InkText.strong,
-      bold: true
-    })
-    container.add(nameTxt)
-
-    if (aug.mechanismTitle) {
-      const shortMech = aug.mechanismTitle.replace(/·[^】]+】$/, '】')
-      const mechTxt = inkText(this, 14 + nameTxt.width + 6, 22, shortMech, {
-        size: 12,
-        color: InkText.cinnabar,
-        bold: true
-      })
-      container.add(mechTxt)
+      // 左侧 4px 策系矿物色条
+      bg.fillStyle(selected ? InkColor.cinnabar : style.stroke, 0.94)
+      bg.fillRoundedRect(0, 0, 4, h, { tl: 5, bl: 5, tr: 0, br: 0 })
     }
 
-    const affinTag = this.getShortAffinityTag(aug)
-    const affinRight = inkText(this, w - 12, 22, affinTag, {
+    const isSelected = this.selectedAugmentId === aug.id
+    drawBg(isSelected, false)
+    container.add(bg)
+
+    // 第一行：锦囊名 + 右对齐契合小牌
+    const titleTxt = inkText(this, 14, 22, aug.name, {
+      size: 15,
+      color: isSelected ? InkText.cinnabar : InkText.strong,
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+
+    const affinLabel = this.getCompactAffinityTag(aug)
+    const affinTxt = inkText(this, w - 16, 22, affinLabel, {
       size: 12,
       color: style.text,
       bold: true,
-      originX: 1
+      originX: 1,
+      originY: 0.5
     })
-    container.add(affinRight)
+    const affinW = Math.round(affinTxt.width + 14)
+    const affinBg = this.add.graphics()
+    affinBg.fillStyle(style.tint, 0.95)
+    affinBg.fillRoundedRect(w - 9 - affinW, 12, affinW, 20, 3)
+    affinBg.lineStyle(0.9, style.stroke, 0.42)
+    affinBg.strokeRoundedRect(w - 9 - affinW, 12, affinW, 20, 3)
 
-    // 第二行：一句话精炼效果预览
-    const oneLiner = this.getOneLineHighlight(aug)
-    const subTxt = inkText(this, 16, 48, oneLiner, {
+    // 第二行：四字词头 + 一句话精炼亮点（按剩余可用宽度严格裁切防溢出）
+    const shortMech = this.getShortMechanismTag(aug)
+    const mechTxt = inkText(this, 14, 49, shortMech, {
       size: 12,
-      color: InkText.ink
-    })
-    container.add(subTxt)
-
-    bg.on('pointerdown', () => {
-      SoundFX.thud(0.2)
-      this.selectAugment(aug.id)
+      color: style.text,
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
 
-    bg.on('pointerover', () => {
+    const highlightX = Math.round(14 + mechTxt.width + 6)
+    const remainW = Math.max(80, w - highlightX - 12)
+    const maxChars = Math.max(8, Math.floor(remainW / 12.2))
+    const rawHighlight = this.getConciseCoreEffect(aug)
+    const oneLine =
+      rawHighlight.length > maxChars ? `${rawHighlight.slice(0, maxChars - 1)}…` : rawHighlight
+
+    const subTxt = inkText(this, highlightX, 49, `· ${oneLine}`, {
+      size: 12,
+      color: InkText.faint,
+      originX: 0,
+      originY: 0.5
+    })
+
+    const hit = this.add
+      .zone(Math.round(w / 2), Math.round(h / 2), w, h)
+      .setInteractive({ useHandCursor: true })
+
+    hit.on('pointerover', () => {
       if (this.selectedAugmentId !== aug.id) {
-        bg.setFillStyle(0xfaf6ec, 1)
+        drawBg(false, true)
       }
     })
-
-    bg.on('pointerout', () => {
+    hit.on('pointerout', () => {
       if (this.selectedAugmentId !== aug.id) {
-        bg.setFillStyle(style.tint, 0.96)
+        drawBg(false, false)
       }
     })
+    hit.on('pointerdown', () => {
+      SoundFX.thud(0.18)
+      this.selectAugment(aug.id, false)
+    })
 
-    ;(container as any).augmentId = aug.id
-    ;(container as any).bg = bg
+    container.add([affinBg, titleTxt, affinTxt, mechTxt, subTxt, hit])
 
-    return container
+    return {
+      container,
+      ref: { augmentId: aug.id, aug, y, height: h, drawBg, titleTxt }
+    }
   }
 
-  private selectAugment(id: string): void {
+  private selectAugment(id: string, ensureVisible = false): void {
     this.selectedAugmentId = id
     this.refreshCardHighlight(id)
+    if (ensureVisible) {
+      this.ensureCardVisible(id)
+    }
     this.renderDetailPanel()
   }
 
   private refreshCardHighlight(selectedId: string): void {
-    for (const card of this.cardContainers) {
-      const augId = (card as any).augmentId
-      const bg = (card as any).bg as Phaser.GameObjects.Rectangle
-      const isSelected = augId === selectedId
-      const aug = this.allAugments.find(a => a.id === augId)
-      if (!aug || !bg) continue
-
-      const style = getStratagemStyle(aug)
-      bg.setFillStyle(isSelected ? 0xf6efe0 : style.tint, 0.96)
-      bg.setStrokeStyle(isSelected ? 2.2 : 1, isSelected ? InkColor.cinnabar : style.stroke, isSelected ? 1 : 0.65)
+    for (const ref of this.cardRefs) {
+      const active = ref.augmentId === selectedId
+      ref.drawBg(active, false)
+      ref.titleTxt.setColor(active ? InkText.cinnabar : InkText.strong)
     }
   }
 
-  // ==================== 右侧【玩家第一眼极简详情面板】 ====================
+  private ensureCardVisible(id: string): void {
+    const ref = this.cardRefs.find((r) => r.augmentId === id)
+    if (!ref || this.maxScrollLimit <= 0) return
+    const viewTop = -this.listScrollY
+    const viewBottom = viewTop + this.listAreaBounds.h
+    if (ref.y < viewTop + 8) {
+      this.scrollListTo(-(ref.y - 8), true)
+    } else if (ref.y + ref.height > viewBottom - 8) {
+      this.scrollListTo(-(ref.y + ref.height - this.listAreaBounds.h + 8), true)
+    }
+  }
+
+  // ==================== 4. 右栏：锦囊精解卷轴（零留白空洞 · 原规则对照 · 实战三格 · 快切栏） ====================
 
   private renderDetailPanel(): void {
-    const detailX = 432
-    const detailY = 120
-    const detailW = 816
-    const detailH = this.cameras.main.height - detailY - 24
+    const width = this.cameras.main.width
+    const height = this.cameras.main.height
+    const leftEdge = Math.round((width - 1148) / 2) // 66
+    const detailX = leftEdge + 376 + 16 // 458
+    const detailY = 122
+    const detailW = 756
+    const detailH = height - detailY - 22 // 576
 
     if (this.detailContainer) {
       this.detailContainer.destroy()
     }
     this.detailContainer = this.add.container(detailX, detailY)
+    this.detailContainer.setDepth(10)
 
-    const panel = createPanel(this, 0, 0, detailW, detailH, {
-      fill: InkColor.paperPanel,
-      alpha: 0.92,
-      stroke: 0xa0782f,
-      strokeWidth: 1.2
-    })
-    this.detailContainer.add(panel)
+    const aug = this.allAugments.find((a) => a.id === this.selectedAugmentId)
+    const style = aug ? getStratagemStyle(aug) : STRATAGEM_STYLE_MAP['奇谋战法策']
 
-    const aug = this.allAugments.find(a => a.id === this.selectedAugmentId)
+    const panelBg = this.add.graphics()
+    panelBg.fillStyle(0xf3ede1, 0.95)
+    panelBg.fillRoundedRect(0, 0, detailW, detailH, 6)
+    panelBg.lineStyle(1.3, aug ? style.stroke : InkColor.inkFaint, aug ? 0.62 : 0.42)
+    panelBg.strokeRoundedRect(0, 0, detailW, detailH, 6)
+    // 顶部 4px 策系矿物冠条
+    panelBg.fillStyle(style.stroke, 0.94)
+    panelBg.fillRoundedRect(0, 0, detailW, 4, { tl: 6, tr: 6, bl: 0, br: 0 })
+    drawCornerBrackets(panelBg, 6, 8, detailW - 12, detailH - 14, 10, 0x8f7a5a, 0.42)
+    this.detailContainer.add(panelBg)
+
     if (!aug) {
-      const emptyText = inkText(this, detailW / 2, detailH / 2, '暂未选定锦囊', {
+      const emptyTxt = inkText(this, Math.round(detailW / 2), Math.round(detailH / 2), '请从左侧名录择一锦囊览阅', {
         size: 16,
         color: InkText.faint,
+        bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      this.detailContainer.add(emptyText)
+      this.detailContainer.add(emptyTxt)
       return
     }
 
-    const style = getStratagemStyle(aug)
-    const contentW = detailW - 56
-    const leftPad = 28
+    const padX = 24
+    const contentW = detailW - padX * 2 // 708px
 
-    // ==================== 1. 第一眼：大字名号 + 四字爽点词头 + 1行雅致典故 ====================
-    const title = inkText(this, leftPad, 34, `《${aug.name}》`, {
-      size: 32,
+    // ===== Band 1：卷首名号 + 词头胶囊 + 右侧名将跳转/策系印 + 典故题跋（y = 4 .. 94） =====
+    const headBg = this.add.graphics()
+    headBg.fillStyle(style.tint, 0.65)
+    headBg.fillRoundedRect(1, 4, detailW - 2, 88, { tl: 2, tr: 2, bl: 0, br: 0 })
+    headBg.lineStyle(1, style.stroke, 0.25)
+    headBg.lineBetween(padX, 92, detailW - padX, 92)
+    this.detailContainer.add(headBg)
+
+    const titleY = 34
+    const title = inkText(this, padX, titleY, `《${aug.name}》`, {
+      size: 24,
       color: InkText.strong,
-      bold: true
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
     this.detailContainer.add(title)
 
-    const mechBadgeX = leftPad + title.width + 14
-    const mechBadge = inkText(this, mechBadgeX, 36, aug.mechanismTitle || aug.subtitle || '', {
-      size: 18,
-      color: InkText.cinnabar,
-      bold: true
-    })
-    this.detailContainer.add(mechBadge)
+    // 四字/八字机制词头小牌
+    const mechLabel = (aug.mechanismTitle || aug.subtitle || '').replace(/^【|】$/g, '')
+    if (mechLabel) {
+      const mechLeft = Math.round(padX + title.width + 10)
+      const mechTxt = inkText(this, mechLeft + 9, titleY, mechLabel, {
+        size: 13,
+        color: style.text,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      const mechW = Math.round(mechTxt.width + 18)
+      const mechBg = this.add.graphics()
+      mechBg.fillStyle(0xfbf7ee, 0.96)
+      mechBg.fillRoundedRect(mechLeft, titleY - 12, mechW, 24, 4)
+      mechBg.lineStyle(1.1, style.stroke, 0.65)
+      mechBg.strokeRoundedRect(mechLeft, titleY - 12, mechW, 24, 4)
+      this.detailContainer.add([mechBg, mechTxt])
+    }
 
-    // 右上角：策系朱印
-    const sealW = 132
-    const sealH = 30
-    const sealX = detailW - leftPad - sealW / 2
-    const seal = this.add.rectangle(sealX, 34, sealW, sealH, style.badgeBg)
-    seal.setStrokeStyle(1.5, 0xd4af37)
-    const sealText = inkText(this, sealX, 34, style.label, {
-      size: 13,
-      color: '#ffffff',
+    // 右侧：策系方印 + （若有名将专属）一键查看名将按钮
+    const cleanSealLabel = style.label.replace(/^【|】$/g, '')
+    const sealTxt = inkText(this, 0, titleY, cleanSealLabel, {
+      size: 12,
+      color: '#fbf7ee',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    this.detailContainer.add([seal, sealText])
+    const sealW = Math.round(sealTxt.width + 20)
+    const sealLeft = detailW - padX - sealW
+    sealTxt.setX(Math.round(sealLeft + sealW / 2))
 
-    // 名将专属一键跳转【武将】页面
+    const sealBg = this.add.graphics()
+    sealBg.fillStyle(style.badgeBg, 0.96)
+    sealBg.fillRoundedRect(sealLeft, titleY - 13, sealW, 26, 4)
+    sealBg.lineStyle(1, 0xf8f3e6, 0.65)
+    sealBg.strokeRoundedRect(sealLeft + 2.5, titleY - 10.5, sealW - 5, 21, 2.5)
+    this.detailContainer.add([sealBg, sealTxt])
+
     if (aug.heroRequirement) {
       const hCfg = getHeroConfig(aug.heroRequirement)
       if (hCfg) {
-        const jumpHeroBtn = createInkButton(
-          this,
-          sealX - sealW / 2 - 72,
-          34,
-          124,
-          28,
-          `查看${hCfg.name} →`,
-          {
-            fill: InkColor.paperDeep,
-            hoverFill: InkColor.cinnabar,
-            textColor: InkText.strong,
-            fontSize: 12,
-            stroke: InkColor.cinnabar,
-            onClick: () => {
-              SoundFX.stamp(0.25)
-              this.scene.start('HeroListScene', { heroId: hCfg.id })
-            }
-          }
-        )
-        this.detailContainer.add(jumpHeroBtn)
+        const jTxt = inkText(this, 0, 0, `查看${hCfg.name} ▸`, {
+          size: 12,
+          color: InkText.cinnabar,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const jW = Math.round(jTxt.width + 18)
+        const jCx = Math.round(sealLeft - 10 - jW / 2)
+        const jBtn = this.add.container(jCx, titleY)
+        const jBg = this.add.graphics()
+        const drawJump = (hovered: boolean) => {
+          jBg.clear()
+          jBg.fillStyle(hovered ? InkColor.cinnabar : 0xfbf7ee, 0.96)
+          jBg.fillRoundedRect(-jW / 2, -13, jW, 26, 4)
+          jBg.lineStyle(1.1, InkColor.cinnabar, 0.85)
+          jBg.strokeRoundedRect(-jW / 2, -13, jW, 26, 4)
+        }
+        drawJump(false)
+        const jHit = this.add.zone(0, 0, jW, 26).setInteractive({ useHandCursor: true })
+        jHit.on('pointerover', () => {
+          drawJump(true)
+          jTxt.setColor('#fbf7ee')
+        })
+        jHit.on('pointerout', () => {
+          drawJump(false)
+          jTxt.setColor(InkText.cinnabar)
+        })
+        jHit.on('pointerdown', () => {
+          SoundFX.stamp(0.28)
+          this.scene.start('HeroListScene', { heroId: hCfg.id })
+        })
+        jBtn.add([jBg, jTxt, jHit])
+        this.detailContainer.add(jBtn)
       }
     }
 
-    // 标题下方 1 行浅墨三国典故题跋（点到即止，不喧宾夺主）
+    // 典故题跋（带 wrapWidth 防溢出）
     const loreOneLine = aug.historicalLore || aug.subtitle || ''
-    const loreTxt = inkText(this, leftPad + 2, 72, `“${loreOneLine}”`, {
+    const loreTxt = inkText(this, padX + 2, 70, `“${loreOneLine}”`, {
       size: 13,
-      color: InkText.faint
+      color: InkText.faint,
+      wrapWidth: contentW - 4,
+      originX: 0,
+      originY: 0.5
     })
     this.detailContainer.add(loreTxt)
 
-    const topRule = this.add.graphics()
-    topRule.lineStyle(1.2, InkColor.ink, 0.2)
-    topRule.lineBetween(leftPad, 96, detailW - leftPad, 96)
-    this.detailContainer.add(topRule)
+    // ===== Band 2：核心机制改写对照卡（y = 104 .. 328，高 224px） =====
+    const effectY = 104
+    const effectH = 224
+    const effectCard = this.add.container(padX, effectY)
 
-    // ==================== 2. 第二眼：核心效果主视觉框 + 醒目加成胶囊 ====================
-    const effectBoxY = 114
-    const effectBoxH = 156
-    const effectBg = this.add.rectangle(
-      detailW / 2,
-      effectBoxY + effectBoxH / 2,
-      contentW,
-      effectBoxH,
-      0xfdf8ee,
-      0.96
-    )
-    effectBg.setStrokeStyle(2, style.stroke, 0.85)
-    this.detailContainer.add(effectBg)
+    const eBg = this.add.graphics()
+    eBg.fillStyle(0xfbf7ee, 0.97)
+    eBg.fillRoundedRect(0, 0, contentW, effectH, 6)
+    eBg.lineStyle(1.3, style.stroke, 0.65)
+    eBg.strokeRoundedRect(0, 0, contentW, effectH, 6)
+    eBg.fillStyle(style.stroke, 0.94)
+    eBg.fillRoundedRect(0, 0, 4, effectH, { tl: 6, bl: 6, tr: 0, br: 0 })
 
-    const effectTag = this.add.rectangle(leftPad + 54, effectBoxY + 24, 92, 24, style.badgeBg, 0.92)
-    const effectTagTxt = inkText(this, leftPad + 54, effectBoxY + 24, '核心效果', {
+    // 题头：机制改写标签 + 右侧作用维度
+    const eTagW = 72
+    eBg.fillStyle(style.badgeBg, 0.94)
+    eBg.fillRoundedRect(16, 12, eTagW, 22, 4)
+    const eTagTxt = inkText(this, 16 + eTagW / 2, 23, '机制改写', {
       size: 12,
-      color: '#ffffff',
+      color: '#fbf7ee',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    this.detailContainer.add([effectTag, effectTagTxt])
+
+    effectCard.add([eBg, eTagTxt])
 
     if (aug.targetDimension) {
-      const dimLabel = inkText(this, detailW - leftPad - 16, effectBoxY + 24, aug.targetDimension, {
+      const dimTxt = inkText(this, contentW - 16, 23, `作用维度：${aug.targetDimension}`, {
         size: 12,
         color: style.text,
         bold: true,
-        originX: 1
+        originX: 1,
+        originY: 0.5
       })
-      this.detailContainer.add(dimLabel)
+      effectCard.add(dimTxt)
     }
 
-    // 大字精炼效果（去除冗长公式括号与“改写后”前缀，一眼看懂爽点）
+    // 子块 A：原规则（改写前基线）
+    const beforeClean = (aug.ruleBefore || '常规基础战斗规则结算。').replace(/^原规则：\s*/, '').trim()
+    const beforeTxt = inkText(this, 78, 50, beforeClean, {
+      size: 12,
+      color: InkText.faint,
+      wrapWidth: contentW - 96,
+      lineSpacing: 2,
+      originX: 0,
+      originY: 0
+    })
+    const beforeBoxH = Math.max(30, Math.round(beforeTxt.height + 12))
+    const beforeBoxY = 44
+    beforeTxt.setY(Math.round(beforeBoxY + (beforeBoxH - beforeTxt.height) / 2))
+
+    const beforeG = this.add.graphics()
+    beforeG.fillStyle(InkColor.paperDeep, 0.68)
+    beforeG.fillRoundedRect(16, beforeBoxY, contentW - 32, beforeBoxH, 4)
+    beforeG.fillStyle(InkColor.inkFaint, 0.82)
+    beforeG.fillRoundedRect(24, Math.round(beforeBoxY + beforeBoxH / 2 - 9), 46, 18, 3)
+
+    const beforeBadge = inkText(this, 47, Math.round(beforeBoxY + beforeBoxH / 2), '原规则', {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    effectCard.add([beforeG, beforeBadge, beforeTxt])
+
+    // 子块 B：质变效果（改写后核心爽点，紧接原规则下方留白排布）
+    const afterTopY = beforeBoxY + beforeBoxH + 12
+    const afterG = this.add.graphics()
+    afterG.fillStyle(InkColor.cinnabar, 0.94)
+    afterG.fillRoundedRect(16, afterTopY + 1, 44, 20, 3)
+
+    const afterBadge = inkText(this, 38, afterTopY + 11, '质变', {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+
     const coreEffectStr = this.getConciseCoreEffect(aug)
-    const coreEffectTxt = inkText(this, leftPad + 18, effectBoxY + 46, coreEffectStr, {
-      size: 15,
+    const coreEffectTxt = inkText(this, 68, afterTopY, coreEffectStr, {
+      size: 14,
       color: InkText.strong,
       bold: true,
-      originY: 0,
-      wrapWidth: contentW - 36
+      wrapWidth: contentW - 86,
+      lineSpacing: 3,
+      originX: 0,
+      originY: 0
     })
-    this.detailContainer.add(coreEffectTxt)
+    effectCard.add([afterG, afterBadge, coreEffectTxt])
 
-    // 底部直观数值胶囊（只显示实际拥有的加成，绝不显示空乘区）
+    // 底部数值胶囊条（与上方文字由细线隔开，宽度按文字动态测量绝不溢出）
+    const pillRowY = effectH - 25
+    const pillDivG = this.add.graphics()
+    pillDivG.lineStyle(1, InkColor.inkFaint, 0.2)
+    pillDivG.lineBetween(16, pillRowY - 19, contentW - 16, pillRowY - 19)
+    effectCard.add(pillDivG)
+
     const pills = this.getStatPills(aug)
-    let pillX = leftPad + 18
-    const pillY = effectBoxY + 126
+    let pillX = 16
     for (const pill of pills) {
-      const pw = Math.max(118, pill.text.length * 13 + 26)
-      const pBg = this.add.rectangle(pillX + pw / 2, pillY, pw, 30, pill.bg, 0.95)
-      pBg.setStrokeStyle(1.5, pill.stroke, 0.9)
-      const pTxt = inkText(this, pillX + pw / 2, pillY, pill.text, {
-        size: 13,
+      const pTxt = inkText(this, 0, pillRowY, pill.text, {
+        size: 12,
         color: pill.color,
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      this.detailContainer.add([pBg, pTxt])
-      pillX += pw + 12
+      const pw = Math.round(pTxt.width + 20)
+      if (pillX + pw > contentW - 14) {
+        pTxt.destroy()
+        break
+      }
+      pTxt.setX(Math.round(pillX + pw / 2))
+
+      const pBg = this.add.graphics()
+      pBg.fillStyle(pill.bg, 0.96)
+      pBg.fillRoundedRect(pillX, pillRowY - 12, pw, 24, 4)
+      pBg.lineStyle(1.1, pill.stroke, 0.72)
+      pBg.strokeRoundedRect(pillX, pillRowY - 12, pw, 24, 4)
+
+      effectCard.add([pBg, pTxt])
+      pillX += pw + 10
     }
 
-    // ==================== 3. 第三眼：实战三格速览（谁用 · 何时选 · 打谁强） ====================
-    const gridY = 290
-    const colGap = 16
-    const colW = (contentW - colGap * 2) / 3
-    const colH = 128
+    this.detailContainer.add(effectCard)
+
+    // ===== Band 3：实战选策三格指南（y = 340 .. 496，高 156px） =====
+    const gridY = 340
+    const colGap = 15
+    const colW = Math.floor((contentW - colGap * 2) / 3) // 226px
+    const colH = 156
 
     const quickCards = [
       {
-        icon: '◆ 契合阵容',
+        header: '◆ 契合阵容',
         main: this.getShortAffinityTag(aug),
         sub: this.getAffinitySubNote(aug),
         stroke: style.stroke,
         color: style.text
       },
       {
-        icon: '◆ 最佳天时',
+        header: '◆ 最佳天时',
         main: this.getShortWeatherTitle(aug),
         sub: this.getShortWeatherSub(aug),
-        stroke: 0x255c8a,
-        color: '#1c496e'
+        stroke: 0x295b7a,
+        color: '#245270'
       },
       {
-        icon: '◆ 专克强敌',
+        header: '◆ 专克强敌',
         main: this.getShortBossTitle(aug),
         sub: this.getShortBossSub(aug),
-        stroke: InkColor.cinnabar,
-        color: InkText.cinnabar
+        stroke: 0xa33229,
+        color: '#992b22'
       }
     ]
 
     quickCards.forEach((qc, i) => {
-      const cx = Math.round(leftPad + i * (colW + colGap) + colW / 2)
-      const cy = Math.round(gridY + colH / 2)
+      const cardLeft = padX + i * (colW + colGap)
+      const cx = Math.round(colW / 2)
+      const qCard = this.add.container(cardLeft, gridY)
 
-      const cBg = this.add.rectangle(cx, cy, colW, colH, InkColor.paperDeep, 0.52)
-      cBg.setStrokeStyle(1.5, qc.stroke, 0.55)
+      const qBg = this.add.graphics()
+      qBg.fillStyle(0xf7f2e7, 0.94)
+      qBg.fillRoundedRect(0, 0, colW, colH, 5)
+      qBg.lineStyle(1.1, qc.stroke, 0.45)
+      qBg.strokeRoundedRect(0, 0, colW, colH, 5)
+      qBg.fillStyle(qc.stroke, 0.88)
+      qBg.fillRoundedRect(0, 0, colW, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
+      // 中部淡分隔线
+      qBg.lineStyle(1, InkColor.inkFaint, 0.2)
+      qBg.lineBetween(16, 76, colW - 16, 76)
 
-      const headerTxt = inkText(this, cx, gridY + 24, qc.icon, {
+      const hTxt = inkText(this, cx, 22, qc.header, {
         size: 12,
         color: InkText.faint,
         bold: true,
-        originX: 0.5
+        originX: 0.5,
+        originY: 0.5
       })
 
-      const mainTxt = inkText(this, cx, gridY + 60, qc.main, {
-        size: 17,
+      const mTxt = inkText(this, cx, 50, qc.main, {
+        size: 15,
         color: qc.color,
         bold: true,
-        originX: 0.5
+        wrapWidth: colW - 16,
+        originX: 0.5,
+        originY: 0.5
       })
+      mTxt.setAlign('center')
 
-      const subTxt = inkText(this, cx, gridY + 96, qc.sub, {
+      const sTxt = inkText(this, cx, 88, qc.sub, {
         size: 12,
         color: InkText.ink,
+        wrapWidth: colW - 24,
+        lineSpacing: 2,
         originX: 0.5,
-        wrapWidth: colW - 24
+        originY: 0
       })
-      subTxt.setAlign('center')
+      sTxt.setAlign('center')
 
-      this.detailContainer?.add([cBg, headerTxt, mainTxt, subTxt])
+      qCard.add([qBg, hTxt, mTxt, sTxt])
+      this.detailContainer?.add(qCard)
     })
 
-    // ==================== 4. 底部同策系快速切换栏 ====================
-    const chainBoxY = detailH - 68
-    const chainBoxH = 46
-    const chainBg = this.add.rectangle(
-      detailW / 2,
-      chainBoxY + chainBoxH / 2,
-      contentW,
-      chainBoxH,
-      InkColor.paperDeep,
-      0.45
-    )
-    chainBg.setStrokeStyle(1, InkColor.inkFaint, 0.35)
-    this.detailContainer.add(chainBg)
+    // ===== Band 4：底部相生五环 / 同系奇谋快切栏（y = 508 .. 556，高 48px） =====
+    const chainY = detailH - 64
+    const chainH = 46
+    const chainBar = this.add.container(padX, chainY)
+
+    const chainBg = this.add.graphics()
+    chainBg.fillStyle(InkColor.paperDeep, 0.72)
+    chainBg.fillRoundedRect(0, 0, contentW, chainH, 5)
+    chainBg.lineStyle(1, InkColor.inkFaint, 0.34)
+    chainBg.strokeRoundedRect(0, 0, contentW, chainH, 5)
+    chainBar.add(chainBg)
 
     const isChainCategory = aug.stratagemCategory === '相生连环策' && !aug.repeatable
-    const chainLabelStr = isChainCategory ? '◆ 相生五环：' : '◆ 同系奇谋：'
-    const chainLabel = inkText(this, leftPad + 14, chainBoxY + chainBoxH / 2, chainLabelStr, {
+    const chainLabelStr = isChainCategory ? '◆ 相生五环' : '◆ 同系奇谋'
+    const chainLabel = inkText(this, 14, Math.round(chainH / 2), chainLabelStr, {
       size: 12,
       color: InkText.strong,
-      bold: true
+      bold: true,
+      originX: 0,
+      originY: 0.5
     })
-    this.detailContainer.add(chainLabel)
+    chainBar.add(chainLabel)
 
     const peers = aug.repeatable
       ? REPEATABLE_AUGMENTS
-      : this.allAugments.filter(a => !a.repeatable && a.stratagemCategory === aug.stratagemCategory)
+      : this.allAugments.filter((a) => !a.repeatable && a.stratagemCategory === aug.stratagemCategory)
 
-    let px = leftPad + 14 + chainLabel.width + 8
-    const availW = contentW - chainLabel.width - 36
-    const btnGap = 8
-    const btnW = Math.min(110, Math.floor((availW - (peers.length - 1) * btnGap) / Math.max(1, peers.length)))
+    const startPx = Math.round(14 + chainLabel.width + 12)
+    const availW = contentW - startPx - 12
+    const btnGap = 7
+    const btnW = Math.min(
+      106,
+      Math.floor((availW - (peers.length - 1) * btnGap) / Math.max(1, peers.length))
+    )
 
+    let px = startPx
     peers.forEach((peer, idx) => {
       const isCur = peer.id === aug.id
-      const peerBtn = createInkButton(
-        this,
-        Math.round(px + btnW / 2),
-        chainBoxY + chainBoxH / 2,
-        btnW,
-        28,
-        isChainCategory && idx < 5 ? `${idx + 1}.《${peer.name}》` : `《${peer.name}》`,
-        {
-          fill: isCur ? InkColor.cinnabar : InkColor.paperPanel,
-          hoverFill: isCur ? 0xb53a32 : InkColor.paper,
-          textColor: isCur ? '#ffffff' : InkText.ink,
-          fontSize: 12,
-          stroke: isCur ? 0xd4af37 : style.stroke,
-          onClick: () => {
-            if (peer.id === aug.id) return
-            SoundFX.thud(0.18)
-            this.selectAugment(peer.id)
-          }
+      const label =
+        isChainCategory && idx < 5 ? `${CIRCLED_NUMS[idx]} ${peer.name}` : peer.name
+
+      const pBtn = this.add.container(Math.round(px + btnW / 2), Math.round(chainH / 2))
+      const pBg = this.add.graphics()
+      const drawPeer = (hovered: boolean) => {
+        pBg.clear()
+        if (isCur) {
+          pBg.fillStyle(style.badgeBg, 0.96)
+          pBg.fillRoundedRect(-btnW / 2, -14, btnW, 28, 4)
+        } else {
+          pBg.fillStyle(hovered ? 0xfbf7ee : 0xf4eee2, 0.95)
+          pBg.fillRoundedRect(-btnW / 2, -14, btnW, 28, 4)
+          pBg.lineStyle(1, hovered ? style.stroke : InkColor.inkFaint, hovered ? 0.85 : 0.42)
+          pBg.strokeRoundedRect(-btnW / 2, -14, btnW, 28, 4)
         }
-      )
-      this.detailContainer?.add(peerBtn)
+      }
+      drawPeer(false)
+
+      const pTxt = inkText(this, 0, 0, label, {
+        size: 12,
+        color: isCur ? '#fbf7ee' : InkText.strong,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+
+      const pHit = this.add.zone(0, 0, btnW, 28).setInteractive({ useHandCursor: true })
+      pHit.on('pointerover', () => {
+        if (!isCur) {
+          drawPeer(true)
+          pTxt.setColor(style.text)
+        }
+      })
+      pHit.on('pointerout', () => {
+        if (!isCur) {
+          drawPeer(false)
+          pTxt.setColor(InkText.strong)
+        }
+      })
+      pHit.on('pointerdown', () => {
+        if (peer.id === aug.id) return
+        SoundFX.thud(0.18)
+        this.selectAugment(peer.id, true)
+      })
+
+      pBtn.add([pBg, pTxt, pHit])
+      chainBar.add(pBtn)
       px += btnW + btnGap
     })
+
+    this.detailContainer.add(chainBar)
   }
 
-  /**
-   * 提炼简短契合标签（如“关羽专属”、“水 + 木共鸣”、“全军通用”）
-   */
+  // ==================== 5. 文本提炼与数值胶囊助手 ====================
+
+  private getShortMechanismTag(aug: Augment): string {
+    const raw = (aug.mechanismTitle || aug.subtitle || '专属奇谋').replace(/^【|】$/g, '')
+    const parts = raw.split('·')
+    return parts[0] || raw
+  }
+
+  private getCompactAffinityTag(aug: Augment): string {
+    if (aug.heroRequirement) {
+      const hCfg = getHeroConfig(aug.heroRequirement)
+      return `${hCfg?.name || '名将'}专属`
+    }
+    if (aug.wuXingRequirement && aug.wuXingRequirement.length > 0) {
+      return aug.wuXingRequirement.map((wx) => INK_WUXING[wx]?.label || wx).join('+') + '系'
+    }
+    if (aug.repeatable) {
+      return '无限叠加'
+    }
+    return '全军通用'
+  }
+
   private getShortAffinityTag(aug: Augment): string {
     if (aug.heroRequirement) {
       const hCfg = getHeroConfig(aug.heroRequirement)
       return `${hCfg?.name || '名将'}专属`
     }
     if (aug.wuXingRequirement && aug.wuXingRequirement.length > 0) {
-      return `${aug.wuXingRequirement.map(wx => INK_WUXING[wx]?.label || wx).join(' + ')}系共鸣`
+      return `${aug.wuXingRequirement.map((wx) => INK_WUXING[wx]?.label || wx).join(' + ')}系共鸣`
     }
     if (aug.repeatable) {
       return '无限叠加'
@@ -851,139 +1472,134 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private getAffinitySubNote(aug: Augment): string {
     if (aug.heroRequirement) {
       const hCfg = getHeroConfig(aug.heroRequirement)
-      return `${hCfg?.name || '该将'}在场时优先触发保底`
+      return `${hCfg?.name || '该将'}在场时优先触发保底抽取，核心机制完全解锁`
     }
     if (aug.wuXingRequirement && aug.wuXingRequirement.length > 0) {
-      return '对应五行在场时触发保底抽取'
+      return '对应五行武将在场时触发三选一保底，契合相生体系'
     }
     if (aug.repeatable) {
-      return '25卷修满后可无限次叠加'
+      return '25 卷典故奇谋修满后自动接续，可无限叠加成长'
     }
-    return '任意五虎阵容皆可直接生效'
+    return '任意五虎上将阵容均可直接生效，泛用度极高'
   }
 
-  /**
-   * 左栏卡片一句话精炼亮点（控制在 22 字以内）
-   */
-  private getOneLineHighlight(aug: Augment): string {
-    const clean = this.getConciseCoreEffect(aug)
-    return clean.length > 23 ? `${clean.slice(0, 23)}…` : clean
-  }
-
-  /**
-   * 提炼玩家第一眼想看的精炼核心效果（剥除“改写后：”前缀与冗长公式括号）
-   */
   private getConciseCoreEffect(aug: Augment): string {
-    const raw = (aug.ruleAfter || aug.description || '')
+    return (aug.ruleAfter || aug.description || '')
       .replace(/^改写后：\s*/, '')
       .replace(/（归入【[^】]+】[^）]*）/g, '')
       .replace(/（严格归入[^）]*）/g, '')
       .trim()
-    return raw
   }
 
-  /**
-   * 提取醒目数值胶囊（只返回当前锦囊真正拥有的加成，不展示空位）
-   */
-  private getStatPills(aug: Augment): { text: string; bg: number; stroke: number; color: string }[] {
+  private getStatPills(
+    aug: Augment
+  ): { text: string; bg: number; stroke: number; color: string }[] {
     const ef = aug.effects
     const pills: { text: string; bg: number; stroke: number; color: string }[] = []
 
     if (ef.attackPercentBonus) {
       pills.push({
         text: `攻击力 +${Math.round(ef.attackPercentBonus * 100)}%`,
-        bg: 0xfbeee9,
-        stroke: 0x9e2b25,
-        color: '#9e2b25'
+        bg: 0xf4e8e3,
+        stroke: 0xa33229,
+        color: '#992b22'
       })
     }
     if (ef.attackSpeedBonus) {
       pills.push({
         text: `攻速 +${Math.round(ef.attackSpeedBonus * 100)}%`,
-        bg: 0xebf2f7,
-        stroke: 0x255c8a,
-        color: '#1c496e'
+        bg: 0xe4edf1,
+        stroke: 0x295b7a,
+        color: '#245270'
       })
     }
     if (ef.attackRangeBonus) {
       pills.push({
         text: `射程 +${ef.attackRangeBonus}px`,
-        bg: 0xeef5f0,
-        stroke: 0x2e6b47,
-        color: '#235739'
+        bg: 0xe7efe2,
+        stroke: 0x3b6b38,
+        color: '#336130'
       })
     }
     if (ef.critRateBonus) {
       pills.push({
         text: `暴击率 +${Math.round(ef.critRateBonus * 100)}%`,
-        bg: 0xf8f1e4,
-        stroke: 0xa06b1e,
-        color: '#875714'
+        bg: 0xf2ebd8,
+        stroke: 0x8f6b18,
+        color: '#825f12'
       })
     }
     if (ef.critDamageBonus) {
       pills.push({
         text: `暴击伤害 +${Math.round(ef.critDamageBonus * 100)}%`,
-        bg: 0xf8f1e4,
-        stroke: 0xa06b1e,
-        color: '#875714'
+        bg: 0xf2ebd8,
+        stroke: 0x8f6b18,
+        color: '#825f12'
       })
     }
     if (ef.damageIncreaseBonus) {
       pills.push({
         text: `全军增伤 +${Math.round(ef.damageIncreaseBonus * 100)}%`,
-        bg: 0xeef5f0,
-        stroke: 0x2e6b47,
-        color: '#235739'
+        bg: 0xe7efe2,
+        stroke: 0x3b6b38,
+        color: '#336130'
       })
     }
     if (ef.reactionDamageMultiplier) {
       pills.push({
         text: `相生伤害 +${Math.round(ef.reactionDamageMultiplier * 100)}%`,
-        bg: 0xeef5f0,
-        stroke: 0x2e6b47,
-        color: '#235739'
+        bg: 0xe7efe2,
+        stroke: 0x3b6b38,
+        color: '#336130'
       })
     }
     if (ef.vulnerabilityBonus) {
       pills.push({
         text: `敌军易伤 +${Math.round(ef.vulnerabilityBonus * 100)}%`,
-        bg: 0xf3eef8,
-        stroke: 0x6b3fa0,
-        color: '#563082'
+        bg: 0xede7f0,
+        stroke: 0x6b4c7a,
+        color: '#5c3f6b'
       })
     }
     if (ef.costGainBonus) {
       pills.push({
         text: `军费获取 +${Math.round(ef.costGainBonus * 100)}%`,
-        bg: 0xf8f1e4,
-        stroke: 0xa06b1e,
-        color: '#875714'
+        bg: 0xf2ebd8,
+        stroke: 0x8f6b18,
+        color: '#825f12'
       })
     }
     if (ef.baseMaxHealthBonus) {
       pills.push({
         text: `城防上限 +${ef.baseMaxHealthBonus}`,
-        bg: 0xeef5f0,
-        stroke: 0x2e6b47,
-        color: '#235739'
+        bg: 0xe7efe2,
+        stroke: 0x3b6b38,
+        color: '#336130'
+      })
+    }
+    if (ef.baseHealthHeal && !ef.baseMaxHealthBonus) {
+      pills.push({
+        text: `城防恢复 +${ef.baseHealthHeal}`,
+        bg: 0xe7efe2,
+        stroke: 0x3b6b38,
+        color: '#336130'
       })
     }
     if (aug.id === 'aug_wooden_ox') {
       pills.push({
         text: '免费易策令 +2',
-        bg: 0xf8f1e4,
-        stroke: 0xa06b1e,
-        color: '#875714'
+        bg: 0xf2ebd8,
+        stroke: 0x8f6b18,
+        color: '#825f12'
       })
     }
 
     if (pills.length === 0) {
       pills.push({
         text: `${aug.mechanismTitle || '专属机制质变'}`,
-        bg: 0xfbf5e6,
-        stroke: 0xa0782f,
-        color: '#875714'
+        bg: 0xf2ebd8,
+        stroke: 0x8f6b18,
+        color: '#825f12'
       })
     }
 
@@ -993,27 +1609,41 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private getShortWeatherTitle(aug: Augment): string {
     const w = aug.synergyWeather || ''
     const match = w.match(/【([^】]+)】/)
-    if (match) return match[1]
+    if (match) {
+      return match[1].length > 10 ? `${match[1].slice(0, 10)}` : match[1]
+    }
     return '全天时通用'
   }
 
   private getShortWeatherSub(aug: Augment): string {
-    const w = (aug.synergyWeather || '').replace(/^【[^】]+】\s*[·：:]?\s*/, '')
-    if (!w) return '不受天时限制，全天候稳定发挥'
-    return w.length > 20 ? `${w.slice(0, 20)}…` : w
+    const raw = (aug.synergyWeather || '').trim()
+    if (!raw) return '不受天时限制，全天候稳定发挥'
+    const stripped = raw
+      .replace(/^(?:天克|配合)?【[^】]+】\s*[·：:]?\s*/, '')
+      .replace(/^（([^）]+)）$/, '$1')
+      .trim()
+    const finalStr = stripped || raw
+    return finalStr.length > 40 ? `${finalStr.slice(0, 39)}…` : finalStr
   }
 
   private getShortBossTitle(aug: Augment): string {
     const b = aug.counterBoss || ''
     const match = b.match(/【([^】]+)】/)
-    if (match) return match[1]
+    if (match) {
+      return match[1].length > 10 ? `${match[1].slice(0, 10)}` : match[1]
+    }
+    if (b.includes('五大统帅')) return '通杀五大统帅'
     return '全兵种 / 首领'
   }
 
   private getShortBossSub(aug: Augment): string {
-    const b = (aug.counterBoss || '').replace(/^专克【[^】]+】|^【[^】]+】\s*[·：:]?\s*/, '')
-    if (!b) return '加速击碎统帅五行铁壁'
-    return b.length > 20 ? `${b.slice(0, 20)}…` : b
+    const raw = (aug.counterBoss || '').trim()
+    if (!raw) return '加速击碎统帅五行铁壁，稳定攻坚'
+    const stripped = raw
+      .replace(/^(?:专克|天克)?【[^】]+】\s*[·：:]?\s*/, '')
+      .replace(/^（([^）]+)）$/, '$1')
+      .trim()
+    const finalStr = stripped || raw
+    return finalStr.length > 40 ? `${finalStr.slice(0, 39)}…` : finalStr
   }
 }
-

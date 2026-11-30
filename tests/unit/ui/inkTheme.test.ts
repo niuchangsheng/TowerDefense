@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   inkText,
+  wrapCjkText,
   INK_FONT,
   INK_FONT_RESOLUTION,
   InkFontSize,
@@ -206,5 +207,25 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
     expect(mockGfx.clear).toHaveBeenCalled()
     expect(mockGfx.strokeEllipse).toHaveBeenCalled()
     expect(mockGfx.lineBetween).toHaveBeenCalled()
+  })
+
+  it('10. wrapCjkText 应实现中英混排流式换行并遵守避头尾规则（行首无闭标点、数值词团不拆分）', () => {
+    // 简化度量：ASCII/空格 7px，中文/全角 12px
+    const measure = (s: string) =>
+      Array.from(s).reduce((sum, ch) => sum + (ch.charCodeAt(0) <= 127 ? 7 : 12), 0)
+
+    const sample = '定身与蔓延时范围扩大 +35%，结算后自动残留【木·毒】印记。'
+    const wrapped = wrapCjkText(sample, 180, measure)
+    const lines = wrapped.split('\n')
+
+    expect(lines.length).toBeGreaterThanOrEqual(2)
+    // 第一行必须包含 +35%，绝不在空格处提前断行
+    expect(lines[0]).toContain('+35%')
+    // 任何行首均不得出现闭标点（避头）
+    for (const line of lines) {
+      expect(/^[，。！？、；：）》】]/.test(line)).toBe(false)
+    }
+    // 数值词团 +35% 保持完整不被拆断
+    expect(wrapped).toContain('+35%')
   })
 })

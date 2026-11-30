@@ -1,52 +1,57 @@
 import Phaser from 'phaser'
-import { WuXing } from '@/types'
 import { SaveManager } from '@/core/save/SaveManager'
 import {
   InkColor,
   InkText,
-  InkFontSize,
-  INK_FONT,
-  INK_WUXING,
   drawPaperBackground,
+  ShanshuiShaderHandle,
   inkText
 } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
+type FeatureIconKind = 'heroes' | 'equipment' | 'augments' | 'mechanics'
+
 /**
- * 标题场景（水墨国风盛典版）
+ * 标题场景（宋明水墨长卷典藏版）
  *
- * 核心设计：
- * 1. 标题结构解构：剥离"五行"，以古典朱砂双线印章独立盖印于右上方；
- * 2. TD以古建战塔（飞檐斗拱之"T" + 弧门壁垒之"D"）进行图形化展现与铭刻；
- * 3. 字体与框重铸：古风匾额卷轴框、虎符金印征战令、四角回纹功能名片卡；
- * 4. 丰富水墨意境：苍松迎客、远山烽燧、流岚云气、落英流风、孤舟蓑笠与五行灵气流转。
+ * UED 核心设计：
+ * 1. 全幅宋画留白构图：复用 GLSL 动态云雾 + 披麻皴法远山古松亭台，辅以柔雾、活水微澜、归雁与落英；
+ * 2. 无框巨墨书法主标题：「三国 · [朱砂白文竖印: 五行] · 塔防」直接呼吸于宣纸天际，去繁复重框；
+ * 3. 虎符朱砂出征令：紧凑鎏金朱漆主钮，动态呈现实录征战进度；
+ * 4. 四枢极简宣纸名刺：专属程序化水墨矢量图标取代旧方块字，全量接入 inkText 高清超采样排版。
  */
 export default class TitleScene extends Phaser.Scene {
   private isTransitioning: boolean = false
   private animTweens: Phaser.Tweens.Tween[] = []
+  private shanshuiBg: ShanshuiShaderHandle | null = null
+  private waterRippleGfx: Phaser.GameObjects.Graphics | null = null
+  private waterPhase: number = 0
+  private waterAccumMs: number = 0
+  private onWaterUpdate?: (_time: number, delta: number) => void
 
   constructor() {
     super({ key: 'TitleScene' })
   }
 
-  /**
-   * 场景初始化
-   */
   init(): void {
     SaveManager.getInstance().ensureSaveInitialized()
     this.isTransitioning = false
     this.animTweens = []
+    this.waterPhase = 0
+    this.waterAccumMs = 0
     if (this.input) this.input.enabled = true
-    console.log('TitleScene: 进入主菜单（全新古风重铸版）')
   }
 
-  /**
-   * 创建场景内容
-   */
   create(): void {
     SoundFX.unlock()
 
     this.events.once('shutdown', () => {
+      if (this.onWaterUpdate) {
+        this.events.off('update', this.onWaterUpdate)
+        this.onWaterUpdate = undefined
+      }
+      this.shanshuiBg?.destroy()
+      this.shanshuiBg = null
       this.clearAllTweens()
       this.isTransitioning = false
     })
@@ -54,508 +59,389 @@ export default class TitleScene extends Phaser.Scene {
     const width = this.cameras.main.width
     const height = this.cameras.main.height
 
-    // 1. 宣纸底色与 60fps GLSL 水墨山水背景（不重复叠加前景松亭，由下方 drawLandscapeAtmosphere 绘制专属主屏松亭）
-    drawPaperBackground(this, { preset: 'title', includeAccents: false })
+    // 1. 宣纸底色 + 60fps GLSL 动态水墨云雾 + 真披麻皴法远山/苍松/飞檐孤亭/远舟
+    this.shanshuiBg = drawPaperBackground(this, {
+      preset: 'title',
+      seed: 2026,
+      includeAccents: true
+    })
 
-    // 2. 绘制多层水墨山水背景（远峰、烽火台、苍松、孤舟、水纹、归雁、流岚云雾）
-    this.drawLandscapeAtmosphere(width, height)
+    // 2. 宋画动态氛围（柔岚流云、活水微澜、归雁、远山轻烟、落英与宣纸收口暗晕）
+    this.createScrollAtmosphere(width, height)
+    this.createScrollVignette(width, height)
 
-    // 3. 落英粒子效果（微风拂落水墨飞英）
-    this.createFallingPetals(width, height)
-
-    // 4. 创建中央主标题华章（古典匾额框 + "三国"巨墨书法 + "五行"古典朱印 + "TD"古塔意象 + 阵策对联）
+    // 3. 画心无框巨墨书法主标题（「三国」 + 「五行」朱砂白文竖印 + 「塔防」 + 典雅副题）
     this.createMasterTitle(width)
 
-    // 5. 创建主作战指令（出师征战 · 虎符金边令台）
+    // 4. 核心主令钮（朱砂鎏金虎符「出师征战」，动态读取实录进度）
     this.createHeroBattleButton(width)
 
-    // 6. 创建功能名片矩阵（2×2 古风回纹功能框：武将、装备、锦囊、无尽）
-    this.createFeatureGrid(width)
+    // 5. 四枢宣纸名刺（专属水墨矢量图标：聚贤武将 / 神兵灵石 / 天命锦囊 / 乾坤经纬）
+    this.createFeatureCards(width)
 
-    // 7. 创建底栏密阁（军机密档 · 存续密录）与版本题跋
-    this.createFooterControls(width)
-
-    // 8. 边缘五行灵气流转
-    this.createWuxingRunes(width)
+    // 6. 底部极简水墨落款
+    this.createFooterInscription(width, height)
   }
 
-  // ==================== 1. 背景与水墨意境 ====================
+  // ==================== 1. 宋画动态山水氛围 ====================
 
-  /**
-   * 绘制写意水墨山水与动态意境
-   */
-  private drawLandscapeAtmosphere(width: number, height: number): void {
-    const g = this.add.graphics()
-    g.setDepth(1)
+  private createScrollAtmosphere(width: number, height: number): void {
+    // A. 多层羽化淡墨流岚（柔和穿行于山腰，告别硬边大灰椭圆）
+    this.createFeatheredMist(width, height)
 
-    const drawMountain = (points: [number, number][], fillAlpha: number) => {
-      g.fillStyle(InkColor.ink, fillAlpha)
-      g.beginPath()
-      g.moveTo(points[0][0], height)
-      for (const pt of points) {
-        g.lineTo(pt[0], pt[1])
+    // B. 底部江面活水微澜（丝滑慢流动画）
+    this.createLivingRiverRipples(width, height)
+
+    // C. 远天三雁（柔美舒展弧翼，徐徐滑翔）
+    this.createGracefulBirds(width * 0.78, 92, 1.0)
+    this.createGracefulBirds(width * 0.835, 74, 0.78)
+    this.createGracefulBirds(width * 0.885, 108, 0.62)
+
+    // D. 远峰孤亭侧一缕淡烟（轻袅慢升）
+    this.createDistantIncenseSmoke(Math.round(width * 0.83), height - 156)
+
+    // E. 疏朗水墨/朱砂落英（克制 8 瓣，不抢画心文字）
+    this.createFallingPetals(width, height)
+  }
+
+  private createFeatheredMist(width: number, height: number): void {
+    const texKey = 'title_feathered_mist_v2'
+    if (!this.textures.exists(texKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 })
+      const layers = 7
+      for (let i = 0; i < layers; i++) {
+        const rx = 180 - i * 20
+        const ry = 28 - i * 3
+        g.fillStyle(InkColor.paper, 0.09 + i * 0.03)
+        g.fillEllipse(180, 30, rx * 2, ry * 2)
       }
-      g.lineTo(width, height)
-      g.closePath()
-      g.fillPath()
+      g.generateTexture(texKey, 360, 60)
+      g.destroy()
     }
 
-    // 1. 极远层：淡墨重峦 (alpha 0.04)
-    drawMountain([
-      [0, height - 210],
-      [width * 0.12, height - 270],
-      [width * 0.22, height - 350],
-      [width * 0.35, height - 230],
-      [width * 0.48, height - 290],
-      [width * 0.62, height - 340],
-      [width * 0.76, height - 250],
-      [width * 0.88, height - 320],
-      [width, height - 230]
-    ], 0.04)
-
-    // 2. 次远层：青墨秀峰 (alpha 0.08)
-    drawMountain([
-      [0, height - 160],
-      [width * 0.14, height - 240],
-      [width * 0.26, height - 170],
-      [width * 0.38, height - 230],
-      [width * 0.52, height - 150],
-      [width * 0.68, height - 220],
-      [width * 0.82, height - 140],
-      [width, height - 170]
-    ], 0.08)
-
-    // 3. 远山右侧山巅：古烽火台剪影与淡墨狼烟
-    this.drawDistantBeaconTower(g, width * 0.82, height - 140)
-
-    // 4. 近景矮坡与汀渚 (alpha 0.12)
-    drawMountain([
-      [0, height - 75],
-      [width * 0.18, height - 110],
-      [width * 0.32, height - 65],
-      [width * 0.65, height - 95],
-      [width * 0.85, height - 60],
-      [width, height - 85]
-    ], 0.12)
-
-    // 5. 沧浪水纹线
-    g.lineStyle(1, InkColor.ink, 0.10)
-    for (let i = 0; i < 5; i++) {
-      const lineY = height - 52 + i * 9
-      const startX = (i % 2 === 0 ? 60 : 260) + i * 45
-      g.beginPath()
-      g.moveTo(startX, lineY)
-      g.lineTo(startX + 220 + i * 50, lineY)
-      g.strokePath()
-    }
-
-    // 6. 左上角空谷幽松（水墨古松苍劲枝桠，自然框景）
-    this.drawPineBranch(g, 0, 70)
-
-    // 7. 江心孤舟蓑笠翁（小舟徐徐微荡）
-    this.drawLonelyBoat(width * 0.22, height - 42)
-
-    // 8. 远天归雁剪影
-    this.createFlyingBirds(width * 0.78, 95, 1)
-    this.createFlyingBirds(width * 0.84, 75, 0.8)
-    this.createFlyingBirds(width * 0.89, 110, 0.65)
-
-    // 9. 动态水墨烟岚浮云（横贯山间的流动水墨云气）
-    this.createDriftingMist(width, height)
-  }
-
-  /**
-   * 绘制远山烽燧台与一缕淡烟
-   */
-  private drawDistantBeaconTower(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    // 烽火台石身
-    g.fillStyle(InkColor.ink, 0.22)
-    g.fillRect(x - 9, y - 18, 18, 18)
-    // 垛口
-    g.fillRect(x - 9, y - 22, 4, 4)
-    g.fillRect(x - 2, y - 22, 4, 4)
-    g.fillRect(x + 5, y - 22, 4, 4)
-
-    // 淡墨狼烟细纹
-    g.lineStyle(1.2, InkColor.ink, 0.10)
-    g.beginPath()
-    g.moveTo(x, y - 22)
-    g.lineTo(x + 3, y - 36)
-    g.lineTo(x - 2, y - 52)
-    g.lineTo(x + 5, y - 68)
-    g.strokePath()
-  }
-
-  /**
-   * 绘制水墨古松苍劲枝干与松针簇
-   */
-  private drawPineBranch(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    g.lineStyle(3.5, InkColor.ink, 0.25)
-    g.beginPath()
-    g.moveTo(x, y)
-    g.lineTo(x + 50, y + 25)
-    g.lineTo(x + 110, y + 20)
-    g.lineTo(x + 175, y + 45)
-    g.strokePath()
-
-    // 次级枝干
-    g.lineStyle(2, InkColor.ink, 0.2)
-    g.beginPath()
-    g.moveTo(x + 90, y + 22)
-    g.lineTo(x + 130, y + 60)
-    g.moveTo(x + 140, y + 30)
-    g.lineTo(x + 170, y + 15)
-    g.strokePath()
-
-    // 松针簇（墨团与针纹）
-    const clusters = [
-      { cx: x + 110, cy: y + 16, r: 10 },
-      { cx: x + 145, cy: y + 26, r: 12 },
-      { cx: x + 175, cy: y + 42, r: 11 },
-      { cx: x + 130, cy: y + 58, r: 9 },
-      { cx: x + 172, cy: y + 13, r: 8 }
+    const specs = [
+      { x: width * 0.24, y: height - 178, scaleX: 1.55, scaleY: 1.05, alpha: 0.55, dx: 56, dur: 19000 },
+      { x: width * 0.72, y: height - 134, scaleX: 1.75, scaleY: 1.15, alpha: 0.48, dx: -64, dur: 23000 },
+      { x: width * 0.48, y: height - 92, scaleX: 1.35, scaleY: 0.9, alpha: 0.42, dx: 44, dur: 17000 }
     ]
 
-    for (const c of clusters) {
-      g.fillStyle(InkColor.ink, 0.18)
-      g.fillCircle(c.cx, c.cy, c.r)
-      // 几根辐射松针
-      g.lineStyle(1, InkColor.ink, 0.25)
-      for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 4) {
-        g.lineBetween(
-          c.cx,
-          c.cy,
-          c.cx + Math.cos(angle) * (c.r + 4),
-          c.cy + Math.sin(angle) * (c.r + 4)
-        )
-      }
-    }
-  }
-
-  /**
-   * 绘制江心小舟与垂钓蓑笠翁（带轻微摇荡动效）
-   */
-  private drawLonelyBoat(x: number, y: number): void {
-    const boat = this.add.container(x, y)
-    boat.setDepth(2)
-
-    const bg = this.add.graphics()
-    // 弧形木舟
-    bg.fillStyle(InkColor.ink, 0.35)
-    bg.beginPath()
-    bg.moveTo(-18, 0)
-    bg.lineTo(18, 0)
-    bg.lineTo(12, 5)
-    bg.lineTo(-14, 5)
-    bg.closePath()
-    bg.fillPath()
-
-    // 蓑笠翁坐像（圆头戴斗笠）
-    bg.fillStyle(InkColor.ink, 0.4)
-    // 斗笠
-    bg.beginPath()
-    bg.moveTo(-5, -6)
-    bg.lineTo(5, -6)
-    bg.lineTo(0, -9)
-    bg.closePath()
-    bg.fillPath()
-    // 身体
-    bg.fillCircle(0, -3, 3)
-
-    // 细竹钓竿
-    bg.lineStyle(1, InkColor.ink, 0.3)
-    bg.lineBetween(2, -4, 15, -12)
-
-    boat.add(bg)
-
-    // 水波轻晃动画
-    const tw = this.tweens.add({
-      targets: boat,
-      y: y + 3,
-      angle: 2,
-      duration: 2800,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1
-    })
-    this.animTweens.push(tw)
-  }
-
-  /**
-   * 绘制单组翱翔水墨归雁
-   */
-  private createFlyingBirds(x: number, y: number, scale: number = 1): void {
-    const bird = this.add.graphics({ x, y })
-    bird.setDepth(2)
-    bird.lineStyle(1.6 * scale, InkColor.ink, 0.35)
-
-    bird.beginPath()
-    bird.moveTo(-11 * scale, 3 * scale)
-    bird.lineTo(-5 * scale, -4 * scale)
-    bird.lineTo(0, 0)
-    bird.lineTo(5 * scale, -4 * scale)
-    bird.lineTo(11 * scale, 3 * scale)
-    bird.strokePath()
-
-    const tw = this.tweens.add({
-      targets: bird,
-      y: y - 8 * scale,
-      x: x - 14 * scale,
-      duration: 3600 + Math.random() * 1000,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1
-    })
-    this.animTweens.push(tw)
-  }
-
-  /**
-   * 动态水墨烟岚流动效果
-   */
-  private createDriftingMist(width: number, height: number): void {
-    const mistConfigs = [
-      { y: height - 190, w: 320, h: 28, alpha: 0.05, speed: 18000, dx: 60 },
-      { y: height - 130, w: 420, h: 34, alpha: 0.06, speed: 22000, dx: -70 },
-      { y: height - 85,  w: 280, h: 24, alpha: 0.04, speed: 16000, dx: 50 }
-    ]
-
-    mistConfigs.forEach((cfg, idx) => {
-      const mist = this.add.graphics()
-      mist.setDepth(2)
-      mist.fillStyle(InkColor.ink, cfg.alpha)
-      const cx = (idx * 340 + 120) % width
-      mist.fillEllipse(cx, cfg.y, cfg.w, cfg.h)
+    for (const sp of specs) {
+      const img = this.add.image(Math.round(sp.x), Math.round(sp.y), texKey)
+      img.setDepth(2)
+      img.setScale(sp.scaleX, sp.scaleY)
+      img.setAlpha(sp.alpha)
 
       const tw = this.tweens.add({
-        targets: mist,
-        x: cfg.dx,
-        alpha: { from: cfg.alpha, to: cfg.alpha * 1.5 },
-        duration: cfg.speed,
+        targets: img,
+        x: Math.round(sp.x + sp.dx),
+        alpha: { from: sp.alpha * 0.75, to: sp.alpha * 1.15 },
+        duration: sp.dur,
         ease: 'Sine.easeInOut',
         yoyo: true,
         repeat: -1
       })
       this.animTweens.push(tw)
-    })
+    }
   }
 
-  /**
-   * 落英流水氛围（水墨飞花随风掠过）
-   */
+  private createLivingRiverRipples(width: number, height: number): void {
+    this.waterRippleGfx = this.add.graphics()
+    this.waterRippleGfx.setDepth(2)
+
+    const bands = [
+      { y: height - 46, x: 96, len: 165, phase: 0.0, alpha: 0.11 },
+      { y: height - 36, x: 340, len: 210, phase: 1.4, alpha: 0.09 },
+      { y: height - 26, x: 640, len: 185, phase: 2.7, alpha: 0.1 },
+      { y: height - 40, x: width - 310, len: 175, phase: 3.9, alpha: 0.09 },
+      { y: height - 18, x: width - 460, len: 145, phase: 5.1, alpha: 0.08 }
+    ]
+
+    const drawRipples = (phase: number): void => {
+      const g = this.waterRippleGfx
+      if (!g || !g.active) return
+      g.clear()
+      for (const b of bands) {
+        const drift = Math.sin(phase + b.phase) * 18
+        const a = b.alpha * (0.7 + 0.3 * Math.cos(phase * 0.8 + b.phase))
+        g.lineStyle(1.1, InkColor.ink, a)
+        g.beginPath()
+        const sx = b.x + drift
+        const segments = 6
+        for (let s = 0; s <= segments; s++) {
+          const t = s / segments
+          const px = sx + b.len * t
+          const py = b.y + Math.sin(t * Math.PI * 2 + phase + b.phase) * 1.5
+          if (s === 0) g.moveTo(px, py)
+          else g.lineTo(px, py)
+        }
+        g.strokePath()
+      }
+    }
+
+    drawRipples(0)
+    this.onWaterUpdate = (_time: number, delta: number) => {
+      this.waterAccumMs += delta
+      if (this.waterAccumMs < 55) return
+      this.waterPhase += this.waterAccumMs * 0.0014
+      this.waterAccumMs = 0
+      drawRipples(this.waterPhase)
+    }
+    this.events.on('update', this.onWaterUpdate)
+  }
+
+  private createGracefulBirds(x: number, y: number, scale: number): void {
+    const bird = this.add.graphics({ x: Math.round(x), y: Math.round(y) })
+    bird.setDepth(3)
+    bird.lineStyle(1.5 * scale, InkColor.ink, 0.34)
+    bird.beginPath()
+    bird.moveTo(-10 * scale, 2 * scale)
+    bird.lineTo(-4.5 * scale, -3.2 * scale)
+    bird.lineTo(0, 0.5 * scale)
+    bird.lineTo(4.5 * scale, -3.2 * scale)
+    bird.lineTo(10 * scale, 2 * scale)
+    bird.strokePath()
+
+    const tw = this.tweens.add({
+      targets: bird,
+      x: Math.round(x - 18 * scale),
+      y: Math.round(y - 7 * scale),
+      duration: 4200 + Math.round(scale * 1100),
+      ease: 'Sine.easeInOut',
+      yoyo: true,
+      repeat: -1
+    })
+    this.animTweens.push(tw)
+  }
+
+  private createDistantIncenseSmoke(x: number, y: number): void {
+    const smoke = this.add.graphics({ x, y })
+    smoke.setDepth(2)
+    smoke.lineStyle(1.2, InkColor.ink, 0.11)
+    smoke.beginPath()
+    smoke.moveTo(0, 0)
+    smoke.lineTo(4, -18)
+    smoke.lineTo(-3, -38)
+    smoke.lineTo(6, -58)
+    smoke.strokePath()
+
+    const tw = this.tweens.add({
+      targets: smoke,
+      alpha: { from: 0.45, to: 1.0 },
+      x: x + 4,
+      duration: 3800,
+      ease: 'Sine.easeInOut',
+      yoyo: true,
+      repeat: -1
+    })
+    this.animTweens.push(tw)
+  }
+
   private createFallingPetals(width: number, height: number): void {
-    const petalCount = 12
-    for (let i = 0; i < petalCount; i++) {
+    const count = 8
+    for (let i = 0; i < count; i++) {
       const petal = this.add.graphics()
-      petal.setDepth(3)
-
-      const isCinnabar = Math.random() < 0.35
+      petal.setDepth(4)
+      const isCinnabar = i % 3 === 0
       const color = isCinnabar ? InkColor.cinnabar : InkColor.ink
-      const alpha = isCinnabar ? 0.35 : 0.25
+      const baseAlpha = isCinnabar ? 0.32 : 0.22
 
-      petal.fillStyle(color, alpha)
-      petal.beginPath()
-      // 花瓣椭圆尖角
-      petal.fillEllipse(0, 0, 5, 2.5)
+      petal.fillStyle(color, baseAlpha)
+      petal.fillEllipse(0, 0, 5.2, 2.3)
 
-      const startX = Math.random() * width
-      const startY = Math.random() * height
+      const startX = Math.round(((i + 0.5) / count) * width * 0.9)
+      const startY = Math.round(((i * 97) % Math.floor(height * 0.55)))
       petal.setPosition(startX, startY)
-      petal.setRotation(Math.random() * Math.PI)
+      petal.setRotation((i * 0.9) % Math.PI)
 
-      const duration = 9000 + Math.random() * 6000
       const tw = this.tweens.add({
         targets: petal,
-        x: startX + 180 + Math.random() * 120,
-        y: startY + 140 + Math.random() * 80,
-        rotation: petal.rotation + Math.PI * 1.5,
-        alpha: { from: alpha, to: 0.05 },
-        duration,
+        x: startX + 160 + (i % 4) * 35,
+        y: startY + 150 + (i % 3) * 45,
+        rotation: petal.rotation + Math.PI * 1.4,
+        alpha: { from: baseAlpha, to: 0.04 },
+        duration: 10500 + (i % 4) * 2200,
         ease: 'Linear',
         repeat: -1,
-        delay: Math.random() * 5000,
+        delay: i * 650,
         onRepeat: () => {
-          petal.setPosition(Math.random() * width * 0.8, -10 + Math.random() * (height * 0.4))
-          petal.setAlpha(alpha)
+          petal.setPosition(
+            Math.round(Math.random() * width * 0.8),
+            Math.round(-8 + Math.random() * height * 0.35)
+          )
+          petal.setAlpha(baseAlpha)
         }
       })
       this.animTweens.push(tw)
     }
   }
 
-  // ==================== 2. 主标题华章重铸 ====================
+  private createScrollVignette(width: number, height: number): void {
+    const vg = this.add.graphics()
+    vg.setDepth(5)
+    const layers = [
+      { thick: 38, alpha: 0.028 },
+      { thick: 18, alpha: 0.042 },
+      { thick: 7, alpha: 0.058 }
+    ]
+    for (const l of layers) {
+      vg.fillStyle(0x2a231c, l.alpha)
+      vg.fillRect(0, 0, width, l.thick)
+      vg.fillRect(0, height - l.thick, width, l.thick)
+      vg.fillRect(0, l.thick, l.thick, height - l.thick * 2)
+      vg.fillRect(width - l.thick, l.thick, l.thick, height - l.thick * 2)
+    }
+  }
 
-  /**
-   * 创建中央主标题华章
-   * 包含：
-   * 1. 古风匾额外框（四角回纹 + 双墨线 + 宣纸微晕衬底）
-   * 2. "三国" 巨榜楷体大字（深邃浓墨 + 立体水墨微晕）
-   * 3. 独立朱砂印章："五行"（白文阴刻、双重朱印方框、微倾古朴盖印质感）
-   * 4. "TD" 古建战塔（飞檐斗拱之"T" + 烽火拱门之"D" + 塔刹灵珠）
-   * 5. 铭文对联底幅（「 乾坤五行 · 阵破千军 · 奇策定鼎 」）
-   */
+  // ==================== 2. 画心无框巨墨书法主标题 ====================
+
   private createMasterTitle(width: number): void {
-    const centerX = width / 2
-    const plaqueY = 160
-    const plaqueW = 768
-    const plaqueH = 180
+    const centerX = Math.round(width / 2)
+    const titleY = 176
 
-    const titleGroup = this.add.container(centerX, plaqueY)
+    const titleGroup = this.add.container(centerX, titleY)
     titleGroup.setDepth(10)
 
-    // A. 古风匾额画幅衬底与双框
-    const plaqueG = this.add.graphics()
-    // 宣纸半透底面板
-    plaqueG.fillStyle(InkColor.paperPanel, 0.68)
-    plaqueG.fillRoundedRect(-plaqueW / 2, -plaqueH / 2, plaqueW, plaqueH, 6)
+    // 极淡无边宣纸透气晕（零矩形边框，让巨墨书法在云岚天际中自然浮显）
+    const glowG = this.add.graphics()
+    glowG.fillStyle(InkColor.paper, 0.34)
+    glowG.fillEllipse(0, 4, 560, 172)
+    glowG.fillStyle(InkColor.paper, 0.24)
+    glowG.fillEllipse(0, 4, 420, 126)
+    titleGroup.add(glowG)
 
-    // 外粗内细古典双线墨框
-    plaqueG.lineStyle(1.8, InkColor.ink, 0.75)
-    plaqueG.strokeRoundedRect(-plaqueW / 2, -plaqueH / 2, plaqueW, plaqueH, 6)
-
-    plaqueG.lineStyle(1, InkColor.inkFaint, 0.45)
-    plaqueG.strokeRoundedRect(-plaqueW / 2 + 5, -plaqueH / 2 + 5, plaqueW - 10, plaqueH - 10, 4)
-
-    // 四角回纹纹饰
-    this.drawCornerBrackets(plaqueG, -plaqueW / 2 + 5, -plaqueH / 2 + 5, plaqueW - 10, plaqueH - 10, 12)
-
-    // 匾额上下中轴铜钉
-    plaqueG.fillStyle(InkColor.cinnabar, 0.75)
-    plaqueG.fillRect(-4, -plaqueH / 2 - 2, 8, 4)
-    plaqueG.fillRect(-4, plaqueH / 2 - 2, 8, 4)
-
-    titleGroup.add(plaqueG)
-
-    // B. "三国" 巨榜大字（位于中心左侧）
-    const sangokuX = -142
-    const sangokuY = -14
-
-    // 墨影层（营造宣纸吃墨浸染的立体苍劲质感）
-    const shadowText = this.add.text(sangokuX + 2, sangokuY + 2, '三国', {
-      fontFamily: INK_FONT,
-      fontSize: '68px',
-      color: '#655e52',
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-    shadowText.setAlpha(0.35)
-
-    // 主墨字
-    const mainText = this.add.text(sangokuX, sangokuY, '三国', {
-      fontFamily: INK_FONT,
-      fontSize: '68px',
+    // 左侧大墨书法「三国」（全量经由 inkText 享高分屏超采样）
+    const leftX = -124
+    const wordY = -10
+    const leftShadow = inkText(this, leftX + 2, wordY + 2, '三国', {
+      size: 72,
+      color: '#5a5347',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    leftShadow.setAlpha(0.24)
+    const leftMain = inkText(this, leftX, wordY, '三国', {
+      size: 72,
       color: InkText.strong,
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
 
-    titleGroup.add([shadowText, mainText])
+    // 中轴古典朱砂白文竖印「五行」（可点击落印清响）
+    const wuxingSeal = this.createClassicalSeal(0, -10, '五', '行')
 
-    // C. 剥离出的"五行"古典朱砂印章（置于"三国"右上侧，如文人画引首章）
-    const sealX = -58
-    const sealY = -48
-    const wuxingSeal = this.createClassicalSeal(sealX, sealY, '五', '行')
-    titleGroup.add(wuxingSeal)
+    // 右侧大墨书法「塔防」（彻底取代旧版英文 TD 拼接怪塔）
+    const rightX = 124
+    const rightShadow = inkText(this, rightX + 2, wordY + 2, '塔防', {
+      size: 72,
+      color: '#5a5347',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    rightShadow.setAlpha(0.24)
+    const rightMain = inkText(this, rightX, wordY, '塔防', {
+      size: 72,
+      color: InkText.strong,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
 
-    // D. "TD" 以古代战塔形式呈现（位于中心右侧）
-    const towerX = 142
-    const towerY = -12
-    const tdTower = this.createTDPagodaTower(towerX, towerY)
-    titleGroup.add(tdTower)
+    titleGroup.add([leftShadow, leftMain, wuxingSeal, rightShadow, rightMain])
 
-    // E. 铭文对联底幅（阵破千军）
-    const ruleY = plaqueH / 2 - 26
-    const bannerG = this.add.graphics()
-    // 左右细墨分界线
-    bannerG.lineStyle(1, InkColor.ink, 0.25)
-    bannerG.lineBetween(-plaqueW / 2 + 36, ruleY, -148, ruleY)
-    bannerG.lineBetween(148, ruleY, plaqueW / 2 - 36, ruleY)
-    // 墨线两端朱红小印记
-    bannerG.fillStyle(InkColor.cinnabar, 0.8)
-    bannerG.fillRect(-152, ruleY - 3, 6, 6)
-    bannerG.fillRect(146, ruleY - 3, 6, 6)
-    titleGroup.add(bannerG)
-
-    const mottoText = inkText(this, 0, ruleY, '「 乾坤五行 · 阵破千军 · 奇策定鼎 」', {
+    // 书法下方中锋淡墨眉线与雅致题句（按实测字宽对称延展，杜绝跨平台字体触碰）
+    const mottoY = 52
+    const motto = inkText(this, 0, mottoY, '乾坤五行 · 阵破千军 · 奇策定鼎', {
       size: 14,
       color: InkText.wash,
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    titleGroup.add(mottoText)
+    const halfMotto = Math.round(motto.width / 2)
+    const ruleG = this.add.graphics()
+    ruleG.lineStyle(1, InkColor.ink, 0.24)
+    ruleG.lineBetween(-(halfMotto + 74), mottoY, -(halfMotto + 18), mottoY)
+    ruleG.lineBetween(halfMotto + 18, mottoY, halfMotto + 74, mottoY)
+    ruleG.fillStyle(InkColor.cinnabar, 0.82)
+    ruleG.fillCircle(-(halfMotto + 12), mottoY, 2.2)
+    ruleG.fillCircle(halfMotto + 12, mottoY, 2.2)
+    titleGroup.add([ruleG, motto])
 
-    // 匾额整体极微弱的庄严呼吸感
-    const tw = this.tweens.add({
+    // 静雅入场（落墨即定，不做持续晃动）
+    titleGroup.setAlpha(0)
+    titleGroup.setY(titleY + 10)
+    this.tweens.add({
       targets: titleGroup,
-      y: plaqueY - 3,
-      duration: 3200,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1
+      alpha: 1,
+      y: titleY,
+      duration: 420,
+      ease: 'Cubic.easeOut'
     })
-    this.animTweens.push(tw)
   }
 
   /**
-   * 创建古典朱砂印章（白文阴刻 · 篆刻崩角质感）
+   * 古典朱砂白文竖印（篆刻崩角质感 + 悬停微浮 + 点击落印声）
    */
-  private createClassicalSeal(x: number, y: number, charTop: string, charBottom: string): Phaser.GameObjects.Container {
-    const seal = this.add.container(x, y)
-    const w = 42
+  private createClassicalSeal(
+    x: number,
+    y: number,
+    charTop: string,
+    charBottom: string
+  ): Phaser.GameObjects.Container {
+    const seal = this.add.container(Math.round(x), Math.round(y))
+    const w = 38
     const h = 62
 
     const sg = this.add.graphics()
-
-    // 1. 印泥下渗微晕（宣纸透印阴影）
+    // 印泥吃纸微晕
     sg.fillStyle(InkColor.cinnabar, 0.16)
     sg.fillRoundedRect(-w / 2 + 2, -h / 2 + 2, w, h, 4)
 
-    // 2. 朱砂红印基底
+    // 朱砂印面
     sg.fillStyle(InkColor.cinnabar, 0.94)
     sg.fillRoundedRect(-w / 2, -h / 2, w, h, 3)
 
-    // 3. 古典双线印框（外实线、内细虚边，带微小篆刻残角留白）
-    sg.lineStyle(1.4, 0x6e1d18, 0.9)
+    // 外实内细双线框
+    sg.lineStyle(1.3, 0x6e1d18, 0.9)
     sg.strokeRoundedRect(-w / 2, -h / 2, w, h, 3)
-
-    sg.lineStyle(1, 0xf6f0e4, 0.65)
+    sg.lineStyle(0.95, 0xf6f0e4, 0.68)
     sg.strokeRect(-w / 2 + 3.5, -h / 2 + 3.5, w - 7, h - 7)
 
-    // 4. 金石崩角瑕疵刻痕（模仿手工篆刻刀锋残缺）
-    sg.lineStyle(1.5, InkColor.paperPanel, 0.9)
-    sg.lineBetween(-w / 2 + 1, -h / 2 + 7, -w / 2 + 4, -h / 2 + 7)
-    sg.lineBetween(w / 2 - 4, h / 2 - 5, w / 2 - 1, h / 2 - 5)
-
+    // 金石残角刻痕
+    sg.lineStyle(1.4, InkColor.paper, 0.88)
+    sg.lineBetween(-w / 2 + 1, -h / 2 + 8, -w / 2 + 4, -h / 2 + 8)
+    sg.lineBetween(w / 2 - 4, h / 2 - 6, w / 2 - 1, h / 2 - 6)
     seal.add(sg)
 
-    // 5. 印中文字：白文/阴刻排布（宣纸色字芯）
-    const textTop = this.add.text(0, -14, charTop, {
-      fontFamily: INK_FONT,
-      fontSize: '19px',
-      color: '#f8f4ea',
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-
-    const textBottom = this.add.text(0, 14, charBottom, {
-      fontFamily: INK_FONT,
-      fontSize: '19px',
-      color: '#f8f4ea',
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-
+    const textTop = inkText(this, 0, -14, charTop, {
+      size: 19,
+      color: '#faf6ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const textBottom = inkText(this, 0, 14, charBottom, {
+      size: 19,
+      color: '#faf6ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
     seal.add([textTop, textBottom])
 
-    // 古典印章稍带自然落印的微小倾角 (-4度)，彰显手钤韵味
-    seal.setAngle(-4)
-
-    // 交互：鼠标悬停微浮升，点击落印清脆响声
+    seal.setAngle(-3.5)
     seal.setSize(w, h)
     seal.setInteractive({ useHandCursor: true })
     seal.on('pointerover', () => {
       this.tweens.add({
         targets: seal,
-        scaleX: 1.08,
-        scaleY: 1.08,
-        angle: -2,
-        duration: 180,
+        scaleX: 1.07,
+        scaleY: 1.07,
+        angle: -1.5,
+        duration: 160,
         ease: 'Sine.easeOut'
       })
     })
@@ -564,256 +450,25 @@ export default class TitleScene extends Phaser.Scene {
         targets: seal,
         scaleX: 1,
         scaleY: 1,
-        angle: -4,
-        duration: 200,
+        angle: -3.5,
+        duration: 180,
         ease: 'Sine.easeOut'
       })
     })
     seal.on('pointerdown', () => {
-      SoundFX.stamp(0.4)
+      SoundFX.stamp(0.45)
     })
 
     return seal
   }
 
-  /**
-   * 创建"TD"古建战塔（Tower Defense 塔防之塔形视觉核心）
-   * 结构设计：
-   * 1. 飞檐翼角宝顶形成 "T" 型天际横梁与中轴刹柱；
-   * 2. 楼阁右壁拱弧与左侧直立城堞形成 "D" 型坚固壁垒；
-   * 3. 塔身中段金石镌刻 "TD" 战塔纹章；
-   * 4. 塔底汉白玉石阶基座与挂檐铜风铎；
-   * 5. 顶端五行灵魄宝珠散发恒久光芒。
-   */
-  private createTDPagodaTower(x: number, y: number): Phaser.GameObjects.Container {
-    const tower = this.add.container(x, y)
-    const tg = this.add.graphics()
+  // ==================== 3. 主作战指令（虎符朱砂令） ====================
 
-    // ----------------- 1. 下层台基与须弥座 -----------------
-    // 石台基层
-    tg.fillStyle(InkColor.inkWash, 0.85)
-    tg.fillRect(-38, 48, 76, 7)
-    // 叠涩台阶
-    tg.fillStyle(InkColor.paperDeep, 1)
-    tg.fillRect(-32, 42, 64, 6)
-    tg.lineStyle(1, InkColor.ink, 0.7)
-    tg.strokeRect(-32, 42, 64, 6)
-
-    // ----------------- 2. 中下层城堞拱门（D 型壁垒） -----------------
-    // 左壁直立（D 的垂直主干线）: x = -26
-    // 右壁外挑形成丰满的拱弧曲壁（D 的饱满半圆腹部）
-    const dArchPoints: [number, number][] = [
-      [-26, 6],
-      [4, 6],
-      [18, 9],
-      [27, 15],
-      [33, 24],
-      [28, 33],
-      [18, 39],
-      [4, 42],
-      [-26, 42]
-    ]
-
-    tg.fillStyle(InkColor.inkStrong, 0.95)
-    tg.beginPath()
-    tg.moveTo(dArchPoints[0][0], dArchPoints[0][1])
-    for (let i = 1; i < dArchPoints.length; i++) {
-      tg.lineTo(dArchPoints[i][0], dArchPoints[i][1])
-    }
-    tg.closePath()
-    tg.fillPath()
-
-    // D 型壁垒边框
-    tg.lineStyle(1.8, InkColor.ink, 1)
-    tg.strokePath()
-
-    // 拱门内部空间（券门洞开，内有军火微光）
-    const doorPoints: [number, number][] = [
-      [-10, 42],
-      [-10, 24],
-      [-7, 18],
-      [1, 16],
-      [9, 18],
-      [12, 24],
-      [12, 42]
-    ]
-    tg.fillStyle(InkColor.paperPanel, 0.9)
-    tg.beginPath()
-    tg.moveTo(doorPoints[0][0], doorPoints[0][1])
-    for (let i = 1; i < doorPoints.length; i++) {
-      tg.lineTo(doorPoints[i][0], doorPoints[i][1])
-    }
-    tg.closePath()
-    tg.fillPath()
-    tg.lineStyle(1, InkColor.ink, 0.8)
-    tg.strokePath()
-
-    // 门内幽幽火光（朱砂暖光）
-    tg.fillStyle(InkColor.cinnabar, 0.75)
-    tg.fillCircle(1, 28, 4)
-
-    // ----------------- 3. 楼阁中层腰檐平座与 "TD" 镌金铭纹 -----------------
-    // 腰檐
-    tg.fillStyle(InkColor.paperDeep, 1)
-    tg.fillRect(-34, -4, 68, 8)
-    tg.lineStyle(1.2, InkColor.ink, 0.9)
-    tg.strokeRect(-34, -4, 68, 8)
-
-    // 斗拱节点
-    tg.fillStyle(InkColor.ink, 0.8)
-    tg.fillRect(-24, -1, 6, 4)
-    tg.fillRect(-3, -1, 6, 4)
-    tg.fillRect(18, -1, 6, 4)
-
-    // ----------------- 4. 顶层飞檐横挑与塔刹（T 型横梁与中柱） -----------------
-    // 飞檐主梁（T 的上方宽厚横梁）
-    const eavePoints: [number, number][] = [
-      [-52, -26],
-      [-36, -21],
-      [-18, -19],
-      [0, -20],
-      [18, -19],
-      [36, -21],
-      [52, -26],
-      [46, -12],
-      [22, -10],
-      [0, -11],
-      [-22, -10],
-      [-46, -12]
-    ]
-    tg.fillStyle(InkColor.inkStrong, 1)
-    tg.beginPath()
-    tg.moveTo(eavePoints[0][0], eavePoints[0][1])
-    for (let i = 1; i < eavePoints.length; i++) {
-      tg.lineTo(eavePoints[i][0], eavePoints[i][1])
-    }
-    tg.closePath()
-    tg.fillPath()
-
-    // 飞檐瓦楞描边
-    tg.lineStyle(1.6, InkColor.ink, 1)
-    tg.strokePath()
-
-    // 左右挑檐檐角风铎（铜铃悬挂）
-    tg.lineStyle(1, InkColor.ink, 0.6)
-    tg.lineBetween(-48, -16, -48, -8)
-    tg.lineBetween(48, -16, 48, -8)
-    tg.fillStyle(0xa0782f, 0.9)
-    tg.fillCircle(-48, -7, 2.5)
-    tg.fillCircle(48, -7, 2.5)
-
-    // 刹杆塔柱（T 的中央垂直挺拔柱身）
-    tg.lineStyle(3, InkColor.inkStrong, 1)
-    tg.lineBetween(0, -48, 0, -18)
-
-    // 铜刹相轮环（五重紧密铜盘）
-    tg.lineStyle(1.5, 0xa0782f, 0.95)
-    tg.lineBetween(-6, -42, 6, -42)
-    tg.lineBetween(-8, -38, 8, -38)
-    tg.lineBetween(-10, -34, 10, -34)
-
-    // 顶端灵珠（宝顶灵魄珠）
-    tg.fillStyle(0xa0782f, 0.9)
-    tg.fillCircle(0, -50, 4.5)
-    tg.fillStyle(0xfff6cf, 0.95)
-    tg.fillCircle(-1, -51, 1.8)
-
-    tower.add(tg)
-
-    // ----------------- 5. 战塔铭额：醒目艺术化 "TD" -----------------
-    // 在腰檐上方与飞檐下方，嵌入金石篆刻字样 "TD"
-    const tdText = this.add.text(0, -8, 'TD', {
-      fontFamily: INK_FONT,
-      fontSize: '18px',
-      color: '#a0782f',
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-
-    // 塔防注音小刻石
-    const subDesc = this.add.text(0, 58, '【 战 塔 】', {
-      fontFamily: INK_FONT,
-      fontSize: '13px',
-      color: InkText.wash,
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-
-    tower.add([tdText, subDesc])
-
-    // 塔顶灵珠呼吸灵光效果
-    const haloG = this.add.graphics()
-    haloG.fillStyle(0xa0782f, 0.22)
-    haloG.fillCircle(0, -50, 11)
-    tower.add(haloG)
-    tower.sendToBack(haloG)
-
-    const tw = this.tweens.add({
-      targets: haloG,
-      scaleX: 1.35,
-      scaleY: 1.35,
-      alpha: { from: 0.15, to: 0.4 },
-      duration: 1800,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1
-    })
-    this.animTweens.push(tw)
-
-    // 鼠标交互：悬停时战塔灵气上扬，点击发出弓弦或金鸣声
-    tower.setSize(90, 130)
-    tower.setInteractive({ useHandCursor: true })
-    tower.on('pointerover', () => {
-      this.tweens.add({
-        targets: tower,
-        scaleX: 1.05,
-        scaleY: 1.05,
-        duration: 160,
-        ease: 'Sine.easeOut'
-      })
-    })
-    tower.on('pointerout', () => {
-      this.tweens.add({
-        targets: tower,
-        scaleX: 1,
-        scaleY: 1,
-        duration: 180,
-        ease: 'Sine.easeOut'
-      })
-    })
-    tower.on('pointerdown', () => {
-      SoundFX.bowSnap(0.35)
-    })
-
-    return tower
-  }
-
-  // ==================== 3. 主出征按钮与功能卡矩阵 ====================
-
-  /**
-   * 创建主出征指令按钮（虎符金印令台 · 帅府核心入口）
-   */
   private createHeroBattleButton(width: number): void {
-    const btnX = width / 2
-    const btnY = 332
-    const btnW = 380
-    const btnH = 66
-
-    // 左右礼制仪仗墨线翼饰（与 768px 主视觉中轴等宽对齐）
-    const wingG = this.add.graphics()
-    wingG.setDepth(9)
-    const halfSpan = 384 // 768 / 2
-    const innerEdge = btnW / 2 + 18
-    wingG.lineStyle(1.2, InkColor.ink, 0.3)
-    wingG.lineBetween(btnX - halfSpan, btnY, btnX - innerEdge, btnY)
-    wingG.lineBetween(btnX + innerEdge, btnY, btnX + halfSpan, btnY)
-    wingG.lineStyle(1, 0xa0782f, 0.35)
-    wingG.lineBetween(btnX - halfSpan + 24, btnY - 5, btnX - innerEdge - 8, btnY - 5)
-    wingG.lineBetween(btnX + innerEdge + 8, btnY - 5, btnX + halfSpan - 24, btnY - 5)
-    wingG.lineBetween(btnX - halfSpan + 24, btnY + 5, btnX - innerEdge - 8, btnY + 5)
-    wingG.lineBetween(btnX + innerEdge + 8, btnY + 5, btnX + halfSpan - 24, btnY + 5)
-    // 翼端朱砂方印点缀
-    wingG.fillStyle(InkColor.cinnabar, 0.65)
-    wingG.fillRect(btnX - halfSpan - 3, btnY - 3, 6, 6)
-    wingG.fillRect(btnX + halfSpan - 3, btnY - 3, 6, 6)
+    const btnX = Math.round(width / 2)
+    const btnY = 336
+    const btnW = 316
+    const btnH = 60
 
     const container = this.add.container(btnX, btnY)
     container.setDepth(10)
@@ -821,407 +476,414 @@ export default class TitleScene extends Phaser.Scene {
     const bg = this.add.graphics()
     const drawBtnBg = (hover: boolean) => {
       bg.clear()
-      const fillColor = hover ? 0xb53a32 : InkColor.cinnabar
-      const strokeColor = hover ? 0xd4af37 : 0xa0782f
+      const fillCol = hover ? 0xb53931 : InkColor.cinnabar
+      const goldCol = hover ? 0xe5bd57 : 0xc89b3c
 
-      // 虎符令基底
-      bg.fillStyle(fillColor, 1)
+      // 柔和贴地投影
+      bg.fillStyle(0x1c1410, hover ? 0.28 : 0.2)
+      bg.fillRoundedRect(-btnW / 2 + 2, -btnH / 2 + 4, btnW, btnH, 6)
+
+      // 朱砂漆底
+      bg.fillStyle(fillCol, 0.98)
       bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6)
 
-      // 金边外双线框
-      bg.lineStyle(2, strokeColor, 1)
+      // 鎏金外框 + 宣白内丝框
+      bg.lineStyle(1.8, goldCol, 0.98)
       bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6)
-
-      // 内衬金纹线
-      bg.lineStyle(1, 0xdfd4bc, hover ? 0.75 : 0.45)
+      bg.lineStyle(0.95, 0xf6ebd4, hover ? 0.72 : 0.44)
       bg.strokeRoundedRect(-btnW / 2 + 4, -btnH / 2 + 4, btnW - 8, btnH - 8, 4)
 
-      // 四角祥云小抱角
-      this.drawCornerBrackets(bg, -btnW / 2 + 4, -btnH / 2 + 4, btnW - 8, btnH - 8, 9, strokeColor)
-
-      // 左右对称军令小铆钉
-      bg.fillStyle(strokeColor, 0.9)
-      bg.fillCircle(-btnW / 2 + 16, 0, 3.2)
-      bg.fillCircle(btnW / 2 - 16, 0, 3.2)
+      // 左右鎏金菱形虎符钉
+      bg.fillStyle(goldCol, 0.94)
+      for (const sx of [-btnW / 2 + 18, btnW / 2 - 18]) {
+        bg.beginPath()
+        bg.moveTo(sx, -3.5)
+        bg.lineTo(sx + 3.5, 0)
+        bg.lineTo(sx, 3.5)
+        bg.lineTo(sx - 3.5, 0)
+        bg.closePath()
+        bg.fillPath()
+      }
     }
 
     drawBtnBg(false)
     container.add(bg)
 
-    // 文字：主字 + 副标题
-    const mainTitle = inkText(this, 0, -7, '◆  出 师 征 战  ◆', {
-      size: 24,
+    // 动态读取当前玩家战绩，让主按钮自带归属感
+    const saveMgr = SaveManager.getInstance()
+    const saveData = saveMgr.ensureSaveInitialized()
+    const endlessRec = saveMgr.getEndlessRecord()
+    const clearedCount = Array.isArray(saveData.levelProgress)
+      ? saveData.levelProgress.filter(l => l && l.isCompleted).length
+      : 0
+
+    let subCaption = '十五波破关 · 百战无尽北伐'
+    if (endlessRec.highestWave >= 16) {
+      subCaption = `续写北伐 · 无尽最高第 ${endlessRec.highestWave} 波`
+    } else if (clearedCount > 0) {
+      subCaption = `已破 ${clearedCount} 卷 · 十五波破关与无尽北伐`
+    }
+
+    const mainTitle = inkText(this, 0, -9, '出 师 征 战', {
+      size: 22,
       color: '#fdfbf7',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-
-    const subTitle = inkText(this, 0, 16, '· 挥师破敌 · 15波破关与百战无尽烽火合一 ·', {
-      size: 13,
-      color: '#fff8ea',
+    const subTitle = inkText(this, 0, 14, subCaption, {
+      size: 12,
+      color: '#f8ecd4',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-
     container.add([mainTitle, subTitle])
 
-    // 交互行为
+    // 淡金外圈极轻呼吸感
+    const pulseG = this.add.graphics()
+    pulseG.lineStyle(1.3, 0xc89b3c, 0.34)
+    pulseG.strokeRoundedRect(-btnW / 2 - 3, -btnH / 2 - 3, btnW + 6, btnH + 6, 8)
+    container.add(pulseG)
+    container.sendToBack(pulseG)
+
+    const pulseTw = this.tweens.add({
+      targets: pulseG,
+      alpha: { from: 0.18, to: 0.58 },
+      scaleX: 1.015,
+      scaleY: 1.03,
+      duration: 2100,
+      ease: 'Sine.easeInOut',
+      yoyo: true,
+      repeat: -1
+    })
+    this.animTweens.push(pulseTw)
+
     container.setSize(btnW, btnH)
     container.setInteractive({ useHandCursor: true })
-
     container.on('pointerover', () => {
       drawBtnBg(true)
       this.tweens.add({
         targets: container,
-        scaleX: 1.03,
-        scaleY: 1.03,
+        y: btnY - 2,
+        scaleX: 1.025,
+        scaleY: 1.025,
         duration: 140,
         ease: 'Sine.easeOut'
       })
-      SoundFX.whoosh(0.18)
+      SoundFX.whoosh(0.16)
     })
-
     container.on('pointerout', () => {
       drawBtnBg(false)
       this.tweens.add({
         targets: container,
+        y: btnY,
         scaleX: 1,
         scaleY: 1,
         duration: 160,
         ease: 'Sine.easeOut'
       })
     })
-
     container.on('pointerdown', () => {
-      SoundFX.gong(0.4)
-      SoundFX.stamp(0.6)
+      SoundFX.gong(0.38)
+      SoundFX.stamp(0.55)
       this.onStartGame()
     })
-
-    // 金光外圈微幅律动
-    const pulseG = this.add.graphics()
-    pulseG.lineStyle(1.5, 0xa0782f, 0.35)
-    pulseG.strokeRoundedRect(-btnW / 2 - 2, -btnH / 2 - 2, btnW + 4, btnH + 4, 8)
-    container.add(pulseG)
-    container.sendToBack(pulseG)
-
-    const tw = this.tweens.add({
-      targets: pulseG,
-      alpha: { from: 0.2, to: 0.65 },
-      scaleX: 1.015,
-      scaleY: 1.025,
-      duration: 1900,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1
-    })
-    this.animTweens.push(tw)
   }
 
-  /**
-   * 创建四大核心系统入口（1×4 四才并列横阵，总宽 768px 与顶部主匾额严丝合缝对齐）
-   * [将 · 聚贤武将]   [兵 · 神兵灵石]   [策 · 天命锦囊]   [理 · 乾坤经纬]
-   */
-  private createFeatureGrid(width: number): void {
-    const centerX = width / 2
-    const cardW = 180
+  // ==================== 4. 四枢极简宣纸名刺 ====================
+
+  private createFeatureCards(width: number): void {
+    const centerX = Math.round(width / 2)
+    const cardW = 172
     const gap = 16
-    const stepX = cardW + gap // 196 -> 4*180 + 3*16 = 768px
-    const startX = centerX - 384 + cardW / 2 // centerX - 294
+    const totalW = cardW * 4 + gap * 3 // 736px
+    const startX = Math.round(centerX - totalW / 2 + cardW / 2)
     const rowY = 462
 
-    // 军机四枢分界题眉
-    const headerY = 404
-    const divG = this.add.graphics()
-    divG.setDepth(9)
-    divG.lineStyle(1, InkColor.ink, 0.2)
-    divG.lineBetween(centerX - 384, headerY, centerX - 76, headerY)
-    divG.lineBetween(centerX + 76, headerY, centerX + 384, headerY)
-    divG.fillStyle(InkColor.ink, 0.35)
-    divG.fillCircle(centerX - 76, headerY, 2)
-    divG.fillCircle(centerX + 76, headerY, 2)
+    const specs: Array<{
+      icon: FeatureIconKind
+      title: string
+      desc: string
+      tintFill: number
+      accentHex: number
+      sceneKey: string
+    }> = [
+      {
+        icon: 'heroes',
+        title: '聚贤武将',
+        desc: '将星命盘 · 演武',
+        tintFill: 0xf4e8e4,
+        accentHex: InkColor.cinnabar,
+        sceneKey: 'HeroListScene'
+      },
+      {
+        icon: 'equipment',
+        title: '神兵灵石',
+        desc: '三才共鸣 · 淬炼',
+        tintFill: 0xf2eadb,
+        accentHex: 0x9c6b2f,
+        sceneKey: 'EquipmentScene'
+      },
+      {
+        icon: 'augments',
+        title: '天命锦囊',
+        desc: '三十典故 · 奇谋',
+        tintFill: 0xe9efe6,
+        accentHex: 0x4b6e3f,
+        sceneKey: 'AugmentCompendiumScene'
+      },
+      {
+        icon: 'mechanics',
+        title: '乾坤经纬',
+        desc: '五行相生 · 算理',
+        tintFill: 0xe6edf2,
+        accentHex: 0x2f5a7a,
+        sceneKey: 'MechanicsScene'
+      }
+    ]
 
-    const sectionLabel = inkText(this, centerX, headerY, '· 军 机 四 枢 ·', {
-      size: 13,
-      color: InkText.wash,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
+    specs.forEach((spec, idx) => {
+      const cx = startX + idx * (cardW + gap)
+      const card = this.createFeatureCard(
+        cx,
+        rowY,
+        cardW,
+        spec.icon,
+        spec.title,
+        spec.desc,
+        spec.tintFill,
+        spec.accentHex,
+        () => this.transitionTo(spec.sceneKey)
+      )
+
+      // 轻盈阶梯入场
+      card.setAlpha(0)
+      card.setY(rowY + 12)
+      this.tweens.add({
+        targets: card,
+        alpha: 1,
+        y: rowY,
+        duration: 320,
+        delay: 120 + idx * 55,
+        ease: 'Cubic.easeOut'
+      })
     })
-    sectionLabel.setDepth(9)
-
-    // 1. 聚贤武将（含四阶技能演武 & 将星命盘）
-    this.createClassicalFeatureCard(
-      startX,
-      rowY,
-      '将',
-      '聚贤武将',
-      '将星命盘 · 演武',
-      InkColor.cinnabar,
-      () => this.transitionTo('HeroListScene'),
-      cardW
-    )
-
-    // 2. 神兵灵石（含三才共鸣预览 & 词条区间表）
-    this.createClassicalFeatureCard(
-      startX + stepX,
-      rowY,
-      '兵',
-      '神兵灵石',
-      '三才共鸣 · 淬炼',
-      0x9a3b26,
-      () => this.transitionTo('EquipmentScene'),
-      cardW
-    )
-
-    // 3. 天命锦囊（30计三国典故 · 无品质平权）
-    this.createClassicalFeatureCard(
-      startX + stepX * 2,
-      rowY,
-      '策',
-      '天命锦囊',
-      '三十典故 · 奇谋',
-      0x8a6230,
-      () => this.transitionTo('AugmentCompendiumScene'),
-      cardW
-    )
-
-    // 4. 乾坤经纬（五行相生 · 五维对位 · 伤害算法）
-    this.createClassicalFeatureCard(
-      startX + stepX * 3,
-      rowY,
-      '理',
-      '乾坤经纬',
-      '五行相生 · 算法',
-      0x2b638f,
-      () => this.transitionTo('MechanicsScene'),
-      cardW
-    )
   }
 
-  /**
-   * 创建单枚典雅古风名片框（双层墨线、回纹抱角、印章徽标、楷书双行）
-   */
-  private createClassicalFeatureCard(
+  private createFeatureCard(
     x: number,
     y: number,
-    badgeChar: string,
+    cardW: number,
+    iconKind: FeatureIconKind,
     title: string,
     desc: string,
-    badgeColor: number,
-    onClick: () => void,
-    cardW: number = 180
+    tintFill: number,
+    accentHex: number,
+    onClick: () => void
   ): Phaser.GameObjects.Container {
     const cardH = 68
-    const container = this.add.container(x, y)
+    const container = this.add.container(Math.round(x), Math.round(y))
     container.setDepth(10)
 
     const bg = this.add.graphics()
-    const badgeX = -cardW / 2 + 22
-    const renderCard = (hover: boolean) => {
+    const iconCx = -cardW / 2 + 27
+
+    const renderCard = (hover: boolean): void => {
       bg.clear()
-      const fillColor = hover ? InkColor.paperDeep : InkColor.paperPanel
-      const strokeColor = hover ? InkColor.cinnabar : InkColor.ink
 
-      // 底板
-      bg.fillStyle(fillColor, 0.95)
-      bg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 5)
+      // 柔和贴底微影
+      bg.fillStyle(0x1a1510, hover ? 0.16 : 0.09)
+      bg.fillRoundedRect(-cardW / 2 + 1.5, -cardH / 2 + 2.5, cardW, cardH, 6)
 
-      // 外线
-      bg.lineStyle(hover ? 1.8 : 1.3, strokeColor, 0.85)
-      bg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 5)
+      // 宣纸名刺主底（单线简洁墨框，告别厚重双线回纹盒子）
+      bg.fillStyle(hover ? 0xfdfbf7 : InkColor.paperPanel, hover ? 0.98 : 0.91)
+      bg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 6)
 
-      // 内线
-      bg.lineStyle(1, InkColor.inkFaint, hover ? 0.6 : 0.3)
-      bg.strokeRoundedRect(-cardW / 2 + 3.5, -cardH / 2 + 3.5, cardW - 7, cardH - 7, 3)
+      // 左侧 2.5px 矿彩侧眉
+      bg.fillStyle(accentHex, hover ? 0.95 : 0.72)
+      bg.fillRoundedRect(-cardW / 2, -cardH / 2, 2.8, cardH, { tl: 6, tr: 0, bl: 6, br: 0 })
 
-      // 四角折角装饰
-      this.drawCornerBrackets(bg, -cardW / 2 + 3.5, -cardH / 2 + 3.5, cardW - 7, cardH - 7, 7, strokeColor)
+      bg.lineStyle(hover ? 1.4 : 1.0, hover ? accentHex : InkColor.ink, hover ? 0.88 : 0.42)
+      bg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 6)
 
-      // 左侧印章徽标底块
-      bg.fillStyle(badgeColor, hover ? 1 : 0.9)
-      bg.fillRoundedRect(badgeX - 14, -14, 28, 28, 4)
-      bg.lineStyle(1, 0xf6f0e4, 0.65)
-      bg.strokeRoundedRect(badgeX - 12, -12, 24, 24, 2)
+      // 左侧 34×34 素雅圆徽底
+      bg.fillStyle(tintFill, hover ? 1 : 0.92)
+      bg.fillCircle(iconCx, 0, 16)
+      bg.lineStyle(1, accentHex, hover ? 0.75 : 0.42)
+      bg.strokeCircle(iconCx, 0, 16)
+
+      // 专属程序化水墨矢量图标
+      this.drawFeatureIcon(bg, iconKind, iconCx, 0, accentHex)
     }
 
     renderCard(false)
     container.add(bg)
 
-    // 左侧徽标文字
-    const badgeText = this.add.text(badgeX, 0, badgeChar, {
-      fontFamily: INK_FONT,
-      fontSize: '16px',
-      color: '#fbf8f0',
-      fontStyle: 'bold'
-    }).setOrigin(0.5, 0.5)
-
-    // 主标题与副标题
-    const titleText = this.add.text(-cardW / 2 + 44, -9, title, {
-      fontFamily: INK_FONT,
-      fontSize: '15px',
+    const textLeft = -cardW / 2 + 52
+    const titleText = inkText(this, textLeft, -10, title, {
+      size: 15,
       color: InkText.strong,
-      fontStyle: 'bold'
-    }).setOrigin(0, 0.5)
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const descText = inkText(this, textLeft, 12, desc, {
+      size: 12,
+      color: InkText.faint,
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    container.add([titleText, descText])
 
-    const descText = this.add.text(-cardW / 2 + 45, 13, desc, {
-      fontFamily: INK_FONT,
-      fontSize: '13px',
-      color: InkText.wash,
-      fontStyle: 'bold'
-    }).setOrigin(0, 0.5)
-
-    container.add([badgeText, titleText, descText])
-
-    // 交互行为
     container.setSize(cardW, cardH)
     container.setInteractive({ useHandCursor: true })
-
     container.on('pointerover', () => {
       renderCard(true)
       titleText.setColor(InkText.cinnabar)
       this.tweens.add({
         targets: container,
-        scaleX: 1.03,
-        scaleY: 1.03,
+        y: y - 3,
         duration: 140,
         ease: 'Sine.easeOut'
       })
-      SoundFX.bowSnap(0.2)
+      SoundFX.bowSnap(0.16)
     })
-
     container.on('pointerout', () => {
       renderCard(false)
       titleText.setColor(InkText.strong)
       this.tweens.add({
         targets: container,
-        scaleX: 1,
-        scaleY: 1,
+        y,
         duration: 160,
         ease: 'Sine.easeOut'
       })
     })
-
     container.on('pointerdown', () => {
-      SoundFX.stamp(0.45)
+      SoundFX.stamp(0.42)
       onClick()
     })
 
     return container
   }
 
-  // ==================== 4. 底栏题跋 ====================
-
   /**
-   * 创建底栏版本与水墨题款小注
+   * 绘制四枢专属程序化水墨矢量图标（武将战盔 / 神兵剑石 / 天命锦囊 / 五行八卦环）
    */
-  private createFooterControls(width: number): void {
-    const centerX = width / 2
+  private drawFeatureIcon(
+    g: Phaser.GameObjects.Graphics,
+    kind: FeatureIconKind,
+    cx: number,
+    cy: number,
+    accent: number
+  ): void {
+    const ink = InkColor.inkStrong
 
-    // 最底部版权与水墨题款小注
-    const footNote = inkText(this, centerX, 686, '水墨宣纸 · 五行连携 · 肉鸽策略塔防', {
-      size: 13,
-      color: InkText.wash,
-      originX: 0.5,
-      originY: 0.5
-    })
-    footNote.setAlpha(0.9)
-    footNote.setDepth(10)
-  }
+    if (kind === 'heroes') {
+      // 聚贤武将：古风战盔 + 顶缨
+      g.fillStyle(accent, 0.92)
+      g.beginPath()
+      g.moveTo(cx, cy - 10)
+      g.lineTo(cx + 3.5, cy - 5.5)
+      g.lineTo(cx - 3.5, cy - 5.5)
+      g.closePath()
+      g.fillPath()
 
-  // ==================== 5. 边际五行灵气流转 ====================
+      g.fillStyle(ink, 0.86)
+      g.beginPath()
+      g.moveTo(cx - 7.5, cy + 4)
+      g.lineTo(cx - 6.5, cy - 2.5)
+      g.lineTo(cx, cy - 6)
+      g.lineTo(cx + 6.5, cy - 2.5)
+      g.lineTo(cx + 7.5, cy + 4)
+      g.lineTo(cx + 3, cy + 7.5)
+      g.lineTo(cx - 3, cy + 7.5)
+      g.closePath()
+      g.fillPath()
 
-  /**
-   * 边缘五行神韵节点（金木水火土五枚意境字符，带微幅呼吸流光）
-   */
-  private createWuxingRunes(width: number): void {
-    const atmosphericSpots: { wx: WuXing; x: number; y: number }[] = [
-      { wx: 'metal', x: width * 0.11, y: 160 },
-      { wx: 'wood',  x: width * 0.11, y: 462 },
-      { wx: 'water', x: width * 0.50, y: 632 },
-      { wx: 'fire',  x: width * 0.89, y: 462 },
-      { wx: 'earth', x: width * 0.89, y: 160 }
-    ]
+      // 护额金眉与面甲留白
+      g.lineStyle(1.2, 0xf6ecd4, 0.92)
+      g.lineBetween(cx - 5, cy + 0.5, cx + 5, cy + 0.5)
+      g.lineBetween(cx, cy + 0.5, cx, cy + 6)
+    } else if (kind === 'equipment') {
+      // 神兵灵石：斜锋长剑 + 菱形灵石
+      g.lineStyle(2.0, ink, 0.9)
+      g.lineBetween(cx - 7, cy + 7, cx + 7, cy - 7)
+      g.lineStyle(1.4, accent, 0.95)
+      g.lineBetween(cx - 5.5, cy + 1.5, cx - 1.5, cy + 5.5)
+      g.fillStyle(accent, 0.95)
+      g.beginPath()
+      g.moveTo(cx + 5.5, cy + 1)
+      g.lineTo(cx + 9.2, cy + 4.8)
+      g.lineTo(cx + 5.5, cy + 8.6)
+      g.lineTo(cx + 1.8, cy + 4.8)
+      g.closePath()
+      g.fillPath()
+      g.fillStyle(0xfdfbf7, 0.9)
+      g.fillCircle(cx + 5.5, cy + 4.8, 1.3)
+    } else if (kind === 'augments') {
+      // 天命锦囊：束口古风锦囊袋 + 朱红结
+      g.fillStyle(accent, 0.9)
+      g.beginPath()
+      g.moveTo(cx - 3.2, cy - 4)
+      g.lineTo(cx - 5, cy - 8.2)
+      g.lineTo(cx, cy - 6.8)
+      g.lineTo(cx + 5, cy - 8.2)
+      g.lineTo(cx + 3.2, cy - 4)
+      g.closePath()
+      g.fillPath()
 
-    for (const spot of atmosphericSpots) {
-      const style = INK_WUXING[spot.wx]
-      const node = this.add.container(spot.x, spot.y)
-      node.setDepth(3)
+      g.fillStyle(accent, 0.85)
+      g.fillEllipse(cx, cy + 2.5, 13.5, 11.5)
+      g.lineStyle(1.2, ink, 0.85)
+      g.strokeEllipse(cx, cy + 2.5, 13.5, 11.5)
 
-      const ring = this.add.graphics()
-      ring.lineStyle(1, style.border, 0.4)
-      ring.strokeCircle(0, 0, 18)
-      ring.lineStyle(0.6, style.border, 0.2)
-      ring.strokeCircle(0, 0, 22)
-
-      const text = this.add.text(0, 0, style.label, {
-        fontFamily: INK_FONT,
-        fontSize: '20px',
-        color: style.text,
-        fontStyle: 'bold'
-      }).setOrigin(0.5, 0.5)
-      text.setAlpha(0.55)
-
-      node.add([ring, text])
-
-      const tw = this.tweens.add({
-        targets: node,
-        y: spot.y + 6,
-        alpha: { from: 0.4, to: 0.85 },
-        duration: 3200 + Math.random() * 1200,
-        ease: 'Sine.easeInOut',
-        yoyo: true,
-        repeat: -1
-      })
-      this.animTweens.push(tw)
+      // 束口金绳
+      g.lineStyle(1.6, 0xe3b84c, 0.96)
+      g.lineBetween(cx - 4.2, cy - 3.5, cx + 4.2, cy - 3.5)
+      // 囊心淡金回纹点
+      g.fillStyle(0xfdfbf7, 0.9)
+      g.fillCircle(cx, cy + 2.5, 1.8)
+    } else {
+      // 乾坤经纬：五行相生环与五节点
+      g.lineStyle(1.3, accent, 0.88)
+      g.strokeCircle(cx, cy, 7.6)
+      const dotCols = [0x8b9298, 0x5f7a4a, 0x3f5f7a, 0xb85242, 0xb08a52]
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5
+        g.fillStyle(dotCols[i], 0.96)
+        g.fillCircle(cx + Math.cos(a) * 7.6, cy + Math.sin(a) * 7.6, 2.0)
+      }
+      g.fillStyle(ink, 0.78)
+      g.fillCircle(cx, cy, 2.0)
     }
   }
 
-  // ==================== 6. 辅助工具与场景调度 ====================
+  // ==================== 5. 底部极简水墨落款 ====================
 
-  /**
-   * 绘制中式古典四角回纹 / 折角抱角
-   */
-  private drawCornerBrackets(
-    g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    len: number,
-    color: number = InkColor.ink
-  ): void {
-    g.lineStyle(1.2, color, 0.6)
-    // 左上
-    g.beginPath()
-    g.moveTo(x + len, y)
-    g.lineTo(x, y)
-    g.lineTo(x, y + len)
-    g.strokePath()
+  private createFooterInscription(width: number, height: number): void {
+    const centerX = Math.round(width / 2)
+    const y = height - 34
 
-    // 右上
-    g.beginPath()
-    g.moveTo(x + w - len, y)
-    g.lineTo(x + w, y)
-    g.lineTo(x + w, y + len)
-    g.strokePath()
+    const txt = inkText(this, centerX, y, '水墨宣纸 · 五行相生 · 肉鸽策略塔防', {
+      size: 12,
+      color: InkText.faint,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    txt.setDepth(10)
 
-    // 左下
-    g.beginPath()
-    g.moveTo(x, y + h - len)
-    g.lineTo(x, y + h)
-    g.lineTo(x + len, y + h)
-    g.strokePath()
-
-    // 右下
-    g.beginPath()
-    g.moveTo(x + w - len, y + h)
-    g.lineTo(x + w, y + h)
-    g.lineTo(x + w, y + h - len)
-    g.strokePath()
+    const halfW = Math.round(txt.width / 2)
+    const g = this.add.graphics()
+    g.setDepth(10)
+    g.lineStyle(1, InkColor.ink, 0.18)
+    g.lineBetween(centerX - halfW - 34, y, centerX - halfW - 10, y)
+    g.lineBetween(centerX + halfW + 10, y, centerX + halfW + 34, y)
   }
+
+  // ==================== 6. 场景调度与清理 ====================
 
   private clearAllTweens(): void {
     for (const tw of this.animTweens) {
@@ -1233,9 +895,6 @@ export default class TitleScene extends Phaser.Scene {
     this.tweens.killAll()
   }
 
-  /**
-   * 安全场景跳转
-   */
   private transitionTo(sceneKey: string, data?: Record<string, any>): void {
     if (this.isTransitioning) return
     this.isTransitioning = true
@@ -1258,7 +917,6 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   private onStartGame(): void {
-    console.log('TitleScene: 出师征战 -> 战役沙盘')
     this.transitionTo('LevelSelectScene')
   }
 }

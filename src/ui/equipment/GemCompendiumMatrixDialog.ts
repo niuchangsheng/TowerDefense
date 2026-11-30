@@ -228,7 +228,7 @@ export function showGemCompendiumMatrixDialog(
         scene,
         38,
         rangeBoxY + 18,
-        `📊 【${selWxStyle.label}系 · ${selGemName} (Lv.${selectedLv})】随机双词条 [Min ~ Max] 上下限区间`,
+        `◆ 【${selWxStyle.label}系 · ${selGemName} (Lv.${selectedLv})】随机双词条 [Min ~ Max] 上下限区间`,
         {
           size: 13,
           color: InkText.cinnabar,
@@ -359,16 +359,20 @@ export function showGemCompendiumMatrixDialog(
         )
       )
 
-      const cleanSummary = ac.effectSummary.replace(/\n/g, ' ').slice(0, 44)
+      const cleanSummary = ac.effectSummary.replace(/\n/g, ' ').trim()
+      const displaySummary =
+        cleanSummary.length > 56 ? `${cleanSummary.slice(0, 55)}…` : cleanSummary
       dynamicGroup.add(
         inkText(
           scene,
           ac.x + 12,
-          adaptY + 62,
-          cleanSummary.length >= 44 ? `${cleanSummary}…` : cleanSummary,
+          adaptY + 56,
+          displaySummary,
           {
             size: 12,
             color: InkText.ink,
+            wrapWidth: cardW - 24,
+            lineSpacing: 2,
             originX: 0,
             originY: 0
           }

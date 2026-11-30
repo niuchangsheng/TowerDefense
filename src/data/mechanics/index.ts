@@ -53,14 +53,14 @@ export interface WuXingColorSet {
 }
 
 /**
- * 五行调色板常量
+ * 五行调色板常量（宋明国画矿物设色：石绿 / 朱砂 / 赭石 / 泥金 / 花青）
  */
 export const WUXING_PALETTE: Record<WuXing, WuXingColorSet> = {
-  wood:  { name: '木', char: '木', color: 0x2e7d32, hex: '#2e7d32', border: 0x388e3c, fill: 0xedf7ed, glow: 0x66bb6a, faint: 0xc8e6c9, lightBg: 0xedf7ed },
-  fire:  { name: '火', char: '火', color: 0xc62828, hex: '#c62828', border: 0xd32f2f, fill: 0xfdecea, glow: 0xef5350, faint: 0xffcdd2, lightBg: 0xfdecea },
-  earth: { name: '土', char: '土', color: 0x8d5b28, hex: '#8d5b28', border: 0x9a6735, fill: 0xfbf2e9, glow: 0xbcaaa4, faint: 0xd7ccc8, lightBg: 0xfbf2e9 },
-  metal: { name: '金', char: '金', color: 0xb8860b, hex: '#b8860b', border: 0xcda832, fill: 0xfef9e7, glow: 0xffd54f, faint: 0xffecb3, lightBg: 0xfef9e7 },
-  water: { name: '水', char: '水', color: 0x0277bd, hex: '#0277bd', border: 0x0288d1, fill: 0xe1f5fe, glow: 0x4fc3f7, faint: 0xb3e5fc, lightBg: 0xe1f5fe }
+  wood:  { name: '木', char: '木', color: 0x3b6b38, hex: '#336130', border: 0x4f824a, fill: 0xdfe7d7, glow: 0x6c9c66, faint: 0xcbd8c0, lightBg: 0xeaf0e3 },
+  fire:  { name: '火', char: '火', color: 0xa33229, hex: '#992b22', border: 0xb8463c, fill: 0xecdcd7, glow: 0xd16459, faint: 0xe0c5be, lightBg: 0xf4e7e3 },
+  earth: { name: '土', char: '土', color: 0x7c5028, hex: '#734822', border: 0x946539, fill: 0xe8dfd0, glow: 0xb58657, faint: 0xd8cab4, lightBg: 0xf1eadc },
+  metal: { name: '金', char: '金', color: 0x8f6b18, hex: '#876314', border: 0xa88228, fill: 0xede4ca, glow: 0xc9a342, faint: 0xdfd3b0, lightBg: 0xf5eedb },
+  water: { name: '水', char: '水', color: 0x295b7a, hex: '#245270', border: 0x3b7191, fill: 0xdbe5ea, glow: 0x5c90ad, faint: 0xc3d5de, lightBg: 0xe6eff2 }
 }
 
 /**

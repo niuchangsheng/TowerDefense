@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { WuXing } from '@/types'
 import { InkColor, InkText, inkText } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
-import { ELEMENT_STATUS_LIST, WUXING_PALETTE, WuXingColorSet } from '@/data/mechanics'
+import { WUXING_PALETTE, WuXingColorSet } from '@/data/mechanics'
 
 export interface InteractiveWuxingDiagramOptions {
   radius?: number
@@ -26,43 +26,40 @@ interface NodeData {
   haloGraphics: Phaser.GameObjects.Graphics
   charText: Phaser.GameObjects.Text
   badgeText: Phaser.GameObjects.Text
-  labelContainer: Phaser.GameObjects.Container
 }
 
 interface ArcData {
   from: WuXing
   to: WuXing
   name: string
-  tag: string
   startDeg: number
   endDeg: number
   midDeg: number
   graphics: Phaser.GameObjects.Graphics
-  labelObj: Phaser.GameObjects.Text
   labelBg: Phaser.GameObjects.Graphics
+  labelObj: Phaser.GameObjects.Text
+  hitZone: Phaser.GameObjects.Zone
   midX: number
   midY: number
+  pillW: number
+  pillH: number
+  hovered: boolean
 }
 
 /**
- * 矢量可交互五行相生相克图组件
+ * 矢量可交互五行相生命脉阵图（宋明水墨星盘版）
  *
- * 1. 严格对应《三国五行塔防》核心五行状态（与具体武将完全解耦，纯粹底层机制）：
- *    - 金：【裂】(破甲真伤 · 削弱防御)
- *    - 水：【湿】(减速软控 · 延缓行军)
- *    - 木：【毒】(最大生命百分比腐蚀 · 禁疗)
- *    - 火：【灼】(极攻直伤 · 阵亡爆燃)
- *    - 土：【重】(剥离韧性与刚毅 · 暴击内震)
- * 2. 顺时针完整呈现 5 大五行相生化学连锁：
- *    - 金生水【寒芒·碎冰】、水生木【滋养·蔓延】、木生火【燎原·焚尽】、火生土【熔岩·焦土】、土生金【淬刃·锋芒】；
- * 3. 彻底修复土生金 (earth -> metal) 弧线与标签定位，全弧线闭环饱满；
- * 4. 采用高对比度明艳古典调色板，各框线鲜明大气。
+ * 1. 严格对应《三国五行塔防》五大基础状态：金·裂、水·湿、木·毒、火·灼、土·重；
+ * 2. 顺时针完整呈现五大双向相生连锁，选中任一法印时自动高亮「生我 → 本行 → 我生」三元脉络；
+ * 3. 采用宋明矿物设色（泥金/花青/石绿/朱砂/赭石），全量字号 >= 12px 且像素坐标整数对齐，零裁剪无遮挡。
  */
 export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   private radius: number
   private nodeRadius: number
+  private centerRadius: number
   private onSelectCallback?: (element: WuXing | null) => void
   private selectedElement: WuXing | null = null
+  private centerHovered: boolean = false
 
   private nodes: Map<WuXing, NodeData> = new Map()
   private arcs: ArcData[] = []
@@ -70,7 +67,6 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   private centerBg!: Phaser.GameObjects.Graphics
   private centerTitle!: Phaser.GameObjects.Text
   private centerSub!: Phaser.GameObjects.Text
-  private centerHint!: Phaser.GameObjects.Text
   private pulseTween?: Phaser.Tweens.Tween
 
   constructor(
@@ -79,9 +75,10 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
     y: number,
     options: InteractiveWuxingDiagramOptions = {}
   ) {
-    super(scene, x, y)
-    this.radius = options.radius ?? 125
-    this.nodeRadius = options.nodeRadius ?? 25
+    super(scene, Math.round(x), Math.round(y))
+    this.radius = Math.round(options.radius ?? 122)
+    this.nodeRadius = Math.round(options.nodeRadius ?? 26)
+    this.centerRadius = Math.round(Math.max(44, this.radius * 0.4))
     this.onSelectCallback = options.onSelect
     this.selectedElement = options.initialElement ?? null
 
@@ -90,7 +87,6 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
     this.createNodes()
     this.createCenter()
 
-    // 默认初始选中态
     if (this.selectedElement) {
       this.applySelection(this.selectedElement, false)
     }
@@ -99,29 +95,57 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 绘制太极暗纹底盘与双层生克环线
+   * 绘制古典星盘暗纹底盘（外周刻度环 + 相生轨道 + 内圈虚环）
    */
   private createBackground(): void {
     const bg = this.scene.add.graphics()
-    // 外圈太极微晕
-    bg.lineStyle(1.4, InkColor.inkFaint, 0.45)
-    bg.strokeCircle(0, 0, this.radius + this.nodeRadius + 14)
+    const outerR = this.radius + this.nodeRadius + 10
 
-    // 相生环基准明艳虚线
-    bg.lineStyle(1.8, 0xa0855b, 0.6)
+    // 外圈星盘细线与淡宣底晕
+    bg.fillStyle(InkColor.paperDeep, 0.22)
+    bg.fillCircle(0, 0, outerR)
+    bg.lineStyle(1.1, InkColor.inkFaint, 0.32)
+    bg.strokeCircle(0, 0, outerR)
+    bg.lineStyle(0.8, 0xa0782f, 0.25)
+    bg.strokeCircle(0, 0, outerR - 3)
+
+    // 10 道星盘干支刻度线（节点间与节点位均衡排布）
+    bg.lineStyle(1.0, InkColor.inkFaint, 0.26)
+    for (let i = 0; i < 10; i++) {
+      const rad = Phaser.Math.DegToRad(270 + i * 36)
+      const r0 = outerR - (i % 2 === 0 ? 7 : 4)
+      const r1 = outerR
+      bg.lineBetween(
+        Math.cos(rad) * r0,
+        Math.sin(rad) * r0,
+        Math.cos(rad) * r1,
+        Math.sin(rad) * r1
+      )
+    }
+
+    // 相生主环淡墨轨线
+    bg.lineStyle(1.2, 0x9b8a6d, 0.34)
     bg.strokeCircle(0, 0, this.radius)
 
-    // 内环微韵虚线
-    bg.lineStyle(1.2, InkColor.inkFaint, 0.35)
-    bg.strokeCircle(0, 0, this.radius * 0.55)
+    // 内圈虚线星轨
+    const innerR = Math.round(this.radius * 0.56)
+    bg.lineStyle(1.0, InkColor.inkFaint, 0.24)
+    const dashCount = 20
+    const step = (Math.PI * 2) / dashCount
+    for (let i = 0; i < dashCount; i++) {
+      const a0 = i * step + 0.06
+      const a1 = (i + 1) * step - 0.1
+      bg.beginPath()
+      bg.arc(0, 0, innerR, a0, a1, false)
+      bg.strokePath()
+    }
 
     this.add(bg)
   }
 
   /**
-   * 创建五大相生圆弧连线
-   * 顺序：金(270°) -> 水(342°) -> 木(54°) -> 火(126°) -> 土(198°) -> 金(270°)
-   * 彻底解决土生金角度跨越负角度导致的标签移位与画弧反向问题！
+   * 创建五大顺时针相生圆弧与自适应字牌
+   * 顺序：金(270°) -> 水(342°) -> 木(54°/414°) -> 火(126°) -> 土(198°) -> 金(270°)
    */
   private createArcs(): void {
     const arcConfigs: Array<{
@@ -138,116 +162,177 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
       { from: 'earth', to: 'metal', name: '淬刃·锋芒', startDeg: 198, endDeg: 270 }
     ]
 
+    const arcLabelR = Math.round(this.radius * 0.98)
+
     arcConfigs.forEach((cfg) => {
       const g = this.scene.add.graphics()
       this.add(g)
 
       const midDeg = (cfg.startDeg + cfg.endDeg) / 2
       const midRad = Phaser.Math.DegToRad(midDeg)
+      const midX = Math.round(Math.cos(midRad) * arcLabelR)
+      const midY = Math.round(Math.sin(midRad) * arcLabelR)
 
-      // 弧线中点向外自然放置相生标签
-      const arcMidR = this.radius * 1.0
-      const midX = Math.cos(midRad) * arcMidR
-      const midY = Math.sin(midRad) * arcMidR
-
-      // 文本底衬小牌
       const labelBg = this.scene.add.graphics()
       const labelObj = inkText(this.scene, midX, midY, cfg.name, {
-        size: 10,
+        size: 12,
         color: InkText.wash,
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
 
-      this.add(labelBg)
-      this.add(labelObj)
+      const pillW = Math.round(Math.max(64, labelObj.width + 14))
+      const pillH = Math.round(Math.max(20, labelObj.height + 6))
 
-      this.arcs.push({
+      const hitZone = this.scene.add
+        .zone(midX, midY, pillW + 4, pillH + 4)
+        .setInteractive({ useHandCursor: true })
+
+      const arcData: ArcData = {
         from: cfg.from,
         to: cfg.to,
         name: cfg.name,
-        tag: '',
         startDeg: cfg.startDeg,
         endDeg: cfg.endDeg,
         midDeg,
         graphics: g,
-        labelObj,
         labelBg,
+        labelObj,
+        hitZone,
         midX,
-        midY
+        midY,
+        pillW,
+        pillH,
+        hovered: false
+      }
+
+      hitZone.on('pointerover', () => {
+        arcData.hovered = true
+        this.renderArcs()
       })
+      hitZone.on('pointerout', () => {
+        arcData.hovered = false
+        this.renderArcs()
+      })
+      hitZone.on('pointerdown', () => {
+        SoundFX.stamp(0.35)
+        // 点击相生标签：若当前已选中起点行则跃迁至终点行，否则切入起点行
+        const target = this.selectedElement === cfg.from ? cfg.to : cfg.from
+        this.selectElement(target, true)
+      })
+
+      this.add([labelBg, labelObj, hitZone])
+      this.arcs.push(arcData)
     })
 
     this.renderArcs()
   }
 
   /**
-   * 绘制/重绘相生圆弧
+   * 绘制/重绘五大相生弧线、切向箭头与自适应字牌
    */
   private renderArcs(): void {
+    // 根据节点半径动态计算安全起止退让角，确保箭尖紧贴法印边缘而不侵入圆盘
+    const padAngleDeg = Phaser.Math.RadToDeg(
+      Math.asin(Math.min(0.6, (this.nodeRadius + 7) / this.radius))
+    )
+
     this.arcs.forEach((arc) => {
       const g = arc.graphics
       g.clear()
 
-      const isRelated = this.selectedElement !== null && (arc.from === this.selectedElement || arc.to === this.selectedElement)
+      const isOutgoing = this.selectedElement !== null && arc.from === this.selectedElement
+      const isIncoming = this.selectedElement !== null && arc.to === this.selectedElement
+      const isRelated = isOutgoing || isIncoming
       const isUnfocused = this.selectedElement !== null && !isRelated
 
       const fromPal = WUXING_PALETTE[arc.from]
       const toPal = WUXING_PALETTE[arc.to]
+      const accentPal = isOutgoing ? fromPal : toPal
 
-      const lineWidth = isRelated ? 3.6 : 2.0
-      const strokeColor = isRelated ? fromPal.border : 0x7c7365
-      const alpha = isUnfocused ? 0.2 : (isRelated ? 1.0 : 0.75)
+      const lineWidth = isRelated ? 3.2 : arc.hovered ? 2.4 : 1.8
+      const strokeColor = isRelated || arc.hovered ? accentPal.border : 0x8b7e68
+      const alpha = isUnfocused && !arc.hovered ? 0.2 : isRelated ? 0.96 : arc.hovered ? 0.9 : 0.72
+
+      // 高亮时绘制底层柔晕
+      if (isRelated) {
+        g.lineStyle(6.5, accentPal.glow, 0.22)
+        const sRadGlow = Phaser.Math.DegToRad(arc.startDeg + padAngleDeg)
+        const eRadGlow = Phaser.Math.DegToRad(arc.endDeg - padAngleDeg)
+        g.beginPath()
+        g.arc(0, 0, this.radius, sRadGlow, eRadGlow, false)
+        g.strokePath()
+      }
+
+      const startRad = Phaser.Math.DegToRad(arc.startDeg + padAngleDeg)
+      const endRad = Phaser.Math.DegToRad(arc.endDeg - padAngleDeg)
 
       g.lineStyle(lineWidth, strokeColor, alpha)
-
-      // 绘制顺时针相生圆弧
-      const startRad = Phaser.Math.DegToRad(arc.startDeg + 18)
-      const endRad = Phaser.Math.DegToRad(arc.endDeg - 18)
-
       g.beginPath()
       g.arc(0, 0, this.radius, startRad, endRad, false)
       g.strokePath()
 
-      // 箭头指示（沿切线方向指向终点）
+      // 顺时针切向箭尖
       const arrowX = Math.cos(endRad) * this.radius
       const arrowY = Math.sin(endRad) * this.radius
       const tanAngle = endRad + Math.PI / 2
-      const arrowLen = isRelated ? 8.5 : 6.5
+      const arrowLen = isRelated ? 9 : 7
 
       g.fillStyle(strokeColor, alpha)
       g.fillTriangle(
         arrowX,
         arrowY,
-        arrowX - Math.cos(tanAngle - 0.45) * arrowLen,
-        arrowY - Math.sin(tanAngle - 0.45) * arrowLen,
-        arrowX - Math.cos(tanAngle + 0.45) * arrowLen,
-        arrowY - Math.sin(tanAngle + 0.45) * arrowLen
+        arrowX - Math.cos(tanAngle - 0.44) * arrowLen,
+        arrowY - Math.sin(tanAngle - 0.44) * arrowLen,
+        arrowX - Math.cos(tanAngle + 0.44) * arrowLen,
+        arrowY - Math.sin(tanAngle + 0.44) * arrowLen
       )
 
-      // 标签底衬与边框颜色（简洁典雅）
+      // 自适应字牌底衬
+      const rx = Math.round(arc.midX - arc.pillW / 2)
+      const ry = Math.round(arc.midY - arc.pillH / 2)
       arc.labelBg.clear()
+
       if (isRelated) {
-        arc.labelBg.fillStyle(toPal.fill, 0.98)
-        arc.labelBg.fillRoundedRect(arc.midX - 28, arc.midY - 8, 56, 16, 4)
-        arc.labelBg.lineStyle(1.4, toPal.border, 0.95)
-        arc.labelBg.strokeRoundedRect(arc.midX - 28, arc.midY - 8, 56, 16, 4)
-        arc.labelObj.setColor(toPal.hex)
+        arc.labelBg.fillStyle(accentPal.lightBg, 0.98)
+        arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
+        arc.labelBg.lineStyle(1.4, accentPal.border, 0.95)
+        arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
+        arc.labelObj.setColor(accentPal.hex)
+        arc.labelObj.setAlpha(1)
+      } else if (arc.hovered) {
+        arc.labelBg.fillStyle(0xf5efe2, 0.96)
+        arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
+        arc.labelBg.lineStyle(1.2, accentPal.border, 0.85)
+        arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
+        arc.labelObj.setColor(accentPal.hex)
         arc.labelObj.setAlpha(1)
       } else {
-        arc.labelBg.fillStyle(0xece3d2, 0.88)
-        arc.labelBg.fillRoundedRect(arc.midX - 26, arc.midY - 7, 52, 14, 3)
-        arc.labelBg.lineStyle(1.0, 0xb0a38d, 0.6)
-        arc.labelBg.strokeRoundedRect(arc.midX - 26, arc.midY - 7, 52, 14, 3)
+        arc.labelBg.fillStyle(0xefe8d9, isUnfocused ? 0.65 : 0.92)
+        arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
+        arc.labelBg.lineStyle(1.0, 0xa89b84, isUnfocused ? 0.3 : 0.62)
+        arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
         arc.labelObj.setColor(InkText.wash)
-        arc.labelObj.setAlpha(isUnfocused ? 0.35 : 0.85)
+        arc.labelObj.setAlpha(isUnfocused ? 0.36 : 0.9)
       }
     })
   }
 
   /**
-   * 创建五行节点（纯粹展示 5 个状态印章：金·裂、水·湿、木·毒、火·灼、土·重）
+   * 判断某元素是否为当前选中元素的相生邻邦（生我 / 我生）
+   */
+  private isPartnerOfSelected(elem: WuXing): boolean {
+    if (!this.selectedElement || elem === this.selectedElement) return false
+    return this.arcs.some(
+      (a) =>
+        (a.from === this.selectedElement && a.to === elem) ||
+        (a.to === this.selectedElement && a.from === elem)
+    )
+  }
+
+  /**
+   * 创建五大五行法印节点（金·裂、水·湿、木·毒、火·灼、土·重）
    */
   private createNodes(): void {
     const elementDefs: Array<{
@@ -257,83 +342,47 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
       sealChar: string
       counterTag: string
     }> = [
-      {
-        element: 'metal',
-        angleDeg: 270,
-        char: '金',
-        sealChar: '裂',
-        counterTag: '专克防御'
-      },
-      {
-        element: 'water',
-        angleDeg: 342,
-        char: '水',
-        sealChar: '湿',
-        counterTag: '专克移速'
-      },
-      {
-        element: 'wood',
-        angleDeg: 54,
-        char: '木',
-        sealChar: '毒',
-        counterTag: '专克生命'
-      },
-      {
-        element: 'fire',
-        angleDeg: 126,
-        char: '火',
-        sealChar: '灼',
-        counterTag: '极攻爆燃'
-      },
-      {
-        element: 'earth',
-        angleDeg: 198,
-        char: '土',
-        sealChar: '重',
-        counterTag: '专克反暴'
-      }
+      { element: 'metal', angleDeg: 270, char: '金', sealChar: '裂', counterTag: '专克防御' },
+      { element: 'water', angleDeg: 342, char: '水', sealChar: '湿', counterTag: '专克移速' },
+      { element: 'wood',  angleDeg: 54,  char: '木', sealChar: '毒', counterTag: '专克生命' },
+      { element: 'fire',  angleDeg: 126, char: '火', sealChar: '灼', counterTag: '极攻爆燃' },
+      { element: 'earth', angleDeg: 198, char: '土', sealChar: '重', counterTag: '专克反暴' }
     ]
+
+    const mainFontSize = this.nodeRadius >= 25 ? 18 : 16
+    const charOffsetY = this.nodeRadius >= 25 ? -7 : -6
+    const badgeOffsetY = this.nodeRadius >= 25 ? 11 : 9
 
     elementDefs.forEach((def) => {
       const rad = Phaser.Math.DegToRad(def.angleDeg)
-      const x = Math.cos(rad) * this.radius
-      const y = Math.sin(rad) * this.radius
+      const x = Math.round(Math.cos(rad) * this.radius)
+      const y = Math.round(Math.sin(rad) * this.radius)
 
       const pal = WUXING_PALETTE[def.element]
       const container = this.scene.add.container(x, y)
 
-      // 选中发光光晕
       const haloGraphics = this.scene.add.graphics()
-      container.add(haloGraphics)
-
-      // 节点圆盘
       const discGraphics = this.scene.add.graphics()
-      container.add(discGraphics)
+      container.add([haloGraphics, discGraphics])
 
-      // 主元素字（金/木/水/火/土）
-      const charText = inkText(this.scene, 0, -5, def.char, {
-        size: 18,
+      const charText = inkText(this.scene, 0, charOffsetY, def.char, {
+        size: mainFontSize,
         color: pal.hex,
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      container.add(charText)
 
-      // 状态印章徽标【裂/毒/湿/灼/重】
-      const badgeText = inkText(this.scene, 0, 11, `【${def.sealChar}】`, {
-        size: 11,
+      const badgeText = inkText(this.scene, 0, badgeOffsetY, `·${def.sealChar}·`, {
+        size: 12,
         color: pal.hex,
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      container.add(badgeText)
 
-      // 纯净模式：移除外围繁杂的重复字牌容器，保持图面精练纯粹
-      const labelContainer = this.scene.add.container(0, 0)
+      container.add([charText, badgeText])
 
-      // 交互绑定：设置圆盘命中检测
       discGraphics.setInteractive(
         new Phaser.Geom.Circle(0, 0, this.nodeRadius + 4),
         Phaser.Geom.Circle.Contains
@@ -341,9 +390,10 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
 
       discGraphics.on('pointerover', () => {
         this.scene.input.setDefaultCursor('pointer')
+        this.scene.tweens.killTweensOf(container)
         this.scene.tweens.add({
           targets: container,
-          scale: 1.1,
+          scale: 1.08,
           duration: 120,
           ease: 'Cubic.easeOut'
         })
@@ -351,6 +401,7 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
 
       discGraphics.on('pointerout', () => {
         this.scene.input.setDefaultCursor('default')
+        this.scene.tweens.killTweensOf(container)
         this.scene.tweens.add({
           targets: container,
           scale: 1.0,
@@ -362,7 +413,6 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
       discGraphics.on('pointerdown', () => {
         SoundFX.stamp(0.4)
         if (this.selectedElement === def.element) {
-          // 点击已选中的节点时切换回全部概览
           this.selectElement(null, true)
         } else {
           this.selectElement(def.element, true)
@@ -382,8 +432,7 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
         discGraphics,
         haloGraphics,
         charText,
-        badgeText,
-        labelContainer
+        badgeText
       })
 
       this.add(container)
@@ -393,95 +442,114 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 绘制节点常态与选中态（高级明艳边框）
+   * 绘制节点常态 / 邻邦态 / 选中实印态
    */
   private renderNodes(): void {
     this.nodes.forEach((node) => {
       const isSelected = this.selectedElement === node.element
-      const isUnfocused = this.selectedElement !== null && !isSelected
-
+      const isPartner = this.isPartnerOfSelected(node.element)
+      const isUnfocused = this.selectedElement !== null && !isSelected && !isPartner
       const pal = node.palette
 
-      // 1. 发光外光晕
+      // 1. 外圈光晕 / 邻邦呼应环
       node.haloGraphics.clear()
+      node.haloGraphics.setScale(1)
+      node.haloGraphics.setAlpha(1)
       if (isSelected) {
-        node.haloGraphics.lineStyle(4, pal.border, 0.95)
-        node.haloGraphics.strokeCircle(0, 0, this.nodeRadius + 7)
-        node.haloGraphics.fillStyle(pal.glow, 0.35)
-        node.haloGraphics.fillCircle(0, 0, this.nodeRadius + 7)
+        node.haloGraphics.fillStyle(pal.glow, 0.24)
+        node.haloGraphics.fillCircle(0, 0, this.nodeRadius + 8)
+        node.haloGraphics.lineStyle(2.2, pal.border, 0.9)
+        node.haloGraphics.strokeCircle(0, 0, this.nodeRadius + 6)
+      } else if (isPartner) {
+        node.haloGraphics.lineStyle(1.4, pal.border, 0.55)
+        node.haloGraphics.strokeCircle(0, 0, this.nodeRadius + 4)
       }
 
-      // 2. 节点圆盘（外框好看的颜色加回来！）
+      // 2. 法印主体圆盘（选中化为浓墨实印白文，常态为雅致宣底矿物双环）
       node.discGraphics.clear()
-      const fillColor = isSelected ? pal.lightBg : pal.fill
-      const strokeColor = isSelected ? pal.border : pal.border
-      const strokeWidth = isSelected ? 3.0 : 2.2
+      if (isSelected) {
+        node.discGraphics.fillStyle(pal.color, 0.98)
+        node.discGraphics.fillCircle(0, 0, this.nodeRadius)
+        node.discGraphics.lineStyle(2.2, pal.border, 1.0)
+        node.discGraphics.strokeCircle(0, 0, this.nodeRadius)
+        node.discGraphics.lineStyle(1.0, 0xf8f3e6, 0.72)
+        node.discGraphics.strokeCircle(0, 0, this.nodeRadius - 3)
 
-      node.discGraphics.fillStyle(fillColor, isUnfocused ? 0.6 : 0.98)
-      node.discGraphics.fillCircle(0, 0, this.nodeRadius)
+        node.charText.setColor('#fbf7ee')
+        node.badgeText.setColor('#f4ebd8')
+        node.charText.setAlpha(1)
+        node.badgeText.setAlpha(0.95)
+      } else {
+        const bgAlpha = isUnfocused ? 0.55 : 0.96
+        const ringAlpha = isUnfocused ? 0.35 : isPartner ? 0.95 : 0.85
 
-      // 内外双线精美边框
-      node.discGraphics.lineStyle(strokeWidth, strokeColor, isUnfocused ? 0.45 : 0.95)
-      node.discGraphics.strokeCircle(0, 0, this.nodeRadius)
-      node.discGraphics.lineStyle(1.0, 0xffffff, isUnfocused ? 0.3 : 0.7)
-      node.discGraphics.strokeCircle(0, 0, this.nodeRadius - 2.5)
+        node.discGraphics.fillStyle(pal.lightBg, bgAlpha)
+        node.discGraphics.fillCircle(0, 0, this.nodeRadius)
+        node.discGraphics.lineStyle(isPartner ? 2.4 : 1.8, pal.border, ringAlpha)
+        node.discGraphics.strokeCircle(0, 0, this.nodeRadius)
+        node.discGraphics.lineStyle(0.9, 0xfdfaf2, isUnfocused ? 0.25 : 0.75)
+        node.discGraphics.strokeCircle(0, 0, this.nodeRadius - 2.5)
 
-      // 3. 标签与字样透明度
-      const alpha = isUnfocused ? 0.45 : 1.0
-      node.charText.setAlpha(alpha)
-      node.badgeText.setAlpha(alpha)
-      node.labelContainer.setAlpha(isUnfocused ? 0.35 : 1.0)
+        node.charText.setColor(pal.hex)
+        node.badgeText.setColor(pal.hex)
+        const textAlpha = isUnfocused ? 0.42 : 1.0
+        node.charText.setAlpha(textAlpha)
+        node.badgeText.setAlpha(isUnfocused ? 0.36 : 0.92)
+      }
     })
   }
 
   /**
-   * 创建中枢指示台
+   * 创建中枢太极印台（全字号 >= 12px，悬停可直观提示还原全览）
    */
   private createCenter(): void {
     this.centerContainer = this.scene.add.container(0, 0)
-
     this.centerBg = this.scene.add.graphics()
-    this.centerBg.fillStyle(InkColor.paperPanel, 0.95)
-    this.centerBg.fillCircle(0, 0, this.radius * 0.38)
-    this.centerBg.lineStyle(1.6, 0x9a856a, 0.65)
-    this.centerBg.strokeCircle(0, 0, this.radius * 0.38)
-    this.centerBg.lineStyle(1.0, 0xd4af37, 0.45)
-    this.centerBg.strokeCircle(0, 0, this.radius * 0.38 - 3)
 
-    this.centerTitle = inkText(this.scene, 0, -14, '五行相生', {
-      size: 13,
+    this.centerTitle = inkText(this.scene, 0, -10, '五行相生', {
+      size: 14,
       color: InkText.strong,
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    this.centerSub = inkText(this.scene, 0, 2, '点击各行法印', {
-      size: 10,
-      color: InkText.wash,
-      originX: 0.5,
-      originY: 0.5
-    })
-
-    this.centerHint = inkText(this.scene, 0, 16, '探寻相生奇谋', {
-      size: 9,
+    this.centerSub = inkText(this.scene, 0, 11, '点印观脉', {
+      size: 12,
       color: InkText.faint,
+      bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    this.centerContainer.add(this.centerBg)
-    this.centerContainer.add(this.centerTitle)
-    this.centerContainer.add(this.centerSub)
-    this.centerContainer.add(this.centerHint)
+    this.centerContainer.add([this.centerBg, this.centerTitle, this.centerSub])
+    this.drawCenterBg()
 
     this.centerBg.setInteractive(
-      new Phaser.Geom.Circle(0, 0, this.radius * 0.38),
+      new Phaser.Geom.Circle(0, 0, this.centerRadius),
       Phaser.Geom.Circle.Contains
     )
+
+    this.centerBg.on('pointerover', () => {
+      if (this.selectedElement !== null) {
+        this.scene.input.setDefaultCursor('pointer')
+        this.centerHovered = true
+        this.updateCenterContent()
+      }
+    })
+
+    this.centerBg.on('pointerout', () => {
+      this.scene.input.setDefaultCursor('default')
+      if (this.centerHovered) {
+        this.centerHovered = false
+        this.updateCenterContent()
+      }
+    })
+
     this.centerBg.on('pointerdown', () => {
       if (this.selectedElement !== null) {
         SoundFX.stamp(0.3)
+        this.centerHovered = false
         this.selectElement(null, true)
       }
     })
@@ -489,45 +557,82 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
     this.add(this.centerContainer)
   }
 
+  private drawCenterBg(): void {
+    const r = this.centerRadius
+    const g = this.centerBg
+    g.clear()
+
+    const selPal = this.selectedElement ? WUXING_PALETTE[this.selectedElement] : null
+    const fill = this.centerHovered && selPal ? 0xf5efe1 : InkColor.paperPanel
+    const outerStroke = selPal ? selPal.border : 0x8f7d62
+
+    g.fillStyle(fill, 0.96)
+    g.fillCircle(0, 0, r)
+    g.lineStyle(selPal ? 1.8 : 1.4, outerStroke, selPal ? 0.85 : 0.62)
+    g.strokeCircle(0, 0, r)
+    g.lineStyle(0.9, 0xa0782f, 0.35)
+    g.strokeCircle(0, 0, r - 3.5)
+
+    // 四象微刻度
+    g.lineStyle(1.0, outerStroke, 0.35)
+    const tick = 4
+    g.lineBetween(0, -r + 4, 0, -r + 4 + tick)
+    g.lineBetween(0, r - 4, 0, r - 4 - tick)
+    g.lineBetween(-r + 4, 0, -r + 4 + tick, 0)
+    g.lineBetween(r - 4, 0, r - 4 - tick, 0)
+  }
+
+  private updateCenterContent(): void {
+    this.drawCenterBg()
+    if (this.selectedElement) {
+      const node = this.nodes.get(this.selectedElement)!
+      this.centerTitle.setText(`${node.char} · ${node.sealChar}`)
+      this.centerTitle.setColor(node.palette.hex)
+      if (this.centerHovered) {
+        this.centerSub.setText('还原全览')
+        this.centerSub.setColor(InkText.cinnabar)
+      } else {
+        this.centerSub.setText(node.counterTag)
+        this.centerSub.setColor(InkText.wash)
+      }
+    } else {
+      this.centerTitle.setText('五行相生')
+      this.centerTitle.setColor(InkText.strong)
+      this.centerSub.setText('点印观脉')
+      this.centerSub.setColor(InkText.faint)
+    }
+  }
+
   /**
    * 应用选中态并刷新组件视图
    */
   private applySelection(element: WuXing | null, triggerCallback = true): void {
     this.selectedElement = element
+    if (element === null) {
+      this.centerHovered = false
+    }
+
+    if (this.pulseTween) {
+      this.pulseTween.stop()
+      this.pulseTween = undefined
+    }
+
     this.renderArcs()
     this.renderNodes()
+    this.updateCenterContent()
 
     if (element) {
       const node = this.nodes.get(element)!
-      this.centerTitle.setText(`【${node.char} · ${node.sealChar}】`)
-      this.centerTitle.setColor(node.palette.hex)
-      this.centerSub.setText(node.counterTag)
-      this.centerSub.setColor(node.palette.hex)
-      this.centerHint.setText('点击中心还原')
-
-      if (this.pulseTween) {
-        this.pulseTween.stop()
-      }
       this.pulseTween = this.scene.tweens.add({
         targets: node.haloGraphics,
-        alpha: { from: 0.65, to: 1.0 },
-        scaleX: { from: 0.98, to: 1.05 },
-        scaleY: { from: 0.98, to: 1.05 },
-        duration: 700,
+        alpha: { from: 0.6, to: 1.0 },
+        scaleX: { from: 0.97, to: 1.05 },
+        scaleY: { from: 0.97, to: 1.05 },
+        duration: 820,
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut'
       })
-    } else {
-      if (this.pulseTween) {
-        this.pulseTween.stop()
-        this.pulseTween = undefined
-      }
-      this.centerTitle.setText('五行相生')
-      this.centerTitle.setColor(InkText.strong)
-      this.centerSub.setText('点击各行法印')
-      this.centerSub.setColor(InkText.wash)
-      this.centerHint.setText('探寻相生奇谋')
     }
 
     if (triggerCallback && this.onSelectCallback) {
@@ -546,6 +651,13 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   public destroy(fromScene?: boolean): void {
     if (this.pulseTween) {
       this.pulseTween.stop()
+      this.pulseTween = undefined
+    }
+    if (this.scene?.tweens) {
+      this.nodes.forEach((node) => {
+        this.scene.tweens.killTweensOf(node.container)
+        this.scene.tweens.killTweensOf(node.haloGraphics)
+      })
     }
     super.destroy(fromScene)
   }

@@ -23,45 +23,45 @@ export interface StratagemStyleInfo {
 export const STRATAGEM_STYLE_MAP: Record<StratagemCategory | '无尽精进策', StratagemStyleInfo> = {
   五行异变策: {
     label: '【五行异变策】',
-    text: '#9e2b25',
-    stroke: 0x9e2b25,
-    badgeBg: 0x9e2b25,
-    tint: 0xf7efe9
+    text: '#992b22',
+    stroke: 0xa33229,
+    badgeBg: 0xa33229,
+    tint: 0xf4e8e3
   },
   相生连环策: {
     label: '【相生连环策】',
-    text: '#235739',
-    stroke: 0x2e6b47,
-    badgeBg: 0x2e6b47,
-    tint: 0xeef5f0
+    text: '#336130',
+    stroke: 0x3b6b38,
+    badgeBg: 0x3b6b38,
+    tint: 0xe7efe2
   },
   攻防逆转策: {
     label: '【攻防逆转策】',
-    text: '#563082',
-    stroke: 0x6b3fa0,
-    badgeBg: 0x6b3fa0,
-    tint: 0xf3eef8
+    text: '#5c3f6b',
+    stroke: 0x6b4c7a,
+    badgeBg: 0x6b4c7a,
+    tint: 0xede7f0
   },
   奇谋战法策: {
     label: '【奇谋战法策】',
-    text: '#1c496e',
-    stroke: 0x255c8a,
-    badgeBg: 0x255c8a,
-    tint: 0xebf2f7
+    text: '#245270',
+    stroke: 0x295b7a,
+    badgeBg: 0x295b7a,
+    tint: 0xe4edf1
   },
   观星借天策: {
     label: '【观星借天策】',
-    text: '#875714',
-    stroke: 0xa06b1e,
-    badgeBg: 0xa06b1e,
-    tint: 0xf8f1e4
+    text: '#825f12',
+    stroke: 0x8f6b18,
+    badgeBg: 0x8f6b18,
+    tint: 0xf2ebd8
   },
   无尽精进策: {
     label: '【无尽精进策】',
     text: '#3f464d',
-    stroke: 0x545b62,
-    badgeBg: 0x545b62,
-    tint: 0xf0efec
+    stroke: 0x525a61,
+    badgeBg: 0x525a61,
+    tint: 0xebeae4
   }
 }
 
@@ -98,7 +98,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     deployedHeroIds: string[],
     deployedWuXing: any[],
     onSelect: (selected: Augment) => void,
-    onClose?: () => void
+    onClose?: () => void,
+    options?: { backdropAlpha?: number }
   ) {
     const width = scene.cameras.main.width
     const height = scene.cameras.main.height
@@ -112,8 +113,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
 
     this.setDepth(InkDepth.popup)
 
-    // 1. 半透明宣纸微晕遮罩（35% 极淡微透，战场局势清晰可见，彻底告别大黑块遮挡）
-    const overlay = scene.add.rectangle(0, 0, width, height, 0x1a1815, 0.35)
+    // 1. 半透明水墨遮罩（战局内默认 0.38 便于观测局势；图鉴等浅底场景可加深至 0.62 聚焦卡牌）
+    const overlay = scene.add.rectangle(0, 0, width, height, 0x1a1815, options?.backdropAlpha ?? 0.38)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
     this.add(overlay)
@@ -154,17 +155,33 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   private createHeader(width: number): void {
-    const title = inkText(this.scene, width / 2, 56, '◆ 运筹帷幄 · 军师定计 ◆', {
-      size: 24,
-      color: '#fdfbf7',
+    const cx = Math.round(width / 2)
+    const headerY = 92
+
+    // 宋墨鎏金题额牌，确保在深色战场或浅色宣纸图鉴上均清晰醒目且不与底层标题重叠
+    const plaqueW = 348
+    const plaqueH = 42
+    const plaqueG = this.scene.add.graphics()
+    plaqueG.fillStyle(0x211c16, 0.92)
+    plaqueG.fillRoundedRect(cx - plaqueW / 2, headerY - plaqueH / 2, plaqueW, plaqueH, 6)
+    plaqueG.lineStyle(1.4, 0xc9a342, 0.78)
+    plaqueG.strokeRoundedRect(cx - plaqueW / 2, headerY - plaqueH / 2, plaqueW, plaqueH, 6)
+    plaqueG.lineStyle(0.8, 0xf6eedc, 0.25)
+    plaqueG.strokeRoundedRect(cx - plaqueW / 2 + 3, headerY - plaqueH / 2 + 3, plaqueW - 6, plaqueH - 6, 4)
+
+    const title = inkText(this.scene, cx, headerY, '◆ 运筹帷幄 · 军师定计 ◆', {
+      size: 20,
+      color: '#fbf7ee',
       bold: true,
-      originX: 0.5
+      originX: 0.5,
+      originY: 0.5
     })
-    title.setStroke('#1c1915', 3.5)
 
-    const closeBtn = this.createCloseIconButton(width - 44, 56)
+    // 右上角圆印关闭按钮与第 3 张卡牌右缘（cx + 506）对齐，远离底层页面返回按钮
+    const closeX = Math.min(width - 44, Math.round(cx + 490))
+    const closeBtn = this.createCloseIconButton(closeX, headerY)
 
-    this.add([title, closeBtn])
+    this.add([plaqueG, title, closeBtn])
   }
 
   /**

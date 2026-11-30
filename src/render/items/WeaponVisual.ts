@@ -19,17 +19,17 @@ export function createExclusiveBadge(
   heroName: string
 ): Phaser.GameObjects.Container {
   const container = scene.add.container(Math.round(x), Math.round(y))
-  const badgeW = 104
-  const badgeH = 22
-
-  const bg = scene.add.rectangle(0, 0, badgeW, badgeH, InkColor.cinnabar, 0.92)
   const txt = inkText(scene, 0, 0, `${heroName} · 本命专属`, {
-    size: 13,
-    color: '#f4efe6',
+    size: 12,
+    color: '#fbf7ee',
     bold: true,
     originX: 0.5,
     originY: 0.5
   })
+  const badgeW = Math.round(Math.max(108, (txt.width || 90) + 18))
+  const badgeH = 22
+
+  const bg = scene.add.rectangle(0, 0, badgeW, badgeH, InkColor.cinnabar, 0.94)
 
   container.add([bg, txt])
   return container

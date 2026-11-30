@@ -4,6 +4,7 @@ import { SoundFX } from '@/effects/SoundFX'
 import { Hero, WuXing, WuXingGeneratedBy } from '@/types'
 import { artifacts } from '@/data/equipment'
 import { getHeroConfig } from '@/data/heroes'
+import { WUXING_PALETTE } from '@/data/mechanics'
 import {
   InkColor,
   InkText,
@@ -84,25 +85,42 @@ export function renderSkillEvolutionMap(
   ) as any
   const resCfg = exclusiveArtifactCfg?.exclusiveResonance
 
-  const mapX = 24
-  const mapY = y + 3
+  const mapX = 22
+  const mapY = y + 2
   const mapW = contentWidth
-  const mapH = 144
+  const mapH = 136
 
   const mapGfx = scene.add.graphics()
-  mapGfx.fillStyle(0xe8dfc8, 0.92)
+  mapGfx.fillStyle(0xebe3d0, 0.92)
   mapGfx.fillRoundedRect(mapX, mapY, mapW, mapH, 6)
-  mapGfx.lineStyle(1.5, 0xa08b65, 0.85)
+  mapGfx.lineStyle(1.3, 0x9c8a6b, 0.72)
   mapGfx.strokeRoundedRect(mapX, mapY, mapW, mapH, 6)
-  mapGfx.lineStyle(1, 0xc4b596, 0.55)
-  mapGfx.strokeRoundedRect(mapX + 5, mapY + 5, mapW - 10, mapH - 10, 4)
+  mapGfx.lineStyle(0.9, 0xc4b596, 0.5)
+  mapGfx.strokeRoundedRect(mapX + 4, mapY + 4, mapW - 8, mapH - 8, 4)
 
-  const n1Box = { left: mapX + 14, right: mapX + 158, cy: mapY + 72, h: 48 }
-  const n2Box = { left: mapX + 192, right: mapX + 356, cy: mapY + 72, h: 48 }
-  const n3TopBox = { left: mapX + 396, right: mapX + 572, cy: mapY + 26, h: 36 }
-  const n3MidBox = { left: mapX + 396, right: mapX + 572, cy: mapY + 72, h: 36 }
-  const n3BotBox = { left: mapX + 396, right: mapX + 572, cy: mapY + 118, h: 36 }
-  const n4Box = { left: mapX + 612, right: mapX + 786, cy: mapY + 72, h: 54 }
+  // 按 contentWidth 自适应 4 列排布（左右各留 12px，杜绝右侧超框）
+  const innerPad = 12
+  const usableW = mapW - innerPad * 2
+  const gap1 = 22
+  const gap2 = 24
+  const gap3 = 24
+  const c1W = Math.round(usableW * 0.19)
+  const c2W = Math.round(usableW * 0.215)
+  const c3W = Math.round(usableW * 0.255)
+  const c4W = usableW - c1W - c2W - c3W - gap1 - gap2 - gap3
+
+  const c1L = mapX + innerPad
+  const c2L = c1L + c1W + gap1
+  const c3L = c2L + c2W + gap2
+  const c4L = c3L + c3W + gap3
+
+  const midCy = mapY + Math.round(mapH / 2)
+  const n1Box = { left: c1L, right: c1L + c1W, cy: midCy, h: 48 }
+  const n2Box = { left: c2L, right: c2L + c2W, cy: midCy, h: 48 }
+  const n3TopBox = { left: c3L, right: c3L + c3W, cy: mapY + 25, h: 34 }
+  const n3MidBox = { left: c3L, right: c3L + c3W, cy: midCy, h: 34 }
+  const n3BotBox = { left: c3L, right: c3L + c3W, cy: mapY + mapH - 25, h: 34 }
+  const n4Box = { left: c4L, right: c4L + c4W, cy: midCy, h: 56 }
 
   const drawCorridorLine = (
     fromX: number,
@@ -113,16 +131,16 @@ export function renderSkillEvolutionMap(
   ) => {
     const midX = Math.round((fromX + toX) / 2)
     if (active) {
-      mapGfx.lineStyle(5, 0xd4af37, 0.28)
+      mapGfx.lineStyle(4.5, 0xc9a342, 0.26)
       mapGfx.beginPath()
       mapGfx.moveTo(fromX, fromY)
       mapGfx.lineTo(midX, fromY)
       mapGfx.lineTo(midX, toY)
       mapGfx.lineTo(toX, toY)
       mapGfx.strokePath()
-      mapGfx.lineStyle(2.2, InkColor.cinnabar, 0.95)
+      mapGfx.lineStyle(2.0, InkColor.cinnabar, 0.94)
     } else {
-      mapGfx.lineStyle(1.5, 0x9e927c, 0.55)
+      mapGfx.lineStyle(1.3, 0x9e927c, 0.5)
     }
     mapGfx.beginPath()
     mapGfx.moveTo(fromX, fromY)
@@ -131,8 +149,8 @@ export function renderSkillEvolutionMap(
     mapGfx.lineTo(toX, toY)
     mapGfx.strokePath()
 
-    mapGfx.fillStyle(active ? InkColor.cinnabar : 0x9e927c, active ? 0.95 : 0.6)
-    mapGfx.fillCircle(toX - 4, toY, 3)
+    mapGfx.fillStyle(active ? InkColor.cinnabar : 0x9e927c, active ? 0.95 : 0.55)
+    mapGfx.fillCircle(toX - 3, toY, 2.8)
   }
 
   drawCorridorLine(n1Box.right, n1Box.cy, n2Box.left, n2Box.cy, isExclusiveEquipped)
@@ -144,6 +162,8 @@ export function renderSkillEvolutionMap(
   drawCorridorLine(n3BotBox.right, n3BotBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
 
   panel.add(mapGfx)
+
+  const heroPal = WUXING_PALETTE[hero.wuXing]
 
   const renderPlaqueNode = (opts: {
     box: { left: number; right: number; cy: number; h: number }
@@ -163,9 +183,9 @@ export function renderSkillEvolutionMap(
 
     const fillCol = opts.unlocked
       ? opts.isGrand
-        ? 0xf4e4c1
-        : 0xf7f1e1
-      : 0xdfd5c0
+        ? 0xf5e8cb
+        : 0xfbf7ee
+      : 0xe3dac6
     const strokeCol = opts.isCurrentTier
       ? InkColor.cinnabar
       : opts.unlocked
@@ -173,40 +193,34 @@ export function renderSkillEvolutionMap(
         : 0xa69b86
 
     if (opts.isCurrentTier) {
-      nodeGfx.fillStyle(0xd4af37, 0.22)
-      nodeGfx.fillRoundedRect(left - 3, top - 3, w + 6, h + 6, 8)
+      nodeGfx.fillStyle(0xc9a342, 0.22)
+      nodeGfx.fillRoundedRect(left - 2.5, top - 2.5, w + 5, h + 5, 7)
     }
 
     nodeGfx.fillStyle(fillCol, 0.98)
-    nodeGfx.fillRoundedRect(left, top, w, h, 6)
-    nodeGfx.lineStyle(opts.isCurrentTier ? 2 : 1.2, strokeCol, 1)
-    nodeGfx.strokeRoundedRect(left, top, w, h, 6)
+    nodeGfx.fillRoundedRect(left, top, w, h, 5)
+    nodeGfx.lineStyle(opts.isCurrentTier ? 1.8 : 1.1, strokeCol, 0.95)
+    nodeGfx.strokeRoundedRect(left, top, w, h, 5)
 
-    const r = h <= 36 ? 13 : opts.isGrand ? 17 : 15
-    const sealX = left + r + 7
+    const r = h <= 36 ? 11.5 : opts.isGrand ? 15 : 13.5
+    const sealX = Math.round(left + r + 6)
     nodeGfx.fillStyle(
-      opts.unlocked ? (opts.isGrand ? 0x8c231c : 0xefe5ce) : 0xd3c8b2,
-      1
+      opts.unlocked ? (opts.isGrand ? InkColor.cinnabar : opts.accentColor) : 0xd3c8b2,
+      opts.unlocked ? 0.92 : 1
     )
     nodeGfx.fillCircle(sealX, cy, r)
-    nodeGfx.lineStyle(opts.unlocked ? 1.8 : 1, strokeCol, 1)
-    nodeGfx.strokeCircle(sealX, cy, r)
     panel.add(nodeGfx)
 
     panel.add(
       inkText(scene, sealX, cy, opts.sealChar, {
-        size: h <= 36 ? 12 : opts.isGrand ? 15 : 14,
-        color: opts.unlocked
-          ? opts.isGrand
-            ? '#fff6d6'
-            : InkText.cinnabar
-          : InkText.faint,
+        size: h <= 36 ? 12 : opts.isGrand ? 14 : 13,
+        color: opts.unlocked ? '#fbf7ee' : InkText.faint,
         bold: true,
         originX: 0.5
       })
     )
 
-    const textX = sealX + r + 7
+    const textX = Math.round(sealX + r + 6)
     const lineOffset = h <= 36 ? 7 : 9
     panel.add(
       inkText(scene, textX, cy - lineOffset, opts.title, {
@@ -218,30 +232,34 @@ export function renderSkillEvolutionMap(
     panel.add(
       inkText(scene, textX, cy + lineOffset, opts.sub, {
         size: 12,
-        color: opts.unlocked ? InkText.green : '#a66300',
+        color: opts.unlocked ? '#336130' : '#825f12',
         bold: opts.unlocked
       })
     )
 
+    // 「当前」朱砂微标骑跨于节点顶边框右上，彻底杜绝遮挡标题文字
     if (opts.isCurrentTier) {
       const badgeW = 36
       const badgeH = 16
       const bx = Math.round(right - badgeW / 2 - 4)
-      const by = Math.round(top + badgeH / 2 + 3)
-      const curTag = scene.add.rectangle(bx, by, badgeW, badgeH, InkColor.cinnabar, 1)
-      panel.add(curTag)
+      const by = Math.round(top - 2)
+      const curG = scene.add.graphics()
+      curG.fillStyle(InkColor.cinnabar, 0.98)
+      curG.fillRoundedRect(bx - badgeW / 2, by - badgeH / 2, badgeW, badgeH, 3)
+      panel.add(curG)
       panel.add(
         inkText(scene, bx, by, '当前', {
           size: 12,
-          color: '#fff8e7',
+          color: '#fbf7ee',
           bold: true,
           originX: 0.5
         })
       )
     }
 
-    const hitZone = scene.add.rectangle(Math.round(left + w / 2), cy, w, h, 0x000000, 0.001)
-    hitZone.setInteractive({ useHandCursor: true })
+    const hitZone = scene.add
+      .zone(Math.round(left + w / 2), cy, w, h)
+      .setInteractive({ useHandCursor: true })
     hitZone.on('pointerdown', () => {
       SoundFX.stamp(0.2)
       opts.onClick()
@@ -257,18 +275,18 @@ export function renderSkillEvolutionMap(
     box: n1Box,
     sealChar: '初',
     title: '原始战法',
-    sub: '✓ 1★默认激活',
+    sub: '1★ 默认激活',
     unlocked: true,
     isCurrentTier: currentStage === 1,
-    accentColor: wxTheme.border,
+    accentColor: heroPal.color,
     onClick: () => onSelectNode('active')
   })
 
   renderPlaqueNode({
     box: n2Box,
     sealChar: '器',
-    title: '神兵技觉醒',
-    sub: isExclusiveEquipped ? `✓ 已佩${artShortName}` : `佩【${artShortName}】`,
+    title: '神兵觉醒',
+    sub: isExclusiveEquipped ? `已佩${artShortName}` : `佩${artShortName}`,
     unlocked: isExclusiveEquipped,
     isCurrentTier: currentStage === 2,
     accentColor: InkColor.cinnabar,
@@ -278,44 +296,44 @@ export function renderSkillEvolutionMap(
   renderPlaqueNode({
     box: n3TopBox,
     sealChar: '同',
-    title: '2★同源共鸣',
-    sub: hasSameResonance ? `✓ Lv.${evo?.sameGem?.level}同源宝石` : '需2★+嵌同源石',
+    title: '2★ 同源共鸣',
+    sub: hasSameResonance ? `Lv.${evo?.sameGem?.level} 同源石` : '需2★+同源石',
     unlocked: hasSameResonance,
     isCurrentTier: currentStage === 3 && hasSameResonance,
-    accentColor: InkColor.cinnabar,
+    accentColor: heroPal.color,
     onClick: () => onSelectNode('sameResonance')
   })
 
   renderPlaqueNode({
     box: n3MidBox,
     sealChar: '魂',
-    title: '3★本命特质',
-    sub: hasStar3Trait ? `✓ ${traitShortName}` : '需3★',
+    title: '3★ 本命特质',
+    sub: hasStar3Trait ? traitShortName : '升至 3★ 解锁',
     unlocked: hasStar3Trait,
-    accentColor: 0x8e24aa,
+    accentColor: 0x6b4c7a,
     onClick: () => onSelectNode('trait3')
   })
 
   renderPlaqueNode({
     box: n3BotBox,
     sealChar: '生',
-    title: '4★相生共鸣',
-    sub: hasGenResonance ? `✓ Lv.${evo?.generatingGem?.level}相生宝石` : '需4★+嵌相生石',
+    title: '4★ 相生共鸣',
+    sub: hasGenResonance ? `Lv.${evo?.generatingGem?.level} 相生石` : '需4★+相生石',
     unlocked: hasGenResonance,
     isCurrentTier: currentStage === 3 && !hasSameResonance && hasGenResonance,
-    accentColor: 0x0277bd,
+    accentColor: 0x295b7a,
     onClick: () => onSelectNode('genResonance')
   })
 
   renderPlaqueNode({
     box: n4Box,
-    sealChar: '極',
+    sealChar: '极',
     title: ultShortName,
-    sub: ultUnlocked ? '🐉 圣兽法相已成' : '需5★+双Lv.5石',
+    sub: ultUnlocked ? '◆ 圣兽法相已成' : '需5★+双Lv.5',
     unlocked: ultUnlocked,
     isCurrentTier: currentStage === 4,
     isGrand: true,
-    accentColor: 0xd4af37,
+    accentColor: 0xa88228,
     onClick: () => onSelectNode('ultimate')
   })
 
@@ -676,7 +694,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
     const sandboxTier = ctx.getSandboxTier()
 
     dynamicGroup.add(
-      inkText(scene, Math.round(dialogW / 2), 26, `【⚔️ ${hero.name} · 四阶技能进化演武场】`, {
+      inkText(scene, Math.round(dialogW / 2), 26, `◆ ${hero.name} · 四阶技能进化演武场 ◆`, {
         size: 20,
         color: InkText.strong,
         bold: true,
@@ -688,7 +706,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
       { tier: 1, label: '① 原始技能' },
       { tier: 2, label: '② +本命神兵' },
       { tier: 3, label: '③ +双槽灵石' },
-      { tier: 4, label: '④ 🐉 双Lv.5大招' }
+      { tier: 4, label: '④ 双Lv.5圣兽' }
     ]
 
     tierBtns.forEach((tb, idx) => {
