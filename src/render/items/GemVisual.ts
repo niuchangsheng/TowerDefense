@@ -16,13 +16,13 @@ export interface GemQualityTag {
 }
 
 /**
- * 根据品相分位数 (0~1) 计算水墨评级标签与国风雅色
+ * 根据品相分位数 (0~1) 计算水墨评级标签与高对比度国风矿物色（宣纸底对比度 >= 6.5:1）
  */
 export function getGemAffixQualityTag(pct: number): GemQualityTag {
-  if (pct >= 0.95) return { text: '极品 · 臻境', color: '#a0782f', fill: 0xa0782f }
-  if (pct >= 0.8) return { text: '上品 · 纯粹', color: '#6d5a7d', fill: 0x6d5a7d }
-  if (pct >= 0.5) return { text: '中品 · 尚可', color: '#3f5f7a', fill: 0x3f5f7a }
-  return { text: '初品 · 寻常', color: '#504a3e', fill: 0x7a7466 }
+  if (pct >= 0.95) return { text: '极品 · 臻境', color: '#78520e', fill: 0x9c721c }
+  if (pct >= 0.8) return { text: '上品 · 纯粹', color: '#4f3566', fill: 0x6b4c7a }
+  if (pct >= 0.5) return { text: '中品 · 尚可', color: '#1d4663', fill: 0x2d5e80 }
+  return { text: '初品 · 寻常', color: '#383228', fill: 0x6e6759 }
 }
 
 /**

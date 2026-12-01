@@ -360,13 +360,16 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     drawCardFrame(false)
     c.add(bg)
 
-    // 第一层：策系朱印与大字策名 + 四字词头（增加超宽自动微缩保护）
+    // 第一层：策系朱印与大字策名 + 四字词头（清洗英文枚举括号，增加超宽自动微缩保护）
     const cleanCat = style.label.replace(/[【】]/g, '')
+    const cleanDim = (aug.targetDimension || '奇谋')
+      .replace(/\s*\([a-zA-Z0-9_\s]+\)/g, '')
+      .trim()
     const catLabel = inkText(
       scene,
       0,
       -h / 2 + 29,
-      `${cleanCat} · ${aug.targetDimension || '奇谋'}`,
+      `${cleanCat} · ${cleanDim}`,
       {
         size: 12,
         color: '#fdfbf7',
@@ -381,7 +384,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const displayName = aug.name.startsWith('《') ? aug.name : `《${aug.name}》`
     const nameText = inkText(scene, 0, -h / 2 + 74, displayName, {
       size: 24,
-      color: InkText.strong,
+      variant: 'calligraphy',
+      color: '#1f1b16',
       bold: true,
       originX: 0.5
     })
@@ -404,8 +408,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     // 第二层：中央留白画心（动态字号与高度保护，杜绝长文案上下溢出撞到标题或底栏）
     const ruleY = 24
     const ruleH = 172
-    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, ruleH, 0xfdfaf2, 0.9)
-    ruleBox.setStrokeStyle(1, style.stroke, 0.35)
+    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, ruleH, 0xfcf9f2, 0.96)
+    ruleBox.setStrokeStyle(1, style.stroke, 0.42)
     c.add(ruleBox)
 
     const conciseEffect = (aug.ruleAfter || aug.description || '')
@@ -418,15 +422,15 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const maxDescH = ruleH - 18
     const descText = inkText(scene, -w / 2 + 27, ruleY, conciseEffect, {
       size: 14,
-      bold: true,
-      color: '#1e1b18',
+      bold: false,
+      color: '#1f1b16',
       wrapWidth: descWrapW,
       lineSpacing: 5,
       originX: 0,
       originY: 0.5
     })
     if (descText.height > maxDescH) {
-      descText.setFontSize(12)
+      descText.setFontSize(13)
       descText.setLineSpacing(3)
       descText.setWordWrapWidth(descWrapW, true)
       if (descText.height > maxDescH) {
@@ -439,8 +443,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     // 第三层：地脚朱砂「定策」金石印章 + 左对齐精炼数值题跋（严防与红印重叠）
     const bucketSummary = this.buildBucketSummary(aug)
     const footerY = h / 2 - 36
-    const bucketBox = scene.add.rectangle(0, footerY, w - 32, 32, 0xf6efe0, 0.95)
-    bucketBox.setStrokeStyle(1, 0xa0782f, 0.45)
+    const bucketBox = scene.add.rectangle(0, footerY, w - 32, 32, 0xf6f0e2, 0.98)
+    bucketBox.setStrokeStyle(1, 0xa0782f, 0.5)
 
     const sealBox = scene.add.rectangle(-w / 2 + 42, footerY, 44, 22, InkColor.cinnabar)
     const sealTxt = inkText(scene, -w / 2 + 42, footerY, '定策', {
@@ -455,7 +459,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const maxBucketW = w - 96
     const bucketText = inkText(scene, bucketLeftX, footerY, bucketSummary, {
       size: 12,
-      color: '#8a5a14',
+      color: '#78520e',
       bold: true,
       originX: 0,
       originY: 0.5

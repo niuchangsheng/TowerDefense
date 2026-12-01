@@ -62,49 +62,83 @@ export function renderLoadoutEquipCard(
     : InkColor.inkFaint
 
   const bg = scene.add.graphics()
-  bg.fillStyle(equipment ? 0xfbf7ee : 0xf2ecdf, equipment ? 0.96 : 0.72)
-  bg.fillRoundedRect(x, y, w, h, 5)
-  bg.lineStyle(equipment ? 1.3 : 1, borderCol, equipment ? 0.8 : 0.4)
-  bg.strokeRoundedRect(x, y, w, h, 5)
-  bg.fillStyle(borderCol, equipment ? 0.92 : 0.35)
-  bg.fillRoundedRect(x, y, w, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
+  bg.fillStyle(equipment ? 0xfcf9f2 : 0xf4efe4, 0.98)
+  bg.fillRoundedRect(x, y, w, h, 6)
+  bg.lineStyle(equipment ? 1.3 : 1, borderCol, equipment ? 0.85 : 0.42)
+  bg.strokeRoundedRect(x, y, w, h, 6)
+  bg.fillStyle(borderCol, equipment ? 0.94 : 0.38)
+  bg.fillRoundedRect(x, y, w, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
   panel.add(bg)
 
   panel.add(
     inkText(scene, x + 10, y + 16, slotName, {
       size: 12,
-      color: InkText.faint,
+      color: '#484236',
       bold: true
     })
   )
+
+  const isSpacious = h >= 115 && w >= 210
 
   if (equipment) {
     const detail = equipmentManager.getEquipmentDetail(equipment.instanceId) as any
     const badge =
       type === 'artifact'
         ? isExclusive
-          ? '本命'
-          : '通用'
+          ? '本命专属'
+          : '通用神兵'
         : RarityNames[equipment.rarity as Rarity]
 
     panel.add(
       inkText(scene, x + w - 10, y + 16, badge, {
         size: 12,
-        color: isExclusive ? InkText.cinnabar : '#825f12',
+        color: isExclusive ? InkText.cinnabar : '#78520e',
         bold: true,
         originX: 1
       })
     )
 
+    let textLeft = x + 10
+    if (isSpacious) {
+      const iconS = 44
+      const iconX = x + 10
+      const iconY = y + 32
+      const iconG = scene.add.graphics()
+      iconG.fillStyle(0x26211b, 0.9)
+      iconG.fillRoundedRect(iconX, iconY, iconS, iconS, 5)
+      iconG.lineStyle(1.1, borderCol, 0.78)
+      iconG.strokeRoundedRect(iconX, iconY, iconS, iconS, 5)
+      panel.add(iconG)
+
+      if (detail?.image && scene.textures.exists(detail.image)) {
+        panel.add(
+          scene.add
+            .image(iconX + iconS / 2, iconY + iconS / 2, detail.image)
+            .setDisplaySize(iconS - 4, iconS - 4)
+        )
+      } else {
+        panel.add(
+          inkText(scene, iconX + iconS / 2, iconY + iconS / 2, detail?.name?.[0] || '兵', {
+            size: 18,
+            variant: 'calligraphy',
+            color: '#fbf7ee',
+            bold: true,
+            originX: 0.5
+          })
+        )
+      }
+      textLeft = iconX + iconS + 10
+    }
+
     panel.add(
       inkText(
         scene,
-        x + 10,
-        type === 'artifact' ? y + 44 : y + 37,
+        textLeft,
+        isSpacious ? y + 43 : type === 'artifact' ? y + 44 : y + 37,
         detail?.name || '已佩装备',
         {
           size: 14,
-          color: isExclusive ? InkText.cinnabar : InkText.strong,
+          color: isExclusive ? InkText.cinnabar : '#1f1b16',
           bold: true
         }
       )
@@ -114,53 +148,70 @@ export function renderLoadoutEquipCard(
       const parts: string[] = []
       if (detail?.bonus) {
         if (detail.bonus.attackPercent)
-          parts.push(`攻+${Math.round(detail.bonus.attackPercent * 100)}%`)
+          parts.push(`攻击+${Math.round(detail.bonus.attackPercent * 100)}%`)
         if (detail.bonus.attackSpeedPercent)
-          parts.push(`速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`)
+          parts.push(`攻速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`)
         if (detail.bonus.attackRangePercent)
-          parts.push(`距+${Math.round(detail.bonus.attackRangePercent * 100)}%`)
+          parts.push(`射程+${Math.round(detail.bonus.attackRangePercent * 100)}%`)
         if (detail.bonus.critRateBonus)
-          parts.push(`暴+${Math.round(detail.bonus.critRateBonus * 100)}%`)
+          parts.push(`暴率+${Math.round(detail.bonus.critRateBonus * 100)}%`)
         if (detail.bonus.critDamageBonus)
-          parts.push(`伤+${Math.round(detail.bonus.critDamageBonus * 100)}%`)
+          parts.push(`暴伤+${Math.round(detail.bonus.critDamageBonus * 100)}%`)
       } else if (detail?.bonuses) {
-        if (detail.bonuses.attack) parts.push(`攻+${detail.bonuses.attack}`)
-        if (detail.bonuses.attackSpeed) parts.push(`速+${detail.bonuses.attackSpeed.toFixed(1)}`)
-        if (detail.bonuses.attackRange) parts.push(`距+${detail.bonuses.attackRange}`)
+        if (detail.bonuses.attack) parts.push(`攻击+${detail.bonuses.attack}`)
+        if (detail.bonuses.attackSpeed) parts.push(`攻速+${detail.bonuses.attackSpeed.toFixed(1)}`)
+        if (detail.bonuses.attackRange) parts.push(`射程+${detail.bonuses.attackRange}`)
       }
 
       panel.add(
-        inkText(scene, x + 10, y + 57, parts.slice(0, 2).join(' · ') || '制式兵械', {
-          size: 12,
-          color: InkText.ink
-        })
+        inkText(
+          scene,
+          textLeft,
+          isSpacious ? y + 64 : y + 57,
+          parts.slice(0, 2).join(' · ') || '制式过渡兵械',
+          {
+            size: 12,
+            color: '#383228',
+            bold: true
+          }
+        )
       )
     } else if (isExclusive) {
       const skillShort = detail?.exclusiveResonance?.hiddenSkillName || '本命器灵已觉醒'
       panel.add(
-        inkText(scene, x + 10, y + 61, skillShort, {
+        inkText(scene, textLeft, isSpacious ? y + 64 : y + 61, skillShort, {
           size: 12,
-          color: InkText.faint
+          color: '#383228',
+          bold: true
+        })
+      )
+    } else {
+      panel.add(
+        inkText(scene, textLeft, isSpacious ? y + 64 : y + 61, '五行神兵基础增益', {
+          size: 12,
+          color: '#383228',
+          bold: true
         })
       )
     }
 
-    const btnY = y + h - 16
-    const btnW = Math.floor((w - 22) / 2)
-    const leftBtnCx = Math.round(x + 8 + btnW / 2)
-    const rightBtnCx = Math.round(x + w - 8 - btnW / 2)
+    const btnY = y + h - 18
+    const btnH = isSpacious ? 24 : 21
+    const btnW = Math.floor((w - 24) / 2)
+    const leftBtnCx = Math.round(x + 9 + btnW / 2)
+    const rightBtnCx = Math.round(x + w - 9 - btnW / 2)
 
-    const changeBtn = createInkButton(scene, leftBtnCx, btnY, btnW, 21, '更换', {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paperPanel,
-      textColor: InkText.strong,
+    const changeBtn = createInkButton(scene, leftBtnCx, btnY, btnW, btnH, '更换', {
+      fill: 0xf1ece0,
+      hoverFill: 0xfcf9f2,
+      textColor: '#1f1b16',
       fontSize: 12,
       stroke: InkColor.inkFaint,
       onClick: () => showEquipmentSelection(ctx, type, hero.id)
     })
-    const unequipBtn = createInkButton(scene, rightBtnCx, btnY, btnW, 21, '卸下', {
-      fill: InkColor.paperPanel,
-      hoverFill: InkColor.paperDeep,
+    const unequipBtn = createInkButton(scene, rightBtnCx, btnY, btnW, btnH, '卸下', {
+      fill: 0xfcf9f2,
+      hoverFill: 0xf1ece0,
       textColor: InkText.cinnabar,
       fontSize: 12,
       stroke: InkColor.inkFaint,
@@ -173,9 +224,9 @@ export function renderLoadoutEquipCard(
       .filter((e) => e.type === type).length
 
     panel.add(
-      inkText(scene, Math.round(x + w / 2), y + 44, '未装备', {
+      inkText(scene, Math.round(x + w / 2), isSpacious ? y + 54 : y + 44, '暂未佩带', {
         size: 13,
-        color: InkText.faint,
+        color: '#484236',
         bold: true,
         originX: 0.5
       })
@@ -184,18 +235,18 @@ export function renderLoadoutEquipCard(
     const equipBtn = createInkButton(
       scene,
       Math.round(x + w / 2),
-      y + h - 17,
-      w - 20,
-      22,
+      y + h - 19,
+      w - 22,
+      isSpacious ? 25 : 22,
       idleCount > 0
         ? `＋ 佩带 (${idleCount}件可用)`
         : type === 'artifact'
           ? '＋ 佩带 / 铸造'
-          : '＋ 佩带',
+          : '＋ 佩带兵械',
       {
-        fill: idleCount > 0 ? InkColor.cinnabar : InkColor.paperDeep,
-        hoverFill: idleCount > 0 ? 0xb2362e : InkColor.paper,
-        textColor: idleCount > 0 ? InkText.paper : InkText.ink,
+        fill: idleCount > 0 ? InkColor.cinnabar : 0xefe9db,
+        hoverFill: idleCount > 0 ? 0xb2362e : 0xfcf9f2,
+        textColor: idleCount > 0 ? '#fbf7ee' : '#1f1b16',
         fontSize: 12,
         stroke: idleCount > 0 ? InkColor.cinnabar : InkColor.inkFaint,
         onClick: () => showEquipmentSelection(ctx, type, hero.id)
@@ -228,13 +279,15 @@ export function renderLoadoutGemCard(
   const pal = WUXING_PALETTE[slotWuXing]
   const isStarUnlocked = hero.star >= requiredStar
 
+  const isSpacious = h >= 115 && w >= 210
+
   const bg = scene.add.graphics()
-  bg.fillStyle(socketedGem ? 0xfbf7ee : 0xf2ecdf, socketedGem ? 0.96 : 0.72)
-  bg.fillRoundedRect(x, y, w, h, 5)
-  bg.lineStyle(socketedGem ? 1.3 : 1, socketedGem ? pal.border : InkColor.inkFaint, socketedGem ? 0.85 : 0.4)
-  bg.strokeRoundedRect(x, y, w, h, 5)
-  bg.fillStyle(pal.color, socketedGem ? 0.94 : 0.45)
-  bg.fillRoundedRect(x, y, w, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
+  bg.fillStyle(socketedGem ? 0xfcf9f2 : 0xf4efe4, 0.98)
+  bg.fillRoundedRect(x, y, w, h, 6)
+  bg.lineStyle(socketedGem ? 1.3 : 1, socketedGem ? pal.border : InkColor.inkFaint, socketedGem ? 0.88 : 0.42)
+  bg.strokeRoundedRect(x, y, w, h, 6)
+  bg.fillStyle(pal.color, socketedGem ? 0.94 : 0.48)
+  bg.fillRoundedRect(x, y, w, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
   panel.add(bg)
 
   panel.add(
@@ -248,7 +301,7 @@ export function renderLoadoutGemCard(
   panel.add(
     inkText(scene, x + w - 10, y + 16, isStarUnlocked ? `${requiredStar}★已开` : `${requiredStar}★未启`, {
       size: 12,
-      color: isStarUnlocked ? '#336130' : '#825f12',
+      color: isStarUnlocked ? '#2c5929' : '#78520e',
       bold: true,
       originX: 1
     })
@@ -256,9 +309,9 @@ export function renderLoadoutGemCard(
 
   if (!isStarUnlocked) {
     panel.add(
-      inkText(scene, Math.round(x + w / 2), y + 44, `需升至 ${requiredStar}★ 开启`, {
+      inkText(scene, Math.round(x + w / 2), isSpacious ? y + 54 : y + 44, `需升至 ${requiredStar}★ 开启槽位`, {
         size: 13,
-        color: InkText.wash,
+        color: '#383228',
         bold: true,
         originX: 0.5
       })
@@ -266,16 +319,16 @@ export function renderLoadoutGemCard(
     const unlockBtn = createInkButton(
       scene,
       Math.round(x + w / 2),
-      y + h - 17,
-      w - 20,
-      22,
-      '查看升星条件',
+      y + h - 19,
+      w - 22,
+      isSpacious ? 25 : 22,
+      '查看将星升星条件 ▸',
       {
-        fill: InkColor.paperDeep,
-        hoverFill: InkColor.paper,
-        textColor: InkText.wash,
+        fill: 0xefe9db,
+        hoverFill: 0xfcf9f2,
+        textColor: '#78520e',
         fontSize: 12,
-        stroke: InkColor.inkFaint,
+        stroke: 0x9c7b38,
         onClick: onOpenStarDialog
       }
     )
@@ -285,9 +338,9 @@ export function renderLoadoutGemCard(
 
   if (!artifact) {
     panel.add(
-      inkText(scene, Math.round(x + w / 2), y + 44, '需先佩带神兵', {
+      inkText(scene, Math.round(x + w / 2), isSpacious ? y + 54 : y + 44, '需先佩带本命神兵', {
         size: 13,
-        color: InkText.wash,
+        color: '#383228',
         bold: true,
         originX: 0.5
       })
@@ -295,14 +348,14 @@ export function renderLoadoutGemCard(
     const equipArtBtn = createInkButton(
       scene,
       Math.round(x + w / 2),
-      y + h - 17,
-      w - 20,
-      22,
-      '去佩带神兵',
+      y + h - 19,
+      w - 22,
+      isSpacious ? 25 : 22,
+      '去佩带本命神兵 ▸',
       {
-        fill: InkColor.paperDeep,
-        hoverFill: InkColor.paper,
-        textColor: InkText.wash,
+        fill: 0xefe9db,
+        hoverFill: 0xfcf9f2,
+        textColor: '#1f1b16',
         fontSize: 12,
         stroke: InkColor.inkFaint,
         onClick: () => showEquipmentSelection(ctx, 'artifact', hero.id)
@@ -315,58 +368,90 @@ export function renderLoadoutGemCard(
   if (socketedGem) {
     const iconKey = `gem_icon_${socketedGem.wuXing}_${socketedGem.level}`
     if (scene.textures.exists(iconKey)) {
-      panel.add(scene.add.image(x + 22, y + 39, iconKey).setScale(0.48))
+      panel.add(
+        scene.add
+          .image(isSpacious ? x + 28 : x + 22, isSpacious ? y + 52 : y + 39, iconKey)
+          .setScale(isSpacious ? 0.62 : 0.48)
+      )
     }
 
+    const txtLeft = isSpacious ? x + 52 : x + 38
     panel.add(
-      inkText(scene, x + 38, y + 39, `Lv.${socketedGem.level} ${getGemName(socketedGem)}`, {
-        size: 13,
-        color: InkText.strong,
-        bold: true
-      })
+      inkText(
+        scene,
+        txtLeft,
+        isSpacious ? y + 40 : y + 39,
+        `Lv.${socketedGem.level} ${getGemName(socketedGem)}`,
+        {
+          size: isSpacious ? 14 : 13,
+          color: socketedGem.level === 5 ? InkText.cinnabar : '#1f1b16',
+          bold: true
+        }
+      )
     )
 
-    // 紧凑词条简称（攻/速/距/暴率/暴伤），杜绝双词条横向溢出槽位卡片
-    const compactAffixes = (socketedGem.affixes || [])
-      .slice(0, 2)
-      .map((af) => {
-        const shortLabel = SHORT_GEM_STAT_LABELS[af.stat] || af.stat
-        const valStr = af.isPercentage ? `+${(af.value * 100).toFixed(1)}%` : `+${af.value}`
-        return `${shortLabel}${valStr}`
-      })
-      .join(' · ')
+    if (isSpacious) {
+      const lines = (socketedGem.affixes || []).slice(0, 2).map((af) => ctx.formatGemAffixText(af))
+      panel.add(
+        inkText(scene, txtLeft, y + 60, lines[0] || '已激活灵石共鸣', {
+          size: 12,
+          color: '#383228',
+          bold: true
+        })
+      )
+      if (lines[1]) {
+        panel.add(
+          inkText(scene, txtLeft, y + 77, lines[1], {
+            size: 12,
+            color: '#383228',
+            bold: true
+          })
+        )
+      }
+    } else {
+      const compactAffixes = (socketedGem.affixes || [])
+        .slice(0, 2)
+        .map((af) => {
+          const shortLabel = SHORT_GEM_STAT_LABELS[af.stat] || af.stat
+          const valStr = af.isPercentage ? `+${(af.value * 100).toFixed(1)}%` : `+${af.value}`
+          return `${shortLabel}${valStr}`
+        })
+        .join(' · ')
 
-    panel.add(
-      inkText(scene, x + 10, y + 60, compactAffixes || '已激活灵石共鸣', {
-        size: 12,
-        color: InkText.faint
-      })
-    )
+      panel.add(
+        inkText(scene, x + 10, y + 60, compactAffixes || '已激活灵石共鸣', {
+          size: 12,
+          color: '#383228',
+          bold: true
+        })
+      )
+    }
 
-    const btnY = y + h - 16
-    const btnW = Math.floor((w - 22) / 2)
-    const leftBtnCx = Math.round(x + 8 + btnW / 2)
-    const rightBtnCx = Math.round(x + w - 8 - btnW / 2)
+    const btnY = y + h - 18
+    const btnH = isSpacious ? 24 : 21
+    const btnW = Math.floor((w - 24) / 2)
+    const leftBtnCx = Math.round(x + 9 + btnW / 2)
+    const rightBtnCx = Math.round(x + w - 9 - btnW / 2)
 
-    const changeBtn = createInkButton(scene, leftBtnCx, btnY, btnW, 21, '更换', {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.strong,
+    const changeBtn = createInkButton(scene, leftBtnCx, btnY, btnW, btnH, '换石', {
+      fill: 0xf1ece0,
+      hoverFill: 0xfcf9f2,
+      textColor: '#1f1b16',
       fontSize: 12,
       stroke: pal.border,
       onClick: () => showHeroGemSocketDialog(ctx, hero, artifact, slotType, slotWuXing)
     })
-    const removeBtn = createInkButton(scene, rightBtnCx, btnY, btnW, 21, '卸下', {
-      fill: InkColor.paperPanel,
-      hoverFill: InkColor.paper,
-      textColor: InkText.wash,
+    const removeBtn = createInkButton(scene, rightBtnCx, btnY, btnW, btnH, '卸下', {
+      fill: 0xfcf9f2,
+      hoverFill: 0xf1ece0,
+      textColor: InkText.cinnabar,
       fontSize: 12,
       stroke: InkColor.inkFaint,
       onClick: () => {
         equipmentManager.unsocketGemSlotFromArtifact(artifact.instanceId, slotType)
         ctx.autoSave()
         ctx.onHeroUpdated(hero.id)
-        ctx.showMessage('已卸下宝石')
+        ctx.showMessage('已卸下灵石')
       }
     })
     panel.add([changeBtn, removeBtn])
@@ -376,9 +461,9 @@ export function renderLoadoutGemCard(
       .filter((g) => g.wuXing === slotWuXing).length
 
     panel.add(
-      inkText(scene, Math.round(x + w / 2), y + 44, '未镶嵌', {
+      inkText(scene, Math.round(x + w / 2), isSpacious ? y + 54 : y + 44, '暂未镶嵌灵石', {
         size: 13,
-        color: InkText.faint,
+        color: '#484236',
         bold: true,
         originX: 0.5
       })
@@ -387,14 +472,14 @@ export function renderLoadoutGemCard(
     const socketBtn = createInkButton(
       scene,
       Math.round(x + w / 2),
-      y + h - 17,
-      w - 20,
-      22,
+      y + h - 19,
+      w - 22,
+      isSpacious ? 25 : 22,
       availCount > 0 ? `＋ 镶嵌 (${availCount}颗可用)` : '＋ 镶嵌 / 获取',
       {
-        fill: availCount > 0 ? InkColor.cinnabar : InkColor.paperDeep,
-        hoverFill: availCount > 0 ? 0xb2362e : InkColor.paper,
-        textColor: availCount > 0 ? InkText.paper : InkText.ink,
+        fill: availCount > 0 ? InkColor.cinnabar : 0xefe9db,
+        hoverFill: availCount > 0 ? 0xb2362e : 0xfcf9f2,
+        textColor: availCount > 0 ? '#fbf7ee' : '#1f1b16',
         fontSize: 12,
         stroke: availCount > 0 ? InkColor.cinnabar : InkColor.inkFaint,
         onClick: () => showHeroGemSocketDialog(ctx, hero, artifact, slotType, slotWuXing)

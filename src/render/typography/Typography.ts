@@ -7,9 +7,13 @@ import { InkText, InkFontSize } from './InkPalette'
  * 统一的楷体字体栈、高分屏 DPI 超采样分辨率、抗锯齿安全过滤与整数字号对齐。
  */
 
-/** 楷体/古典书风字体栈（全平台优雅回退） */
+/** 楷体/古典书风字体栈（用于大标题、印章、武将/神兵名号等展示级字体） */
 export const INK_FONT =
   '"STKaiti", "华文楷体", "KaiTi", "楷体", "SimKai", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", "Microsoft YaHei", "PingFang SC", serif'
+
+/** 清晰正文与数值字体栈（用于 <=14px 说明正文、属性数值、区间与徽标，笔画均匀锐利抗缩放模糊） */
+export const INK_BODY_FONT =
+  '"PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", -apple-system, BlinkMacSystemFont, sans-serif'
 
 /**
  * 水墨字体默认分辨率（DPI 超采样系数）
@@ -24,6 +28,8 @@ export interface InkTextOptions {
   size?: number
   color?: string
   bold?: boolean
+  /** 字族变体：'calligraphy' 强制楷体；'body' 强制高清无衬线正文；省略时 >=15px 用楷体、<=14px 自动用高清正文 */
+  variant?: 'calligraphy' | 'body'
   originX?: number
   originY?: number
   wrapWidth?: number
@@ -42,10 +48,10 @@ export interface InkTextOptions {
   }
 }
 
-/** 禁行首标点（避头） */
-const CJK_NO_LINE_START = /^[，。！？、；：）》】”’%.,!?;:)\]]$/
-/** 禁行尾开括号/引号（避尾） */
-const CJK_NO_LINE_END = /^[（《【“‘(\[]$/
+/** 禁行首标点（避头：含直角引号与间隔号） */
+const CJK_NO_LINE_START = /^[，。！？、；：）》】”’」』·%.,!?;:)\]]$/
+/** 禁行尾开括号/引号（避尾：含直角开引号） */
+const CJK_NO_LINE_END = /^[（《【“‘「『(\[]$/
 
 /**
  * 中英混排自动换行算法（CJK + 避头尾规则）
@@ -136,6 +142,7 @@ export function inkText(
     size = InkFontSize.md,
     color = InkText.ink,
     bold,
+    variant,
     originX = 0,
     originY = 0.5,
     wrapWidth,
@@ -155,12 +162,21 @@ export function inkText(
     resolution ??
     (roundedSize <= 14 ? Math.max(INK_FONT_RESOLUTION, 3) : INK_FONT_RESOLUTION)
 
-  // 3. 字重加固：楷体在 <=14px 时细横线极细，容易被 Canvas 抗锯齿削弱发虚
-  // 若调用方未显式传入 bold，针对 <=14px 小字默认启用加粗，笔画清晰饱满
+  // 3. 字重加固：<=14px 未显式指定 bold 时默认启用加粗，确保缩放下笔画清晰饱满
   const isBold = bold !== undefined ? bold : roundedSize <= 14
 
+  // 4. 双字族清晰度分级：>=15px 标题/名号用楷体保留水墨书韵，<=14px 正文/数值自动切入高清无衬线正文栈
+  const effectiveFontFamily =
+    variant === 'calligraphy'
+      ? INK_FONT
+      : variant === 'body'
+        ? INK_BODY_FONT
+        : roundedSize <= 14
+          ? INK_BODY_FONT
+          : INK_FONT
+
   const textStyle: Phaser.Types.GameObjects.Text.TextStyle = {
-    fontFamily: INK_FONT,
+    fontFamily: effectiveFontFamily,
     fontSize: `${roundedSize}px`,
     color,
     fontStyle: isBold ? 'bold' : 'normal',

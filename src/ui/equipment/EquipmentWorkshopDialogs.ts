@@ -7,6 +7,7 @@ import {
   GEM_STAT_RANGES
 } from '@/data/equipment/gems'
 import { Gem, GemAffix, GemStatType, WuXing } from '@/types'
+import { WUXING_PALETTE } from '@/data/mechanics'
 import { SoundFX } from '@/effects/SoundFX'
 import {
   InkColor,
@@ -1085,14 +1086,14 @@ export function showGemSynthesisPanel(
 }
 
 /**
- * 蒲元铸剑坊弹窗（五大统帅宿命主材定向铸造五虎本命神兵）
+ * 蒲元铸剑 · 熔炉一体化弹窗（闲置制式兵械一键熔炼玄铁 + 五虎本命神兵定向铸造）
  */
 export function showPuyuanForgeDialog(
   scene: Phaser.Scene,
   host: EquipmentWorkshopHost
 ): void {
-  const dialogW = 580
-  const dialogH = 430
+  const dialogW = 620
+  const dialogH = 516
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
     strokeWidth: 2
@@ -1103,109 +1104,551 @@ export function showPuyuanForgeDialog(
     panel.destroy()
   }
 
-  panel.add(
-    inkText(
-      scene,
-      dialogW / 2,
-      28,
-      `蒲元铸剑坊（当前百炼玄铁：${host.equipmentManager.getRefinedIron()}）`,
-      {
-        size: 18,
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
+
+  const rarityIronMap: Record<string, number> = {
+    common: 15,
+    rare: 30,
+    epic: 50,
+    legendary: 80
+  }
+
+  const renderContent = () => {
+    dynamicGroup.removeAll(true)
+
+    const ironCount = host.equipmentManager.getRefinedIron()
+    dynamicGroup.add(
+      inkText(scene, dialogW / 2, 26, `蒲元铸剑 · 熔炉（百炼玄铁：${ironCount}）`, {
+        size: 19,
         color: InkText.cinnabar,
         bold: true,
-        originX: 0.5
-      }
+        originX: 0.5,
+        originY: 0.5
+      })
     )
-  )
-
-  const recipes = EquipmentManager.DIVINE_FORGE_RECIPES
-  const startY = 66
-  const rowH = 56
-
-  recipes.forEach((r, idx) => {
-    const ry = startY + idx * (rowH + 6)
-    const isOwned = host.equipmentManager.hasOwnedEquipmentId(r.artifactId)
-    const matCount = host.equipmentManager.getDivineMaterialCount(r.materialId)
-    const wxStyle = INK_WUXING[r.wuXing]
-
-    const rowBg = scene.add.rectangle(
-      dialogW / 2,
-      ry + rowH / 2,
-      dialogW - 40,
-      rowH,
-      isOwned ? InkColor.paperDeep : wxStyle.fill,
-      0.9
-    )
-    rowBg.setStrokeStyle(1, isOwned ? InkColor.cinnabar : wxStyle.border)
-    panel.add(rowBg)
-
-    panel.add(
-      inkText(scene, 36, ry + 16, `${r.artifactName}  ·  ${r.heroName}专属`, {
-        size: 14,
-        color: InkText.strong,
-        bold: true
+    dynamicGroup.add(
+      createInkButton(scene, dialogW - 26, 26, 26, 24, '✕', {
+        fill: InkColor.paperDeep,
+        hoverFill: InkColor.paper,
+        textColor: InkText.strong,
+        fontSize: 13,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
       })
     )
 
-    panel.add(
+    // ===== 1. 顶部：闲置制式兵械熔炉条（熔旧兵 → 得玄铁） =====
+    const idleWeapons = host.equipmentManager
+      .getOwnedEquipment()
+      .filter((e) => e.type === 'weapon' && !e.isEquipped)
+    const totalYield = idleWeapons.reduce(
+      (sum, w) => sum + (rarityIronMap[w.rarity] || 20),
+      0
+    )
+
+    const meltY = 52
+    const meltH = 66
+    const meltG = scene.add.graphics()
+    meltG.fillStyle(0xfcf9f2, 0.96)
+    meltG.fillRoundedRect(22, meltY, dialogW - 44, meltH, 6)
+    meltG.lineStyle(1.2, idleWeapons.length > 0 ? InkColor.cinnabar : InkColor.inkFaint, 0.6)
+    meltG.strokeRoundedRect(22, meltY, dialogW - 44, meltH, 6)
+    meltG.fillStyle(idleWeapons.length > 0 ? InkColor.cinnabar : InkColor.inkFaint, 0.9)
+    meltG.fillRoundedRect(22, meltY, 4, meltH, { tl: 6, bl: 6, tr: 0, br: 0 })
+    dynamicGroup.add(meltG)
+
+    dynamicGroup.add(
+      inkText(scene, 36, meltY + 20, `◆ 制式兵械熔炉（当前闲置 ${idleWeapons.length} 件）`, {
+        size: 13,
+        color: InkText.strong,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
       inkText(
         scene,
         36,
-        ry + 38,
-        `主材：${r.materialName} (${matCount}/1)  ·  玄铁 ${r.ironCost}  ·  ${r.bossName}`,
+        meltY + 44,
+        idleWeapons.length > 0
+          ? `将闲置过渡兵械一键熔炼，立即收获 +${totalYield} 百炼玄铁用于铸造与洗练`
+          : '当前无闲置制式兵械；关卡掉落的过渡兵械可随时于此熔炼为百炼玄铁',
         {
           size: 12,
-          color: InkText.wash
+          color: InkText.wash,
+          originX: 0,
+          originY: 0.5
         }
       )
     )
 
-    const actBtn = createInkButton(
+    const smeltBtn = createInkButton(
       scene,
-      dialogW - 76,
-      ry + rowH / 2,
-      88,
-      28,
-      isOwned ? '已铸成' : '铸造',
+      dialogW - 92,
+      meltY + meltH / 2,
+      126,
+      32,
+      idleWeapons.length > 0 ? `一键熔炼 (+${totalYield}铁)` : '暂无可熔兵械',
       {
-        fill: isOwned ? InkColor.paperPanel : InkColor.paper,
-        hoverFill: InkColor.paperDeep,
-        textColor: InkText.cinnabar,
+        fill: idleWeapons.length > 0 ? InkColor.cinnabar : InkColor.paperDeep,
+        hoverFill: idleWeapons.length > 0 ? 0xb53a32 : InkColor.paperPanel,
+        textColor: idleWeapons.length > 0 ? '#fbf7ee' : InkText.faint,
         fontSize: 12,
-        stroke: InkColor.cinnabar,
+        stroke: idleWeapons.length > 0 ? InkColor.cinnabar : InkColor.inkFaint,
         onClick: () => {
-          if (isOwned) {
-            const inst = host.equipmentManager
-              .getOwnedEquipment()
-              .find(e => e.equipmentId === r.artifactId)
-            if (inst) {
-              closeAll()
-              host.setCurrentTab('artifact')
-              host.selectEquipment(inst)
-            }
-          } else {
-            const res = host.equipmentManager.forgeExclusiveArtifact(r.materialId)
-            host.showMessage(res.message)
-            if (res.success && res.instance) {
-              SoundFX.stamp(0.45)
-              closeAll()
-              host.setCurrentTab('artifact')
-              host.selectEquipment(res.instance)
-            }
+          const res = host.equipmentManager.salvageAllIdleGenericWeapons()
+          host.showMessage(res.message)
+          if (res.count > 0) {
+            SoundFX.thud(0.45)
+            host.renderHeaderResources()
+            renderContent()
           }
         }
       }
     )
-    panel.add(actBtn)
+    dynamicGroup.add(smeltBtn)
+
+    // ===== 2. 下方：五虎本命神兵定向铸造列表 =====
+    dynamicGroup.add(
+      inkText(scene, 24, 136, '◆ 五虎本命神兵定向铸造（击败第 15 波统帅必掉主材 · 一生仅需 1 把）', {
+        size: 13,
+        color: InkText.strong,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+
+    const recipes = EquipmentManager.DIVINE_FORGE_RECIPES
+    const startY = 154
+    const rowH = 56
+    const rowGap = 7
+
+    recipes.forEach((r, idx) => {
+      const ry = startY + idx * (rowH + rowGap)
+      const isOwned = host.equipmentManager.hasOwnedEquipmentId(r.artifactId)
+      const matCount = host.equipmentManager.getDivineMaterialCount(r.materialId)
+      const pal = WUXING_PALETTE[r.wuXing]
+
+      const rG = scene.add.graphics()
+      rG.fillStyle(isOwned ? 0xf3ede1 : 0xfcf9f2, 0.96)
+      rG.fillRoundedRect(22, ry, dialogW - 44, rowH, 5)
+      rG.lineStyle(1.1, isOwned ? InkColor.inkFaint : pal.border, isOwned ? 0.45 : 0.72)
+      rG.strokeRoundedRect(22, ry, dialogW - 44, rowH, 5)
+      rG.fillStyle(pal.color, 0.94)
+      rG.fillRoundedRect(22, ry, 4, rowH, { tl: 5, bl: 5, tr: 0, br: 0 })
+      dynamicGroup.add(rG)
+
+      dynamicGroup.add(
+        inkText(scene, 36, ry + 18, `${r.artifactName}  ·  ${r.heroName}专属`, {
+          size: 14,
+          color: InkText.strong,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      dynamicGroup.add(
+        inkText(
+          scene,
+          36,
+          ry + 39,
+          `主材：${r.materialName} (${matCount}/1)  ·  玄铁 ${r.ironCost}  ·  ${r.bossName}`,
+          {
+            size: 12,
+            color: InkText.wash,
+            originX: 0,
+            originY: 0.5
+          }
+        )
+      )
+
+      const actBtn = createInkButton(
+        scene,
+        dialogW - 82,
+        ry + rowH / 2,
+        96,
+        30,
+        isOwned ? '已铸 · 查看' : '铸造神兵',
+        {
+          fill: isOwned ? InkColor.paperDeep : InkColor.cinnabar,
+          hoverFill: isOwned ? InkColor.paper : 0xb53a32,
+          textColor: isOwned ? InkText.strong : '#fbf7ee',
+          fontSize: 12,
+          stroke: isOwned ? InkColor.inkFaint : InkColor.cinnabar,
+          onClick: () => {
+            if (isOwned) {
+              const inst = host.equipmentManager
+                .getOwnedEquipment()
+                .find((e) => e.equipmentId === r.artifactId)
+              if (inst) {
+                SoundFX.bowSnap(0.22)
+                closeAll()
+                host.setCurrentTab('artifact')
+                host.selectEquipment(inst)
+              }
+            } else {
+              const res = host.equipmentManager.forgeExclusiveArtifact(r.materialId)
+              host.showMessage(res.message)
+              if (res.success && res.instance) {
+                SoundFX.stamp(0.45)
+                closeAll()
+                host.setCurrentTab('artifact')
+                host.selectEquipment(res.instance)
+              }
+            }
+          }
+        }
+      )
+      dynamicGroup.add(actBtn)
+    })
+
+    dynamicGroup.add(
+      createInkButton(scene, dialogW / 2, dialogH - 26, 108, 30, '关闭熔炉', {
+        fill: InkColor.paperDeep,
+        hoverFill: InkColor.paper,
+        textColor: InkText.strong,
+        fontSize: 13,
+        onClick: closeAll
+      })
+    )
+  }
+
+  renderContent()
+}
+
+/**
+ * 工坊神兵直嵌灵石弹窗（支持在神兵展台直接镶嵌、更换与卸下 2★同源 / 4★相生灵石）
+ */
+export function showWorkshopGemSocketDialog(
+  scene: Phaser.Scene,
+  host: EquipmentWorkshopHost,
+  artifact: EquipmentInstance,
+  slotType: 'same' | 'generating',
+  slotWuXing: WuXing,
+  ownerInfo?: { heroId?: string; heroName?: string; star?: number }
+): void {
+  const pal = WUXING_PALETTE[slotWuXing]
+  const requiredStar = slotType === 'same' ? 2 : 4
+  const slotTitle = slotType === 'same' ? '2★ 同源灵石槽' : '4★ 相生灵石槽'
+  const starLocked = Boolean(ownerInfo?.star !== undefined && ownerInfo.star < requiredStar)
+
+  const dialogW = 540
+  const dialogH = 494
+  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
+    stroke: pal.border,
+    strokeWidth: 2
   })
 
-  panel.add(
-    createInkButton(scene, dialogW / 2, dialogH - 24, 88, 28, '关闭', {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.ink,
-      fontSize: 12,
-      onClick: closeAll
-    })
-  )
+  const closeAll = () => {
+    overlay.destroy()
+    panel.destroy()
+  }
+
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
+
+  let pageIndex = 0
+  const pageSize = 4
+
+  const renderPicker = () => {
+    dynamicGroup.removeAll(true)
+
+    const { sameGem, generatingGem } = host.equipmentManager.getArtifactSocketedGems(
+      artifact.instanceId
+    )
+    const currentSocketed = slotType === 'same' ? sameGem : generatingGem
+
+    dynamicGroup.add(
+      inkText(scene, dialogW / 2, 26, `镶嵌【${pal.char}系】灵石 · ${slotTitle}`, {
+        size: 18,
+        color: pal.hex,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      createInkButton(scene, dialogW - 26, 26, 26, 24, '✕', {
+        fill: InkColor.paperDeep,
+        hoverFill: InkColor.paper,
+        textColor: InkText.strong,
+        fontSize: 13,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
+      })
+    )
+
+    let cursorY = 50
+
+    // 若对应武将尚未达星，温和提示并给一键前往升星（同时允许提前预嵌管理）
+    if (starLocked && ownerInfo?.heroName) {
+      const tipH = 34
+      const tipG = scene.add.graphics()
+      tipG.fillStyle(0xf6eed8, 0.95)
+      tipG.fillRoundedRect(22, cursorY, dialogW - 44, tipH, 4)
+      tipG.lineStyle(1, 0x9c721c, 0.55)
+      tipG.strokeRoundedRect(22, cursorY, dialogW - 44, tipH, 4)
+      dynamicGroup.add(tipG)
+
+      dynamicGroup.add(
+        inkText(
+          scene,
+          32,
+          cursorY + tipH / 2,
+          `${ownerInfo.heroName}当前 ${ownerInfo.star}★（需 ${requiredStar}★ 激活槽位共鸣，可提前预嵌）`,
+          { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 }
+        )
+      )
+
+      if (ownerInfo.heroId) {
+        dynamicGroup.add(
+          createInkButton(scene, dialogW - 68, cursorY + tipH / 2, 80, 24, '去升星 ▸', {
+            fill: InkColor.paper,
+            hoverFill: InkColor.paperDeep,
+            textColor: InkText.cinnabar,
+            fontSize: 12,
+            stroke: InkColor.cinnabar,
+            onClick: () => {
+              closeAll()
+              host.navigateToHero(ownerInfo.heroId!)
+            }
+          })
+        )
+      }
+      cursorY += tipH + 10
+    }
+
+    // 当前已嵌灵石卸下条
+    if (currentSocketed) {
+      const curH = 44
+      const curG = scene.add.graphics()
+      curG.fillStyle(0xfcf9f2, 0.96)
+      curG.fillRoundedRect(22, cursorY, dialogW - 44, curH, 5)
+      curG.lineStyle(1.2, InkColor.cinnabar, 0.65)
+      curG.strokeRoundedRect(22, cursorY, dialogW - 44, curH, 5)
+      dynamicGroup.add(curG)
+
+      const curAffStr = (currentSocketed.affixes || [])
+        .map((af) => formatCleanAffix(af))
+        .join(' · ')
+      dynamicGroup.add(
+        inkText(
+          scene,
+          34,
+          cursorY + 14,
+          `当前已嵌：Lv.${currentSocketed.level} ${getGemName(currentSocketed)}`,
+          { size: 13, color: InkText.cinnabar, bold: true, originX: 0, originY: 0.5 }
+        )
+      )
+      dynamicGroup.add(
+        inkText(scene, 34, cursorY + 32, curAffStr || '已激活共鸣', {
+          size: 12,
+          color: InkText.wash,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        createInkButton(scene, dialogW - 68, cursorY + curH / 2, 80, 26, '卸下灵石', {
+          fill: InkColor.paperDeep,
+          hoverFill: InkColor.paper,
+          textColor: InkText.cinnabar,
+          fontSize: 12,
+          stroke: InkColor.cinnabar,
+          onClick: () => {
+            host.equipmentManager.unsocketGemSlotFromArtifact(artifact.instanceId, slotType)
+            SoundFX.bowSnap(0.25)
+            host.showMessage('已卸下灵石')
+            host.renderHeaderResources()
+            host.selectEquipment(artifact)
+            closeAll()
+          }
+        })
+      )
+      cursorY += curH + 10
+    }
+
+    // 匹配五行灵石列表（按阶位 + 品相降序）
+    const matching = host.equipmentManager
+      .getOwnedGems()
+      .filter((g) => g.wuXing === slotWuXing)
+      .sort(
+        (a, b) =>
+          b.level - a.level || getGemAveragePercentile(b) - getGemAveragePercentile(a)
+      )
+
+    if (matching.length === 0) {
+      dynamicGroup.add(
+        inkText(
+          scene,
+          dialogW / 2,
+          cursorY + 90,
+          `库藏暂无【${pal.char}系】灵石，战役通关或无尽北伐后可获取`,
+          { size: 14, color: InkText.faint, bold: true, originX: 0.5, originY: 0.5 }
+        )
+      )
+    } else {
+      const totalPages = Math.max(1, Math.ceil(matching.length / pageSize))
+      pageIndex = Math.max(0, Math.min(pageIndex, totalPages - 1))
+      const slice = matching.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+
+      const rowH = 58
+      const rowGap = 7
+      slice.forEach((gem, idx) => {
+        const ry = cursorY + idx * (rowH + rowGap)
+        const isCurrent = currentSocketed?.id === gem.id
+        const loc = host.equipmentManager.getGemSocketLocation(gem.id)
+        const avgPct = Math.round(getGemAveragePercentile(gem) * 100)
+
+        const rG = scene.add.graphics()
+        rG.fillStyle(isCurrent ? 0xf6eedc : 0xfcf9f2, 0.96)
+        rG.fillRoundedRect(22, ry, dialogW - 44, rowH, 5)
+        rG.lineStyle(1.1, isCurrent ? InkColor.cinnabar : pal.border, isCurrent ? 0.9 : 0.55)
+        rG.strokeRoundedRect(22, ry, dialogW - 44, rowH, 5)
+        dynamicGroup.add(rG)
+
+        const iconKey = `gem_icon_${gem.wuXing}_${gem.level}`
+        if (scene.textures.exists(iconKey)) {
+          dynamicGroup.add(scene.add.image(46, ry + rowH / 2, iconKey).setScale(0.62))
+        }
+
+        const locTag = isCurrent
+          ? '当前已嵌'
+          : loc
+            ? `已嵌于《${loc.artifactName}》`
+            : `品相 ${avgPct}%`
+
+        dynamicGroup.add(
+          inkText(scene, 72, ry + 18, `Lv.${gem.level} ${getGemName(gem)}`, {
+            size: 14,
+            color: gem.level === 5 ? InkText.cinnabar : InkText.strong,
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        dynamicGroup.add(
+          inkText(scene, dialogW - 122, ry + 18, locTag, {
+            size: 12,
+            color: isCurrent ? InkText.cinnabar : InkText.faint,
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
+        )
+
+        const affStr = (gem.affixes || []).map((af) => formatCleanAffix(af)).join(' · ')
+        dynamicGroup.add(
+          inkText(scene, 72, ry + 40, affStr || '基础灵石', {
+            size: 12,
+            color: InkText.ink,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+
+        if (!isCurrent) {
+          dynamicGroup.add(
+            createInkButton(scene, dialogW - 68, ry + rowH / 2, 80, 28, loc ? '移嵌此槽' : '镶嵌', {
+              fill: InkColor.cinnabar,
+              hoverFill: 0xb53a32,
+              textColor: '#fbf7ee',
+              fontSize: 12,
+              stroke: InkColor.cinnabar,
+              onClick: () => {
+                const ok = host.equipmentManager.socketGemToArtifact(
+                  artifact.instanceId,
+                  gem.id,
+                  slotType
+                )
+                if (ok) {
+                  SoundFX.stamp(0.42)
+                  host.showMessage(`已镶嵌 Lv.${gem.level} ${getGemName(gem)}`)
+                  host.renderHeaderResources()
+                  host.selectEquipment(artifact)
+                  closeAll()
+                }
+              }
+            })
+          )
+        }
+      })
+
+      // 分页条
+      if (totalPages > 1) {
+        const pageY = dialogH - 68
+        dynamicGroup.add(
+          inkText(scene, dialogW / 2, pageY, `第 ${pageIndex + 1} / ${totalPages} 页（共 ${matching.length} 颗）`, {
+            size: 12,
+            color: InkText.faint,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+        if (pageIndex > 0) {
+          dynamicGroup.add(
+            createInkButton(scene, dialogW / 2 - 126, pageY, 72, 24, '‹ 上一页', {
+              fill: InkColor.paperDeep,
+              hoverFill: InkColor.paper,
+              textColor: InkText.strong,
+              fontSize: 12,
+              onClick: () => {
+                pageIndex--
+                renderPicker()
+              }
+            })
+          )
+        }
+        if (pageIndex < totalPages - 1) {
+          dynamicGroup.add(
+            createInkButton(scene, dialogW / 2 + 126, pageY, 72, 24, '下一页 ›', {
+              fill: InkColor.paperDeep,
+              hoverFill: InkColor.paper,
+              textColor: InkText.strong,
+              fontSize: 12,
+              onClick: () => {
+                pageIndex++
+                renderPicker()
+              }
+            })
+          )
+        }
+      }
+    }
+
+    // 底部按钮
+    dynamicGroup.add(
+      createInkButton(scene, dialogW / 2 - 64, dialogH - 26, 114, 30, '前往灵石库 ▸', {
+        fill: InkColor.paperPanel,
+        hoverFill: InkColor.paper,
+        textColor: pal.hex,
+        fontSize: 12,
+        stroke: pal.border,
+        onClick: () => {
+          closeAll()
+          host.setCurrentTab('gem')
+          const firstMatch = host.equipmentManager
+            .getOwnedGems()
+            .find((g) => g.wuXing === slotWuXing)
+          if (firstMatch) host.selectGem(firstMatch)
+        }
+      })
+    )
+    dynamicGroup.add(
+      createInkButton(scene, dialogW / 2 + 64, dialogH - 26, 92, 30, '关闭', {
+        fill: InkColor.paperDeep,
+        hoverFill: InkColor.paper,
+        textColor: InkText.strong,
+        fontSize: 12,
+        onClick: closeAll
+      })
+    )
+  }
+
+  renderPicker()
 }

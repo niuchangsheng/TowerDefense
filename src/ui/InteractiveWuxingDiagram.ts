@@ -295,26 +295,26 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
       arc.labelBg.clear()
 
       if (isRelated) {
-        arc.labelBg.fillStyle(accentPal.lightBg, 0.98)
+        arc.labelBg.fillStyle(0xfcf9f2, 0.99)
         arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
-        arc.labelBg.lineStyle(1.4, accentPal.border, 0.95)
+        arc.labelBg.lineStyle(1.5, accentPal.border, 0.96)
         arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
         arc.labelObj.setColor(accentPal.hex)
         arc.labelObj.setAlpha(1)
       } else if (arc.hovered) {
-        arc.labelBg.fillStyle(0xf5efe2, 0.96)
+        arc.labelBg.fillStyle(0xfffdf8, 0.98)
         arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
-        arc.labelBg.lineStyle(1.2, accentPal.border, 0.85)
+        arc.labelBg.lineStyle(1.3, accentPal.border, 0.9)
         arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
         arc.labelObj.setColor(accentPal.hex)
         arc.labelObj.setAlpha(1)
       } else {
-        arc.labelBg.fillStyle(0xefe8d9, isUnfocused ? 0.65 : 0.92)
+        arc.labelBg.fillStyle(0xfcf9f2, isUnfocused ? 0.65 : 0.95)
         arc.labelBg.fillRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
-        arc.labelBg.lineStyle(1.0, 0xa89b84, isUnfocused ? 0.3 : 0.62)
+        arc.labelBg.lineStyle(1.0, 0x9c8e78, isUnfocused ? 0.3 : 0.65)
         arc.labelBg.strokeRoundedRect(rx, ry, arc.pillW, arc.pillH, 4)
-        arc.labelObj.setColor(InkText.wash)
-        arc.labelObj.setAlpha(isUnfocused ? 0.36 : 0.9)
+        arc.labelObj.setColor('#2b2620')
+        arc.labelObj.setAlpha(isUnfocused ? 0.36 : 0.95)
       }
     })
   }
@@ -367,6 +367,7 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
 
       const charText = inkText(this.scene, 0, charOffsetY, def.char, {
         size: mainFontSize,
+        variant: 'calligraphy',
         color: pal.hex,
         bold: true,
         originX: 0.5,
@@ -507,8 +508,9 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
     this.centerBg = this.scene.add.graphics()
 
     this.centerTitle = inkText(this.scene, 0, -10, '五行相生', {
-      size: 14,
-      color: InkText.strong,
+      size: 15,
+      variant: 'calligraphy',
+      color: '#1f1b16',
       bold: true,
       originX: 0.5,
       originY: 0.5
@@ -516,7 +518,7 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
 
     this.centerSub = inkText(this.scene, 0, 11, '点印观脉', {
       size: 12,
-      color: InkText.faint,
+      color: '#484236',
       bold: true,
       originX: 0.5,
       originY: 0.5

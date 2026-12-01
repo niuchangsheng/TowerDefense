@@ -9,8 +9,6 @@ import {
 import { artifacts } from '@/data/equipment'
 import { WUXING_PALETTE } from '@/data/mechanics'
 import {
-  RarityNames,
-  Rarity,
   Gem,
   GemAffix,
   GemStatType,
@@ -24,7 +22,6 @@ import { SoundFX } from '@/effects/SoundFX'
 import {
   InkColor,
   InkText,
-  INK_RARITY,
   drawPaperBackground,
   drawCornerBrackets,
   ShanshuiShaderHandle,
@@ -36,12 +33,14 @@ import {
 } from '@/ui/InkTheme'
 import {
   EquipmentWorkshopHost,
+  getGemAveragePercentile,
   showArtifactReforgeChoiceDialog,
   showGemStatRangesDialog,
   showReforgeChoiceDialog,
   showGemSynthesizeAffixSelectDialog,
   showGemSynthesisPanel,
   showPuyuanForgeDialog,
+  showWorkshopGemSocketDialog,
   showGemCompendiumMatrixDialog
 } from '@/ui/equipment'
 
@@ -54,6 +53,10 @@ export interface EquipmentSceneInitData {
   openSynthesis?: boolean
   gemWuXing?: WuXing
 }
+
+type MainTab = 'artifact' | 'gem'
+type ArtifactSubTab = 'stats' | 'resonance'
+type GemSortMode = 'level' | 'quality'
 
 const WUXING_CYCLE_FILTERS: Array<{ key: WuXing | 'all'; label: string }> = [
   { key: 'all', label: '全部' },
@@ -73,13 +76,14 @@ const TIGER_ARTIFACT_IDS = new Set([
 ])
 
 /**
- * 【神兵灵石】工坊场景（宋明水墨长卷版）
+ * 【神兵灵石】工坊场景（宋明水墨器灵展台典藏版）
  *
- * UED 核心设计：
- * 1. 居中宋画卷首题眉（兵 · 神兵灵石）+ 统一 `y = 92` 顶栏（左三翼页签 / 中资材清册 / 右三工坊入口）；
- * 2. 左侧名录卷：置顶固定子栏（灵石五行顺时针速筛不随滚轮滚走）+ 水墨滚动条滑块 + 切换选中保留滚动位置；
- * 3. 神兵详页：名兵画卷横幅 + 清晰五大基础洗练 + 单阶直读的 Lv.1~Lv.5 双槽灵石预览 + 5★圣兽终极大招宝匣；
- * 4. 灵石详页：彻底填补原下半屏留白，新增【2★同源 / 4★相生适配神兵共鸣速览】与【三才升阶快捷条】。
+ * 资深 UED 重塑要点：
+ * 1. 双字族高清排版：展示大字/印章保留楷体书卷气，<=14px 正文与属性数值统一采用高清无衬线正文栈与高对比墨色，零发虚；
+ * 2. 双主翼极简架构：顶栏收束为【本命神兵】与【五行灵石】，闲置过渡兵械纳入【蒲元熔炉】形成「熔旧兵 → 得玄铁 → 铸神兵」闭环；
+ * 3. 器灵展台 + 右侧双子切页：神兵大图居中悬浮于水墨星盘，直连可点击的【2★同源槽】与【4★相生槽】（工坊内直接嵌/换/卸石），
+ *    右侧轻切「基础属性洗练 / 战法·共鸣与大招」，去繁减框、字大行舒；
+ * 4. 灵石决策工作台：洁净宣纸底卡片、品相角标（极/上）、可合提示、按阶位/品相排序，右侧完整呈现适配神兵共鸣与快捷升阶。
  */
 export default class EquipmentScene extends Phaser.Scene {
   private static readonly CONTENT_TOTAL_W = 1148
@@ -88,14 +92,12 @@ export default class EquipmentScene extends Phaser.Scene {
   private static readonly DETAIL_W = 772 // 360 + 16 + 772 = 1148
   private static readonly TOP_Y = 122
   private static readonly BODY_H = 576
-  private static readonly SUBBAR_H = 42
 
-  private static readonly EQUIP_CARD_W = 332
-  private static readonly ARTIFACT_CARD_H = 76
-  private static readonly WEAPON_CARD_H = 64
+  private static readonly ARTIFACT_CARD_W = 334
+  private static readonly ARTIFACT_CARD_H = 84
   private static readonly GEM_COLS = 3
   private static readonly GEM_W = 106
-  private static readonly GEM_H = 82
+  private static readonly GEM_H = 86
   private static readonly GEM_GAP = 7
 
   private equipmentManager: EquipmentManager
@@ -122,6 +124,7 @@ export default class EquipmentScene extends Phaser.Scene {
   private detailX = 442
   private listScrollY = 0
   private maxScrollY = 0
+  private currentSubBarH = 42
   private listViewport = { x: 66, y: 168, w: 360, h: 522 }
 
   private returnScene: string = 'TitleScene'
@@ -130,8 +133,10 @@ export default class EquipmentScene extends Phaser.Scene {
   private pendingOpenForge: boolean = false
   private pendingOpenSynthesis: boolean = false
 
-  private currentTab: 'artifact' | 'weapon' | 'gem' = 'artifact'
+  private currentTab: MainTab = 'artifact'
+  private artifactSubTab: ArtifactSubTab = 'stats'
   private gemWuXingFilter: WuXing | 'all' = 'all'
+  private gemSortMode: GemSortMode = 'level'
   private previewGemLevel: 1 | 2 | 3 | 4 | 5 = 5
 
   private selectedEquipInstanceId: string | null = null
@@ -146,10 +151,12 @@ export default class EquipmentScene extends Phaser.Scene {
     this.returnScene = data?.returnScene || 'TitleScene'
     this.returnHeroId = data?.returnHeroId
     this.targetHeroId = data?.targetHeroId
-    this.pendingOpenForge = Boolean(data?.openForge)
+    this.pendingOpenForge = Boolean(data?.openForge || data?.tab === 'weapon')
     this.pendingOpenSynthesis = Boolean(data?.openSynthesis)
-    this.currentTab = data?.tab || 'artifact'
+    this.currentTab = data?.tab === 'gem' ? 'gem' : 'artifact'
+    this.artifactSubTab = 'stats'
     this.gemWuXingFilter = data?.gemWuXing || 'all'
+    this.gemSortMode = 'level'
     this.previewGemLevel = 5
     this.listScrollY = 0
     this.maxScrollY = 0
@@ -177,7 +184,6 @@ export default class EquipmentScene extends Phaser.Scene {
     this.leftX = Math.round((width - EquipmentScene.CONTENT_TOTAL_W) / 2)
     this.detailX = this.leftX + EquipmentScene.LEFT_W + EquipmentScene.COL_GAP
 
-    // 1. 宋画宣纸长卷底景 + 边缘微晕
     this.shanshuiBg = drawPaperBackground(this, {
       preset: 'scroll',
       seed: 2027,
@@ -185,19 +191,15 @@ export default class EquipmentScene extends Phaser.Scene {
     })
     this.createScrollFrame(width, height)
 
-    // 2. 初始化灵石图标纹理
     GemIconRenderer.init(this)
 
-    // 3. 卷首题眉 + 统一工坊顶栏
     this.createHeader(width)
     this.renderToolbar()
-
-    // 4. 左侧名录卷壳 + 右侧详情容器
     this.buildLeftShell(height)
+
     this.detailContainer = this.add.container(this.detailX, EquipmentScene.TOP_Y)
     this.detailContainer.setDepth(10)
 
-    // 5. 返回按钮
     createPageBackButton(this, () => {
       SoundFX.stamp(0.4)
       try {
@@ -212,10 +214,8 @@ export default class EquipmentScene extends Phaser.Scene {
       }
     })
 
-    // 6. 默认选中项
     this.selectDefaultForCurrentTab()
 
-    // 7. 外部直达弹窗
     if (this.pendingOpenForge) {
       this.pendingOpenForge = false
       this.showPuyuanForgeDialog()
@@ -227,11 +227,7 @@ export default class EquipmentScene extends Phaser.Scene {
 
   private selectDefaultForCurrentTab(): void {
     if (this.currentTab === 'gem') {
-      let gems = this.equipmentManager.getOwnedGems()
-      if (this.gemWuXingFilter !== 'all') {
-        gems = gems.filter((g) => g.wuXing === this.gemWuXingFilter)
-      }
-      gems.sort((a, b) => b.level - a.level || a.wuXing.localeCompare(b.wuXing))
+      const gems = this.getFilteredGems()
       const firstGem = gems[0] || this.equipmentManager.getOwnedGems()[0]
       if (firstGem) {
         this.selectGem(firstGem, false)
@@ -239,35 +235,24 @@ export default class EquipmentScene extends Phaser.Scene {
         this.refreshListContent(false)
         this.renderEmptyDetail('暂无库藏灵石，战役胜利或无尽北伐后可获赠五行灵石')
       }
-    } else if (this.currentTab === 'weapon') {
-      const firstWeapon = this.equipmentManager
-        .getOwnedEquipment()
-        .find((e) => e.type === 'weapon')
-      if (firstWeapon) {
-        this.selectEquipment(firstWeapon, false)
-      } else {
-        this.refreshListContent(false)
-        this.renderEmptyDetail('当前暂无闲置制式兵械，前往【神兵】查看本命专属神器')
-      }
     } else {
-      const allEquip = this.equipmentManager.getOwnedEquipment()
+      const allArtifacts = this.equipmentManager
+        .getOwnedEquipment()
+        .filter((e) => e.type === 'artifact')
       const targetArtifact = this.targetHeroId
-        ? allEquip.find(
-            (e) =>
-              e.type === 'artifact' &&
-              this.equipmentManager.isExclusiveForHero(e.instanceId, this.targetHeroId!)
+        ? allArtifacts.find((e) =>
+            this.equipmentManager.isExclusiveForHero(e.instanceId, this.targetHeroId!)
           )
         : undefined
       const preferred =
         targetArtifact ||
-        allEquip.find((e) => e.equipmentId === 'artifact_qinglong') ||
-        allEquip.find((e) => e.type === 'artifact') ||
-        allEquip[0]
+        allArtifacts.find((e) => e.equipmentId === 'artifact_qinglong') ||
+        allArtifacts[0]
       if (preferred) {
         this.selectEquipment(preferred, false)
       } else {
         this.refreshListContent(false)
-        this.renderEmptyDetail('尚未铸得本命神兵，可点击顶部【蒲元铸剑】查看铸造配方')
+        this.renderEmptyDetail('尚未铸得本命神兵，可点击顶部【蒲元熔炉】熔炼玄铁并定向铸造')
       }
     }
   }
@@ -278,10 +263,10 @@ export default class EquipmentScene extends Phaser.Scene {
       showMessage: (msg) => this.showMessage(msg),
       renderHeaderResources: () => this.renderToolbar(),
       updateDetailPanel: (equip) => this.updateDetailPanel(equip),
-      selectEquipment: (equip) => this.selectEquipment(equip, false),
+      selectEquipment: (equip) => this.selectEquipment(equip, true),
       selectGem: (gem) => this.selectGem(gem, false),
       setCurrentTab: (tab) => {
-        this.currentTab = tab
+        this.currentTab = tab === 'gem' ? 'gem' : 'artifact'
       },
       navigateToHero: (heroId) => {
         this.autoSave()
@@ -290,7 +275,7 @@ export default class EquipmentScene extends Phaser.Scene {
     }
   }
 
-  // ==================== 1. 宋画底框、卷首题眉与统一工坊顶栏 ====================
+  // ==================== 1. 宋画底框、卷首题眉与双主翼工坊顶栏 ====================
 
   private createScrollFrame(width: number, height: number): void {
     const g = this.add.graphics()
@@ -322,6 +307,7 @@ export default class EquipmentScene extends Phaser.Scene {
     const sealSize = 32
     const titleText = inkText(this, 0, -1, '神 兵 灵 石', {
       size: 26,
+      variant: 'calligraphy',
       color: InkText.strong,
       bold: true,
       originX: 0,
@@ -348,6 +334,7 @@ export default class EquipmentScene extends Phaser.Scene {
 
     const sealText = inkText(this, Math.round(startX + sealSize / 2), 0, '兵', {
       size: 17,
+      variant: 'calligraphy',
       color: '#fdfaf3',
       bold: true,
       originX: 0.5,
@@ -384,7 +371,7 @@ export default class EquipmentScene extends Phaser.Scene {
   }
 
   /**
-   * 统一工坊顶栏（y = 92）：左三翼页签 / 中资材清册 / 右三工坊入口
+   * 统一工坊顶栏（y = 92）：左双主翼（本命神兵 / 五行灵石）+ 中资材清册 + 右三工坊入口
    */
   private renderToolbar(): void {
     if (this.toolbarContainer) this.toolbarContainer.destroy()
@@ -394,27 +381,27 @@ export default class EquipmentScene extends Phaser.Scene {
     const barY = 92
     const rightEdge = this.leftX + EquipmentScene.CONTENT_TOTAL_W
 
-    // ===== 左侧：三翼页签（总宽精准对齐左栏 360px） =====
+    // ===== 左侧：双主翼（总宽精准对齐左栏 360px） =====
     const allEquip = this.equipmentManager.getOwnedEquipment()
     const artifactCount = allEquip.filter((e) => e.type === 'artifact').length
-    const weaponCount = allEquip.filter((e) => e.type === 'weapon').length
+    const idleWeaponCount = allEquip.filter((e) => e.type === 'weapon' && !e.isEquipped).length
     const gemCount = this.equipmentManager.getOwnedGems().length
 
-    const tabs: Array<{ key: 'artifact' | 'weapon' | 'gem'; label: string }> = [
-      { key: 'artifact', label: `神兵 ${artifactCount}` },
-      { key: 'weapon', label: `兵械 ${weaponCount}` },
-      { key: 'gem', label: `灵石 ${gemCount}` }
+    const tabs: Array<{ key: MainTab; label: string }> = [
+      { key: 'artifact', label: `本命神兵 (${artifactCount})` },
+      { key: 'gem', label: `五行灵石 (${gemCount})` }
     ]
 
-    const tabW = 114
-    const tabGap = 9
+    const tabW = 175
+    const tabGap = 10
     tabs.forEach((t, idx) => {
       const cx = Math.round(this.leftX + idx * (tabW + tabGap) + tabW / 2)
       const active = this.currentTab === t.key
-      const btn = this.createStyledPillButton(cx, barY, tabW, 30, t.label, {
+      const btn = this.createStyledPillButton(cx, barY, tabW, 32, t.label, {
         active,
         accent: InkColor.cinnabar,
-        textHex: InkText.cinnabar,
+        textHex: InkText.strong,
+        fontSize: 13,
         onClick: () => {
           if (this.currentTab === t.key) return
           this.currentTab = t.key
@@ -426,16 +413,20 @@ export default class EquipmentScene extends Phaser.Scene {
       this.toolbarContainer!.add(btn)
     })
 
-    // ===== 右侧：三大工坊功能按钮（自右向左齐边排布） =====
+    // ===== 右侧：三大工坊功能钮 =====
+    const forgeLabel = idleWeaponCount > 0 ? `蒲元熔炉 · 可熔${idleWeaponCount}` : '蒲元熔炉'
+    const forgeW = idleWeaponCount > 0 ? 132 : 102
     const actions: Array<{
       label: string
+      w: number
       primary?: boolean
       accent: number
       textHex: string
       onClick: () => void
     }> = [
       {
-        label: '蒲元铸剑',
+        label: forgeLabel,
+        w: forgeW,
         primary: true,
         accent: 0x8f6b18,
         textHex: '#fbf7ee',
@@ -443,72 +434,74 @@ export default class EquipmentScene extends Phaser.Scene {
       },
       {
         label: '三才升阶',
+        w: 94,
         accent: InkColor.cinnabar,
         textHex: InkText.cinnabar,
         onClick: () => this.showGemSynthesisPanel()
       },
       {
         label: '灵石鉴 5×5',
+        w: 102,
         accent: 0x295b7a,
-        textHex: '#245270',
+        textHex: '#1d4663',
         onClick: () => this.showGemCompendiumMatrixDialog()
       }
     ]
 
     let rightCursor = rightEdge
     actions.forEach((act) => {
-      const w = act.label.length >= 6 ? 106 : 96
-      const cx = Math.round(rightCursor - w / 2)
-      const btn = this.createStyledPillButton(cx, barY, w, 30, act.label, {
+      const cx = Math.round(rightCursor - act.w / 2)
+      const btn = this.createStyledPillButton(cx, barY, act.w, 32, act.label, {
         active: Boolean(act.primary),
         accent: act.accent,
         textHex: act.textHex,
+        fontSize: 12,
         onClick: () => {
           SoundFX.stamp(0.28)
           act.onClick()
         }
       })
       this.toolbarContainer!.add(btn)
-      rightCursor -= w + 8
+      rightCursor -= act.w + 8
     })
 
-    // ===== 中间：工坊资材清册胶囊（百炼铁 / 宿命神材 / 灵砂） =====
+    // ===== 中间：工坊资材清册 =====
     const iron = this.equipmentManager.getRefinedIron()
     const matCount = this.equipmentManager.getTotalDivineMaterialsCount()
     const dust = this.equipmentManager.getSpiritDust()
 
     const resLeft = this.detailX
     const resRight = rightCursor - 10
-    const resW = Math.max(260, resRight - resLeft)
+    const resW = Math.max(240, resRight - resLeft)
     const resG = this.add.graphics()
-    resG.fillStyle(0xf3ede1, 0.9)
-    resG.fillRoundedRect(resLeft, barY - 15, resW, 30, 5)
+    resG.fillStyle(0xfaf6ec, 0.96)
+    resG.fillRoundedRect(resLeft, barY - 16, resW, 32, 5)
     resG.lineStyle(1, InkColor.inkFaint, 0.36)
-    resG.strokeRoundedRect(resLeft, barY - 15, resW, 30, 5)
+    resG.strokeRoundedRect(resLeft, barY - 16, resW, 32, 5)
     this.toolbarContainer.add(resG)
 
     const items = [
-      { dot: 0x525a61, label: `百炼铁 ${iron}`, color: InkText.strong },
-      { dot: 0x8f6b18, label: `宿命神材 ${matCount}/5`, color: matCount > 0 ? '#825f12' : InkText.faint },
-      { dot: 0x295b7a, label: `灵砂 ${dust}`, color: '#245270' }
+      { dot: 0x454d54, label: `百炼铁 ${iron}`, color: '#1f1b16' },
+      { dot: 0x8f6b18, label: `神材 ${matCount}/5`, color: matCount > 0 ? '#78520e' : '#3d362c' },
+      { dot: 0x295b7a, label: `灵砂 ${dust}`, color: '#1d4663' }
     ]
 
     const cellW = Math.floor(resW / items.length)
     items.forEach((it, idx) => {
       const cellCx = Math.round(resLeft + idx * cellW + cellW / 2)
       if (idx > 0) {
-        resG.lineStyle(1, InkColor.inkFaint, 0.22)
+        resG.lineStyle(1, InkColor.inkFaint, 0.2)
         resG.lineBetween(resLeft + idx * cellW, barY - 8, resLeft + idx * cellW, barY + 8)
       }
       const txt = inkText(this, cellCx + 5, barY, it.label, {
-        size: 12,
+        size: 13,
         color: it.color,
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      resG.fillStyle(it.dot, 0.92)
-      resG.fillCircle(Math.round(cellCx - txt.width / 2 - 4), barY, 3)
+      resG.fillStyle(it.dot, 0.94)
+      resG.fillCircle(Math.round(cellCx - txt.width / 2 - 4), barY, 3.2)
       this.toolbarContainer!.add(txt)
     })
   }
@@ -533,21 +526,21 @@ export default class EquipmentScene extends Phaser.Scene {
     const draw = (hovered: boolean) => {
       bg.clear()
       if (opts.active) {
-        bg.fillStyle(opts.accent, hovered ? 1.0 : 0.95)
+        bg.fillStyle(opts.accent, hovered ? 1.0 : 0.96)
         bg.fillRoundedRect(-w / 2, -h / 2, w, h, 5)
         bg.lineStyle(1.1, 0xf8f3e6, 0.55)
         bg.strokeRoundedRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 3.5)
       } else {
-        bg.fillStyle(hovered ? 0xf8f3e8 : InkColor.paperPanel, hovered ? 0.96 : 0.84)
+        bg.fillStyle(hovered ? 0xfffdf8 : 0xfaf6ec, 0.96)
         bg.fillRoundedRect(-w / 2, -h / 2, w, h, 5)
-        bg.lineStyle(1.1, hovered ? opts.accent : InkColor.inkFaint, hovered ? 0.9 : 0.42)
+        bg.lineStyle(1.1, hovered ? opts.accent : InkColor.inkFaint, hovered ? 0.9 : 0.44)
         bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 5)
       }
     }
     draw(false)
 
     const txt = inkText(this, 0, 0, label, {
-      size: opts.fontSize ?? 12,
+      size: opts.fontSize ?? 13,
       color: opts.active ? '#fbf7ee' : opts.textHex,
       bold: true,
       originX: 0.5,
@@ -563,7 +556,7 @@ export default class EquipmentScene extends Phaser.Scene {
     return container
   }
 
-  // ==================== 2. 左侧名录卷（置顶固定子栏 + 水墨滚动条 + 卡片） ====================
+  // ==================== 2. 左侧名录卷（动态置顶子栏 + 水墨滑块 + 高清决策卡片） ====================
 
   private buildLeftShell(height: number): void {
     const bodyH = Math.min(EquipmentScene.BODY_H, height - EquipmentScene.TOP_Y - 22)
@@ -573,36 +566,18 @@ export default class EquipmentScene extends Phaser.Scene {
     this.leftShellContainer.setDepth(10)
 
     const bg = this.add.graphics()
-    bg.fillStyle(0xf3ede1, 0.93)
+    bg.fillStyle(0xf4efe4, 0.95)
     bg.fillRoundedRect(0, 0, w, bodyH, 6)
-    bg.lineStyle(1.3, InkColor.inkFaint, 0.44)
+    bg.lineStyle(1.2, InkColor.inkFaint, 0.42)
     bg.strokeRoundedRect(0, 0, w, bodyH, 6)
     drawCornerBrackets(bg, 5, 5, w - 10, bodyH - 10, 10, 0x8f7a5a, 0.44)
-
-    // 置顶固定子栏底板
-    bg.fillStyle(InkColor.paperDeep, 0.72)
-    bg.fillRoundedRect(1, 1, w - 2, EquipmentScene.SUBBAR_H, { tl: 6, tr: 6, bl: 0, br: 0 })
-    bg.lineStyle(1, InkColor.inkFaint, 0.28)
-    bg.lineBetween(1, EquipmentScene.SUBBAR_H + 1, w - 1, EquipmentScene.SUBBAR_H + 1)
     this.leftShellContainer.add(bg)
 
     this.leftSubBarContainer = this.add.container(0, 0)
     this.leftShellContainer.add(this.leftSubBarContainer)
 
-    // 滚动视口与几何遮罩
-    const viewTopY = EquipmentScene.TOP_Y + EquipmentScene.SUBBAR_H + 4
-    const viewH = bodyH - EquipmentScene.SUBBAR_H - 10
-    this.listViewport = { x: this.leftX, y: viewTopY, w, h: viewH }
-
-    if (this.listMaskGfx) this.listMaskGfx.destroy()
-    this.listMaskGfx = this.make.graphics({ x: 0, y: 0 })
-    this.listMaskGfx.fillStyle(0xffffff, 1)
-    this.listMaskGfx.fillRect(this.leftX + 2, viewTopY, w - 12, viewH)
-    const mask = this.listMaskGfx.createGeometryMask()
-
-    this.listContainer = this.add.container(this.leftX, viewTopY)
+    this.listContainer = this.add.container(this.leftX, EquipmentScene.TOP_Y + 46)
     this.listContainer.setDepth(11)
-    this.listContainer.setMask(mask)
 
     this.scrollbarTrackGfx = this.add.graphics()
     this.scrollbarThumbGfx = this.add.graphics()
@@ -627,14 +602,44 @@ export default class EquipmentScene extends Phaser.Scene {
     this.input.on('wheel', this.wheelHandler)
   }
 
+  private updateListViewportMask(subBarH: number): void {
+    const bodyH = Math.min(
+      EquipmentScene.BODY_H,
+      this.cameras.main.height - EquipmentScene.TOP_Y - 22
+    )
+    const w = EquipmentScene.LEFT_W
+    const viewTopY = EquipmentScene.TOP_Y + subBarH + 4
+    const viewH = bodyH - subBarH - 10
+
+    this.currentSubBarH = subBarH
+    this.listViewport = { x: this.leftX, y: viewTopY, w, h: viewH }
+
+    if (this.listMaskGfx) this.listMaskGfx.destroy()
+    this.listMaskGfx = this.make.graphics({ x: 0, y: 0 })
+    this.listMaskGfx.fillStyle(0xffffff, 1)
+    this.listMaskGfx.fillRect(this.leftX + 2, viewTopY, w - 12, viewH)
+    this.listContainer?.setMask(this.listMaskGfx.createGeometryMask())
+  }
+
   private renderLeftSubBar(count: number): void {
     if (!this.leftSubBarContainer) return
     this.leftSubBarContainer.removeAll(true)
     const w = EquipmentScene.LEFT_W
-    const cy = Math.round(EquipmentScene.SUBBAR_H / 2)
 
     if (this.currentTab === 'gem') {
+      const subH = 74
+      this.updateListViewportMask(subH)
+
+      const barBg = this.add.graphics()
+      barBg.fillStyle(0xebe4d3, 0.85)
+      barBg.fillRoundedRect(1, 1, w - 2, subH, { tl: 6, tr: 6, bl: 0, br: 0 })
+      barBg.lineStyle(1, InkColor.inkFaint, 0.25)
+      barBg.lineBetween(1, subH + 1, w - 1, subH + 1)
+      this.leftSubBarContainer.add(barBg)
+
+      // Row 1：五行顺时针速筛 + 颗数
       let fx = 10
+      const row1Y = 21
       for (const wf of WUXING_CYCLE_FILTERS) {
         const active = this.gemWuXingFilter === wf.key
         const pal = wf.key !== 'all' ? WUXING_PALETTE[wf.key] : null
@@ -642,7 +647,7 @@ export default class EquipmentScene extends Phaser.Scene {
         const ph = 24
         const cx = Math.round(fx + pw / 2)
 
-        const btn = this.add.container(cx, cy)
+        const btn = this.add.container(cx, row1Y)
         const bg = this.add.graphics()
         const drawPill = (hovered: boolean) => {
           bg.clear()
@@ -650,7 +655,7 @@ export default class EquipmentScene extends Phaser.Scene {
             bg.fillStyle(pal ? pal.color : InkColor.cinnabar, 0.96)
             bg.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 4)
           } else {
-            bg.fillStyle(hovered ? (pal ? pal.lightBg : 0xf7f2e7) : 0xf4eee2, 0.94)
+            bg.fillStyle(hovered ? 0xfffdf8 : 0xfaf6ec, 0.96)
             bg.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 4)
             bg.lineStyle(1, pal ? pal.border : InkColor.inkFaint, hovered ? 0.9 : 0.45)
             bg.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 4)
@@ -692,62 +697,125 @@ export default class EquipmentScene extends Phaser.Scene {
         fx += pw + 5
       }
 
-      const cntTxt = inkText(this, w - 10, cy, `${count} 颗`, {
-        size: 12,
-        color: InkText.faint,
-        bold: true,
-        originX: 1,
-        originY: 0.5
+      this.leftSubBarContainer.add(
+        inkText(this, w - 10, row1Y, `${count} 颗`, {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+      )
+
+      // Row 2：排序切换（阶位 / 品相）+ 实时可升阶组数快捷提示
+      const row2Y = 54
+      this.leftSubBarContainer.add(
+        inkText(this, 12, row2Y, '排序：', {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      const sortOpts: Array<{ key: GemSortMode; label: string }> = [
+        { key: 'level', label: '按阶位' },
+        { key: 'quality', label: '按品相' }
+      ]
+      sortOpts.forEach((opt, idx) => {
+        const isAct = this.gemSortMode === opt.key
+        const bx = 80 + idx * 66
+        const sBtn = this.createStyledPillButton(bx, row2Y, 60, 22, opt.label, {
+          active: isAct,
+          accent: InkColor.inkWash,
+          textHex: '#2a251d',
+          fontSize: 12,
+          onClick: () => {
+            if (this.gemSortMode === opt.key) return
+            SoundFX.thud(0.15)
+            this.gemSortMode = opt.key
+            this.listScrollY = 0
+            this.refreshListContent(false)
+          }
+        })
+        this.leftSubBarContainer!.add(sBtn)
       })
-      this.leftSubBarContainer.add(cntTxt)
-    } else if (this.currentTab === 'weapon') {
-      const title = inkText(this, 12, cy, `◆ 制式兵械 (${count})`, {
-        size: 13,
-        color: InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const salvageBtn = this.createStyledPillButton(w - 72, cy, 124, 24, '一键熔炼闲置', {
-        active: false,
-        accent: InkColor.cinnabar,
-        textHex: InkText.cinnabar,
-        onClick: () => {
-          const res = this.equipmentManager.salvageAllIdleGenericWeapons()
-          this.showMessage(res.message)
-          if (res.count > 0) {
-            SoundFX.thud(0.4)
-            const remain = this.equipmentManager
-              .getOwnedEquipment()
-              .filter((e) => e.type === 'weapon')
-            if (remain.length > 0) {
-              this.selectEquipment(remain[0], false)
-            } else {
-              this.selectedEquipInstanceId = null
-              this.refreshListContent(false)
-              this.renderEmptyDetail('闲置制式兵械已全部熔炼为【百炼玄铁】！')
+
+      // 统计当前可三合一升阶的组数
+      const synthGroups = this.countSynthesizableGroups()
+      if (synthGroups > 0) {
+        const synthPill = this.createStyledPillButton(
+          w - 58,
+          row2Y,
+          96,
+          22,
+          `可合 ${synthGroups} 组 ▸`,
+          {
+            active: true,
+            accent: InkColor.cinnabar,
+            textHex: '#fbf7ee',
+            fontSize: 12,
+            onClick: () => {
+              SoundFX.stamp(0.28)
+              this.showGemSynthesisPanel()
             }
           }
-        }
-      })
-      this.leftSubBarContainer.add([title, salvageBtn])
+        )
+        this.leftSubBarContainer.add(synthPill)
+      } else {
+        this.leftSubBarContainer.add(
+          inkText(this, w - 12, row2Y, '满3同阶可合', {
+            size: 12,
+            color: InkText.faint,
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
+        )
+      }
     } else {
-      const title = inkText(this, 12, cy, `◆ 本命神兵录 (${count})`, {
-        size: 13,
-        color: InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const hint = inkText(this, w - 12, cy, '一生仅铸 1 把', {
-        size: 12,
-        color: InkText.faint,
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-      this.leftSubBarContainer.add([title, hint])
+      const subH = 42
+      this.updateListViewportMask(subH)
+
+      const barBg = this.add.graphics()
+      barBg.fillStyle(0xebe4d3, 0.85)
+      barBg.fillRoundedRect(1, 1, w - 2, subH, { tl: 6, tr: 6, bl: 0, br: 0 })
+      barBg.lineStyle(1, InkColor.inkFaint, 0.25)
+      barBg.lineBetween(1, subH + 1, w - 1, subH + 1)
+      this.leftSubBarContainer.add(barBg)
+
+      const cy = Math.round(subH / 2)
+      this.leftSubBarContainer.add(
+        inkText(this, 14, cy, `◆ 五虎本命神兵 (${count}/5)`, {
+          size: 13,
+          color: InkText.strong,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      this.leftSubBarContainer.add(
+        inkText(this, w - 14, cy, '一生仅铸 1 把', {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+      )
     }
+  }
+
+  private countSynthesizableGroups(): number {
+    const wxList: WuXing[] = ['metal', 'water', 'wood', 'fire', 'earth']
+    let groups = 0
+    for (const wx of wxList) {
+      for (let lv = 1; lv <= 4; lv++) {
+        if (this.equipmentManager.canSynthesize(wx, lv)) groups++
+      }
+    }
+    return groups
   }
 
   private scrollListTo(targetY: number, animate: boolean): void {
@@ -775,7 +843,7 @@ export default class EquipmentScene extends Phaser.Scene {
     if (this.maxScrollY <= 0) return
 
     const trackX = EquipmentScene.LEFT_W - 9
-    const trackTop = EquipmentScene.SUBBAR_H + 10
+    const trackTop = this.currentSubBarH + 10
     const trackH = this.listViewport.h - 12
     const totalH = this.listViewport.h + this.maxScrollY
     const thumbH = Math.max(36, Math.round((this.listViewport.h / totalH) * trackH))
@@ -784,7 +852,7 @@ export default class EquipmentScene extends Phaser.Scene {
 
     this.scrollbarTrackGfx.fillStyle(InkColor.inkFaint, 0.14)
     this.scrollbarTrackGfx.fillRoundedRect(trackX, trackTop, 4, trackH, 2)
-    this.scrollbarThumbGfx.fillStyle(0x8f7a5a, 0.68)
+    this.scrollbarThumbGfx.fillStyle(0x8f7a5a, 0.7)
     this.scrollbarThumbGfx.fillRoundedRect(trackX, thumbY, 4, thumbH, 2)
   }
 
@@ -793,7 +861,18 @@ export default class EquipmentScene extends Phaser.Scene {
     if (this.gemWuXingFilter !== 'all') {
       gems = gems.filter((g) => g.wuXing === this.gemWuXingFilter)
     }
-    return gems.sort((a, b) => b.level - a.level || a.wuXing.localeCompare(b.wuXing))
+    if (this.gemSortMode === 'quality') {
+      return gems.sort(
+        (a, b) =>
+          getGemAveragePercentile(b) - getGemAveragePercentile(a) || b.level - a.level
+      )
+    }
+    return gems.sort(
+      (a, b) =>
+        b.level - a.level ||
+        getGemAveragePercentile(b) - getGemAveragePercentile(a) ||
+        a.wuXing.localeCompare(b.wuXing)
+    )
   }
 
   private refreshListContent(preserveScroll = false): void {
@@ -806,10 +885,10 @@ export default class EquipmentScene extends Phaser.Scene {
     const padX = 10
     let cursorY = 8
 
-    if (this.currentTab === 'artifact' || this.currentTab === 'weapon') {
+    if (this.currentTab === 'artifact') {
       const filtered = this.equipmentManager
         .getOwnedEquipment()
-        .filter((e) => e.type === this.currentTab)
+        .filter((e) => e.type === 'artifact')
       filtered.sort((a, b) => {
         const da = this.equipmentManager.getEquipmentDetail(a.instanceId) as any
         const db = this.equipmentManager.getEquipmentDetail(b.instanceId) as any
@@ -822,81 +901,73 @@ export default class EquipmentScene extends Phaser.Scene {
       this.renderLeftSubBar(filtered.length)
 
       if (filtered.length === 0) {
-        const emptyMsg = inkText(
-          this,
-          Math.round((EquipmentScene.LEFT_W - 10) / 2),
-          140,
-          this.currentTab === 'artifact' ? '尚未铸得本命神兵' : '暂无闲置制式兵械',
-          { size: 13, color: InkText.faint, bold: true, originX: 0.5, originY: 0.5 }
+        this.listContainer.add(
+          inkText(this, Math.round((EquipmentScene.LEFT_W - 10) / 2), 140, '尚未铸得本命神兵', {
+            size: 14,
+            color: InkText.faint,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
         )
-        this.listContainer.add(emptyMsg)
       } else {
-        const cardH =
-          this.currentTab === 'artifact'
-            ? EquipmentScene.ARTIFACT_CARD_H
-            : EquipmentScene.WEAPON_CARD_H
         filtered.forEach((equip) => {
           this.listContainer!.add(
-            this.createEquipmentCard(equip, padX, cursorY, EquipmentScene.EQUIP_CARD_W, cardH)
+            this.createArtifactListCard(
+              equip,
+              padX,
+              cursorY,
+              EquipmentScene.ARTIFACT_CARD_W,
+              EquipmentScene.ARTIFACT_CARD_H
+            )
           )
-          cursorY += cardH + 8
+          cursorY += EquipmentScene.ARTIFACT_CARD_H + 8
         })
       }
 
-      if (this.currentTab === 'artifact') {
-        cursorY += 4
-        const tipW = EquipmentScene.EQUIP_CARD_W
-        const tipH = 66
-        const tipG = this.add.graphics()
-        tipG.fillStyle(InkColor.paperDeep, 0.72)
-        tipG.fillRoundedRect(padX, cursorY, tipW, tipH, 5)
-        tipG.lineStyle(1, 0x9c7b38, 0.45)
-        tipG.strokeRoundedRect(padX, cursorY, tipW, tipH, 5)
-
-        const tipT = inkText(this, padX + 12, cursorY + 14, '◆ 宿命锻造指南', {
+      // 底部克制文字注脚（减框设计，不再嵌套深色盒）
+      cursorY += 4
+      const footRule = this.add.graphics()
+      footRule.lineStyle(1, InkColor.inkFaint, 0.22)
+      footRule.lineBetween(padX + 4, cursorY, padX + EquipmentScene.ARTIFACT_CARD_W - 4, cursorY)
+      const footNote = inkText(
+        this,
+        padX + 6,
+        cursorY + 10,
+        '◆ 击败第 15 波守关统帅必掉宿命主材，于顶部「蒲元熔炉」熔炼闲置兵械并定向锻造本命神兵。',
+        {
           size: 12,
-          color: '#825f12',
+          color: '#3d362c',
           bold: true,
+          wrapWidth: EquipmentScene.ARTIFACT_CARD_W - 12,
+          lineSpacing: 3,
           originX: 0,
-          originY: 0.5
-        })
-        const tipD = inkText(
-          this,
-          padX + 12,
-          cursorY + 28,
-          '击败第 15 波守关统帅必掉宿命主材，于顶部【蒲元铸剑】定向锻造本命神兵。',
-          {
-            size: 12,
-            color: InkText.wash,
-            wrapWidth: tipW - 24,
-            lineSpacing: 2,
-            originX: 0,
-            originY: 0
-          }
-        )
-        this.listContainer.add([tipG, tipT, tipD])
-        cursorY += tipH + 10
-      }
+          originY: 0
+        }
+      )
+      this.listContainer.add([footRule, footNote])
+      cursorY += Math.round(footNote.height + 20)
     } else {
       const gems = this.getFilteredGems()
       this.renderLeftSubBar(gems.length)
 
       if (gems.length === 0) {
-        const emptyMsg = inkText(
-          this,
-          Math.round((EquipmentScene.LEFT_W - 10) / 2),
-          140,
-          '当前筛选暂无五行灵石',
-          { size: 13, color: InkText.faint, bold: true, originX: 0.5, originY: 0.5 }
+        this.listContainer.add(
+          inkText(this, Math.round((EquipmentScene.LEFT_W - 10) / 2), 140, '当前筛选暂无五行灵石', {
+            size: 14,
+            color: InkText.faint,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
         )
-        this.listContainer.add(emptyMsg)
       } else {
         gems.forEach((gem, idx) => {
           const col = idx % EquipmentScene.GEM_COLS
           const row = Math.floor(idx / EquipmentScene.GEM_COLS)
           const gx = padX + col * (EquipmentScene.GEM_W + EquipmentScene.GEM_GAP)
           const gy = cursorY + row * (EquipmentScene.GEM_H + EquipmentScene.GEM_GAP)
-          this.listContainer!.add(this.createGemCard(gem, gx, gy))
+          this.listContainer!.add(this.createGemListCard(gem, gx, gy))
         })
         const rows = Math.ceil(gems.length / EquipmentScene.GEM_COLS)
         cursorY += rows * (EquipmentScene.GEM_H + EquipmentScene.GEM_GAP) + 8
@@ -918,9 +989,9 @@ export default class EquipmentScene extends Phaser.Scene {
   }
 
   /**
-   * 左侧单列神兵 / 兵械卡片（神兵卡片直观呈现实战双槽嵌石状态）
+   * 左侧本命神兵卡片（纯白宣纸底 + 高对比加粗嵌石状态标签，绝不发虚）
    */
-  private createEquipmentCard(
+  private createArtifactListCard(
     equip: EquipmentInstance,
     x: number,
     y: number,
@@ -935,19 +1006,18 @@ export default class EquipmentScene extends Phaser.Scene {
     const exclusiveName = this.getExclusiveHeroName(detail)
     const reqWx = detail.gemSocket?.requiredWuXing as WuXing | undefined
     const wxPal = reqWx ? WUXING_PALETTE[reqWx] : null
-    const rarityStyle = INK_RARITY[equip.rarity as Rarity] ?? INK_RARITY.common
-    const accentColor = wxPal ? wxPal.color : rarityStyle.border
+    const accentColor = wxPal ? wxPal.color : InkColor.inkWash
 
     const bg = this.add.graphics()
     const drawBg = (hovered: boolean) => {
       bg.clear()
-      const fill = isSelected ? 0xfcf8ef : hovered ? 0xf8f3e8 : 0xf5efe3
-      bg.fillStyle(fill, 0.97)
+      const fill = isSelected ? 0xfffdf8 : hovered ? 0xfcf9f2 : 0xf9f5eb
+      bg.fillStyle(fill, 0.98)
       bg.fillRoundedRect(0, 0, w, h, 5)
       bg.lineStyle(
         isSelected ? 1.8 : hovered ? 1.3 : 1.0,
         isSelected ? InkColor.cinnabar : hovered ? accentColor : InkColor.inkFaint,
-        isSelected ? 0.95 : hovered ? 0.8 : 0.34
+        isSelected ? 0.96 : hovered ? 0.8 : 0.34
       )
       bg.strokeRoundedRect(0, 0, w, h, 5)
       bg.fillStyle(isSelected ? InkColor.cinnabar : accentColor, 0.94)
@@ -956,155 +1026,120 @@ export default class EquipmentScene extends Phaser.Scene {
     drawBg(false)
     container.add(bg)
 
-    if (equip.type === 'artifact') {
-      const hasImage = Boolean(detail.image && this.textures.exists(detail.image))
-      const thumbCx = 36
-      const thumbCy = Math.round(h / 2)
+    // 缩略器物框
+    const thumbCy = Math.round(h / 2)
+    const thumbG = this.add.graphics()
+    thumbG.fillStyle(wxPal ? wxPal.fill : InkColor.paperDeep, 0.78)
+    thumbG.fillRoundedRect(12, thumbCy - 26, 52, 52, 5)
+    thumbG.lineStyle(1.1, accentColor, 0.72)
+    thumbG.strokeRoundedRect(12, thumbCy - 26, 52, 52, 5)
+    container.add(thumbG)
 
-      const thumbBg = this.add.graphics()
-      thumbBg.fillStyle(wxPal ? wxPal.fill : InkColor.paperDeep, 0.9)
-      thumbBg.fillRoundedRect(12, thumbCy - 24, 48, 48, 5)
-      thumbBg.lineStyle(1.1, accentColor, 0.7)
-      thumbBg.strokeRoundedRect(12, thumbCy - 24, 48, 48, 5)
-      container.add(thumbBg)
-
-      if (hasImage) {
-        container.add(this.add.image(thumbCx, thumbCy, detail.image).setDisplaySize(42, 42))
-      } else {
-        container.add(
-          inkText(this, thumbCx, thumbCy, detail.name?.[0] || '兵', {
-            size: 20,
-            color: wxPal ? wxPal.hex : InkText.strong,
-            bold: true,
-            originX: 0.5,
-            originY: 0.5
-          })
-        )
-      }
-
-      const textX = 70
-      const nameTxt = inkText(this, textX, 22, detail.name, {
-        size: 15,
-        color: isSelected ? InkText.cinnabar : InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      container.add(nameTxt)
-
-      // 名称旁五行小印
-      if (wxPal) {
-        const tagX = Math.round(textX + nameTxt.width + 6)
-        const wxG = this.add.graphics()
-        wxG.fillStyle(wxPal.fill, 0.95)
-        wxG.fillRoundedRect(tagX, 13, 20, 18, 3)
-        wxG.lineStyle(0.9, wxPal.border, 0.65)
-        wxG.strokeRoundedRect(tagX, 13, 20, 18, 3)
-        const wxT = inkText(this, tagX + 10, 22, wxPal.char, {
-          size: 12,
-          color: wxPal.hex,
+    const hasImage = Boolean(detail.image && this.textures.exists(detail.image))
+    if (hasImage) {
+      container.add(this.add.image(38, thumbCy, detail.image).setDisplaySize(46, 46))
+    } else {
+      container.add(
+        inkText(this, 38, thumbCy, detail.name?.[0] || '兵', {
+          size: 20,
+          variant: 'calligraphy',
+          color: wxPal ? wxPal.hex : InkText.strong,
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
-        container.add([wxG, wxT])
-      }
+      )
+    }
 
-      // 右上角：专属名将 / 已佩带标识
-      if (equip.isEquipped && equip.equippedHeroId) {
-        const heroName = this.equipmentManager.getEquippedHeroName(equip.equippedHeroId)
-        const eqTxt = inkText(this, w - 10, 22, `${heroName}佩带`, {
+    const textX = 76
+    const nameTxt = inkText(this, textX, 24, detail.name, {
+      size: 16,
+      variant: 'calligraphy',
+      color: isSelected ? InkText.cinnabar : InkText.strong,
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    container.add(nameTxt)
+
+    if (wxPal) {
+      const tagX = Math.round(textX + nameTxt.width + 6)
+      const wxG = this.add.graphics()
+      wxG.fillStyle(wxPal.fill, 0.95)
+      wxG.fillRoundedRect(tagX, 15, 20, 18, 3)
+      wxG.lineStyle(0.9, wxPal.border, 0.7)
+      wxG.strokeRoundedRect(tagX, 15, 20, 18, 3)
+      const wxT = inkText(this, tagX + 10, 24, wxPal.char, {
+        size: 12,
+        variant: 'calligraphy',
+        color: wxPal.hex,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      container.add([wxG, wxT])
+    }
+
+    if (equip.isEquipped && equip.equippedHeroId) {
+      const heroName = this.equipmentManager.getEquippedHeroName(equip.equippedHeroId)
+      container.add(
+        inkText(this, w - 10, 24, `${heroName}佩带`, {
           size: 12,
           color: InkText.cinnabar,
           bold: true,
           originX: 1,
           originY: 0.5
         })
-        container.add(eqTxt)
-      } else if (exclusiveName) {
-        const exTxt = inkText(this, w - 10, 22, `${exclusiveName}专属`, {
+      )
+    } else if (exclusiveName) {
+      container.add(
+        inkText(this, w - 10, 24, `${exclusiveName}专属`, {
           size: 12,
-          color: InkText.faint,
+          color: '#3d362c',
           bold: true,
           originX: 1,
           originY: 0.5
         })
-        container.add(exTxt)
-      }
-
-      // 第二行：双槽灵石实时嵌石指示胶囊
-      const { sameGem, generatingGem } = this.equipmentManager.getArtifactSocketedGems(
-        equip.instanceId
       )
-      const sameStr = sameGem ? `同源 Lv.${sameGem.level}` : '同源 未嵌'
-      const synStr = generatingGem ? `相生 Lv.${generatingGem.level}` : '相生 未嵌'
-
-      const s1Txt = inkText(this, textX + 6, 52, sameStr, {
-        size: 12,
-        color: sameGem ? (wxPal ? wxPal.hex : InkText.strong) : InkText.faint,
-        bold: Boolean(sameGem),
-        originX: 0,
-        originY: 0.5
-      })
-      const s1W = Math.round(s1Txt.width + 12)
-      const s2Left = textX + s1W + 6
-      const s2Txt = inkText(this, s2Left + 6, 52, synStr, {
-        size: 12,
-        color: generatingGem ? InkText.cinnabar : InkText.faint,
-        bold: Boolean(generatingGem),
-        originX: 0,
-        originY: 0.5
-      })
-      const s2W = Math.round(s2Txt.width + 12)
-
-      const slotG = this.add.graphics()
-      slotG.fillStyle(sameGem && wxPal ? wxPal.fill : InkColor.paperDeep, sameGem ? 0.9 : 0.55)
-      slotG.fillRoundedRect(textX, 42, s1W, 20, 3)
-      slotG.fillStyle(generatingGem ? 0xf4e8e3 : InkColor.paperDeep, generatingGem ? 0.9 : 0.55)
-      slotG.fillRoundedRect(s2Left, 42, s2W, 20, 3)
-      container.add([slotG, s1Txt, s2Txt])
-    } else {
-      // 制式兵械卡片
-      const nameTxt = inkText(this, 14, 21, detail.name, {
-        size: 14,
-        color: isSelected ? InkText.cinnabar : InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const rarityTxt = inkText(this, w - 12, 21, RarityNames[equip.rarity as Rarity] || '凡品', {
-        size: 12,
-        color: rarityStyle.text,
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-
-      const bonusParts: string[] = []
-      if (detail.bonuses?.attack) bonusParts.push(`攻+${detail.bonuses.attack}`)
-      if (detail.bonuses?.attackSpeed) bonusParts.push(`速+${detail.bonuses.attackSpeed.toFixed(2)}`)
-      if (detail.bonuses?.attackRange) bonusParts.push(`距+${detail.bonuses.attackRange}`)
-      const bonusTxt = inkText(this, 14, 44, bonusParts.join(' · ') || '制式白板兵械', {
-        size: 12,
-        color: InkText.faint,
-        originX: 0,
-        originY: 0.5
-      })
-      container.add([nameTxt, rarityTxt, bonusTxt])
-
-      if (equip.isEquipped && equip.equippedHeroId) {
-        const heroName = this.equipmentManager.getEquippedHeroName(equip.equippedHeroId)
-        container.add(
-          inkText(this, w - 12, 44, `${heroName}佩带`, {
-            size: 12,
-            color: InkText.cinnabar,
-            bold: true,
-            originX: 1,
-            originY: 0.5
-          })
-        )
-      }
     }
+
+    // 第二行：高对比清晰双槽嵌石状态（始终 bold: true，浅宣纸胶囊底）
+    const { sameGem, generatingGem } = this.equipmentManager.getArtifactSocketedGems(
+      equip.instanceId
+    )
+    const sameStr = sameGem ? `同源 Lv.${sameGem.level}` : '同源 待嵌'
+    const synStr = generatingGem ? `相生 Lv.${generatingGem.level}` : '相生 待嵌'
+
+    const s1Txt = inkText(this, textX + 8, 56, sameStr, {
+      size: 12,
+      color: sameGem ? (wxPal ? wxPal.hex : InkText.strong) : '#3d362c',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const s1W = Math.round(s1Txt.width + 16)
+    const s2Left = textX + s1W + 6
+    const s2Txt = inkText(this, s2Left + 8, 56, synStr, {
+      size: 12,
+      color: generatingGem ? InkText.cinnabar : '#3d362c',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const s2W = Math.round(s2Txt.width + 16)
+
+    const slotG = this.add.graphics()
+    slotG.fillStyle(sameGem && wxPal ? wxPal.fill : 0xf1ece0, 0.96)
+    slotG.fillRoundedRect(textX, 46, s1W, 20, 3)
+    slotG.lineStyle(0.8, sameGem && wxPal ? wxPal.border : 0xb5aa96, 0.55)
+    slotG.strokeRoundedRect(textX, 46, s1W, 20, 3)
+
+    slotG.fillStyle(generatingGem ? 0xf5e8e4 : 0xf1ece0, 0.96)
+    slotG.fillRoundedRect(s2Left, 46, s2W, 20, 3)
+    slotG.lineStyle(0.8, generatingGem ? InkColor.cinnabar : 0xb5aa96, 0.55)
+    slotG.strokeRoundedRect(s2Left, 46, s2W, 20, 3)
+
+    container.add([slotG, s1Txt, s2Txt])
 
     const hit = this.add
       .zone(Math.round(w / 2), Math.round(h / 2), w, h)
@@ -1124,63 +1159,110 @@ export default class EquipmentScene extends Phaser.Scene {
     return container
   }
 
-  private createGemCard(gem: Gem, x: number, y: number): Phaser.GameObjects.Container {
+  /**
+   * 左侧灵石决策卡片（洁净宣纸底 + 顶部 3.5px 矿物色条 + 品相角标 + 可合标记 + 锐利加粗文字）
+   */
+  private createGemListCard(gem: Gem, x: number, y: number): Phaser.GameObjects.Container {
     const W = EquipmentScene.GEM_W
     const H = EquipmentScene.GEM_H
     const container = this.add.container(Math.round(x), Math.round(y))
     const pal = WUXING_PALETTE[gem.wuXing]
     const isSelected = this.selectedGemId === gem.id
     const socketLoc = this.equipmentManager.getGemSocketLocation(gem.id)
+    const avgPct = getGemAveragePercentile(gem)
+    const canSynth = this.equipmentManager.canSynthesize(gem.wuXing, gem.level)
 
     const bg = this.add.graphics()
     const drawBg = (hovered: boolean) => {
       bg.clear()
-      const fill = isSelected ? 0xfcf8ef : hovered ? pal.lightBg : pal.fill
-      bg.fillStyle(fill, isSelected ? 0.98 : 0.92)
+      const fill = isSelected ? 0xfffdf8 : hovered ? 0xfcf9f2 : 0xf9f6ee
+      bg.fillStyle(fill, 0.98)
       bg.fillRoundedRect(0, 0, W, H, 5)
       bg.lineStyle(
-        isSelected ? 2 : hovered ? 1.4 : 1.0,
-        isSelected ? InkColor.cinnabar : pal.border,
-        isSelected ? 0.98 : 0.72
+        isSelected ? 1.8 : hovered ? 1.3 : 1.0,
+        isSelected ? InkColor.cinnabar : hovered ? pal.border : InkColor.inkFaint,
+        isSelected ? 0.98 : hovered ? 0.8 : 0.34
       )
       bg.strokeRoundedRect(0, 0, W, H, 5)
+      // 顶部 3.5px 五行矿物冠条
+      bg.fillStyle(pal.color, 0.94)
+      bg.fillRoundedRect(0, 0, W, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
     }
     drawBg(false)
     container.add(bg)
 
     const iconKey = `gem_icon_${gem.wuXing}_${gem.level}`
     if (this.textures.exists(iconKey)) {
-      container.add(this.add.image(23, 28, iconKey).setScale(0.6))
+      container.add(this.add.image(22, 31, iconKey).setScale(0.56))
     }
 
+    // 阶位文字（13px 高清正文加粗）
     container.add(
-      inkText(this, 43, 18, `${pal.char} Lv.${gem.level}`, {
-        size: 12,
+      inkText(this, 40, 21, `Lv.${gem.level}`, {
+        size: 13,
         color: gem.level === 5 ? InkText.cinnabar : pal.hex,
         bold: true,
         originX: 0,
         originY: 0.5
       })
     )
+
+    // 右上角品相微印（极 / 上）
+    if (avgPct >= 0.65) {
+      const isTop = avgPct >= 0.8
+      const qG = this.add.graphics()
+      qG.fillStyle(isTop ? 0x9c721c : 0x6b4c7a, 0.94)
+      qG.fillRoundedRect(W - 22, 9, 16, 16, 3)
+      const qT = inkText(this, W - 14, 17, isTop ? '极' : '上', {
+        size: 12,
+        color: '#fbf7ee',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      container.add([qG, qT])
+    }
+
     const gemName = getGemName(gem)
     container.add(
-      inkText(this, 43, 36, gemName.length > 4 ? gemName.slice(0, 4) : gemName, {
+      inkText(this, 40, 40, gemName.length > 4 ? gemName.slice(0, 4) : gemName, {
         size: 12,
-        color: InkText.strong,
+        color: '#1f1b16',
+        bold: true,
         originX: 0,
         originY: 0.5
       })
     )
 
-    // 底部嵌石状态条
+    // 底部高对比状态条（始终加粗 + 浅底深字，绝不发虚）
     const statusBg = this.add.graphics()
-    statusBg.fillStyle(socketLoc ? 0xf4e8e3 : InkColor.paperDeep, socketLoc ? 0.92 : 0.65)
-    statusBg.fillRoundedRect(6, H - 24, W - 12, 18, 3)
-    const statusStr = socketLoc ? `嵌·${socketLoc.artifactName.slice(0, 3)}` : '闲置'
+    let statusFill = 0xf0ebe0
+    let statusStr = '闲置'
+    let statusCol = '#383228'
+    if (socketLoc) {
+      statusFill = 0xf7e9e4
+      const shortMap: Record<string, string> = {
+        青龙偃月刀: '青龙刀',
+        丈八蛇矛: '丈八矛',
+        龙胆亮银枪: '龙胆枪',
+        宝雕射日弓: '射日弓',
+        虎头湛金枪: '湛金枪'
+      }
+      const shortName = shortMap[socketLoc.artifactName] || socketLoc.artifactName.slice(0, 3)
+      statusStr = `嵌·${shortName}`
+      statusCol = InkText.cinnabar
+    } else if (canSynth) {
+      statusFill = 0xf5ecd6
+      statusStr = '闲置 · 可合'
+      statusCol = '#78520e'
+    }
+
+    statusBg.fillStyle(statusFill, 0.98)
+    statusBg.fillRoundedRect(5, H - 25, W - 10, 19, 3)
     const statusTxt = inkText(this, Math.round(W / 2), H - 15, statusStr, {
       size: 12,
-      color: socketLoc ? InkText.cinnabar : InkText.faint,
-      bold: Boolean(socketLoc),
+      color: statusCol,
+      bold: true,
       originX: 0.5,
       originY: 0.5
     })
@@ -1204,7 +1286,7 @@ export default class EquipmentScene extends Phaser.Scene {
     return container
   }
 
-  // ==================== 3. 选中分发与右栏公用壳 ====================
+  // ==================== 3. 选中分发与右栏画卷壳 ====================
 
   private selectEquipment(equip: EquipmentInstance, preserveScroll = true): void {
     const isSwitching = this.selectedEquipInstanceId !== equip.instanceId
@@ -1228,22 +1310,30 @@ export default class EquipmentScene extends Phaser.Scene {
     this.showGemDetail(gem)
   }
 
-  private resetDetailPanelFrame(crownColor: number): { w: number; h: number; pad: number; contentW: number } {
+  private resetDetailPanelFrame(crownColor: number): {
+    w: number
+    h: number
+    pad: number
+    contentW: number
+  } {
     const w = EquipmentScene.DETAIL_W
-    const h = Math.min(EquipmentScene.BODY_H, this.cameras.main.height - EquipmentScene.TOP_Y - 22)
+    const h = Math.min(
+      EquipmentScene.BODY_H,
+      this.cameras.main.height - EquipmentScene.TOP_Y - 22
+    )
     const pad = 22
     const contentW = w - pad * 2 // 728px
 
     if (this.detailContainer) {
       this.detailContainer.removeAll(true)
       const bg = this.add.graphics()
-      bg.fillStyle(0xf3ede1, 0.95)
+      bg.fillStyle(0xf4efe4, 0.96)
       bg.fillRoundedRect(0, 0, w, h, 6)
-      bg.lineStyle(1.3, crownColor, 0.56)
+      bg.lineStyle(1.2, crownColor, 0.52)
       bg.strokeRoundedRect(0, 0, w, h, 6)
       bg.fillStyle(crownColor, 0.94)
       bg.fillRoundedRect(0, 0, w, 4, { tl: 6, tr: 6, bl: 0, br: 0 })
-      drawCornerBrackets(bg, 6, 8, w - 12, h - 14, 10, 0x8f7a5a, 0.42)
+      drawCornerBrackets(bg, 6, 8, w - 12, h - 14, 10, 0x8f7a5a, 0.4)
       this.detailContainer.add(bg)
     }
 
@@ -1264,18 +1354,19 @@ export default class EquipmentScene extends Phaser.Scene {
     )
   }
 
-  // ==================== 4. 右栏模式 A：本命神兵详页 ====================
+  // ==================== 4. 右栏模式 A：本命神兵【器灵展台 + 右侧双子切页】 ====================
 
   private updateDetailPanel(equip: EquipmentInstance): void {
     if (!this.detailContainer) return
     const detail = this.equipmentManager.getEquipmentDetail(equip.instanceId) as any
     if (!detail) return
+    this.renderArtifactShowcaseAndTabs(equip, detail)
+  }
 
-    if (equip.type === 'artifact') {
-      this.renderArtifactDetail(equip, detail)
-    } else {
-      this.renderWeaponDetail(equip, detail)
-    }
+  private getOwnerHeroStar(heroId?: string): number | undefined {
+    if (!heroId) return undefined
+    const heroesMap = SaveManager.getInstance().loadHeroes()
+    return heroesMap.get(heroId)?.star
   }
 
   private highlightPreviewTierInDesc(raw: string, level: 1 | 2 | 3 | 4 | 5): string {
@@ -1297,53 +1388,163 @@ export default class EquipmentScene extends Phaser.Scene {
     )
   }
 
-  private renderArtifactDetail(equip: EquipmentInstance, detail: any): void {
+  private renderArtifactShowcaseAndTabs(equip: EquipmentInstance, detail: any): void {
     const reqWx: WuXing = detail.gemSocket?.requiredWuXing || 'wood'
     const allowedWx = getAllowedGemWuXing(reqWx)
     const samePal = WUXING_PALETTE[allowedWx.same]
     const synPal = WUXING_PALETTE[allowedWx.generating]
     const exclusiveName = this.getExclusiveHeroName(detail) || '通用'
     const resCfg = detail.exclusiveResonance
-    const { sameGem, generatingGem } = this.equipmentManager.getArtifactSocketedGems(
-      equip.instanceId
-    )
-    const lv = this.previewGemLevel
+    const heroId = resCfg?.heroId || detail.exclusiveHeroes?.[1]
+    const ownerStar = this.getOwnerHeroStar(heroId)
+    const evo = this.equipmentManager.getArtifactEvolutionStage(equip.instanceId)
+    const { sameGem, generatingGem } = evo
 
-    const { h, pad, contentW } = this.resetDetailPanelFrame(samePal.color)
+    const { h, pad } = this.resetDetailPanelFrame(samePal.color)
     if (!this.detailContainer) return
 
-    // ===== Band 1：名兵画卷与神兵进化战法横幅（y = 14 .. 140，高 126px） =====
-    const bannerY = 14
-    const bannerH = 126
-    const bG = this.add.graphics()
-    bG.fillStyle(samePal.fill, 0.55)
-    bG.fillRoundedRect(pad, bannerY, contentW, bannerH, 6)
-    bG.lineStyle(1.1, samePal.border, 0.5)
-    bG.strokeRoundedRect(pad, bannerY, contentW, bannerH, 6)
+    // 宋画留白竖隔线（分界左展台 292px 与右双子工作区 416px）
+    const stageLeft = 20
+    const stageW = 292
+    const stageCx = Math.round(stageLeft + stageW / 2) // 166
+    const dividerX = 324
+    const rightLeft = 338
+    const rightW = 412
 
-    // 左侧 98×98 神兵器物画框
-    const frameSize = 98
-    const frameLeft = pad + 14
-    const frameTop = bannerY + 14
-    const frameCx = Math.round(frameLeft + frameSize / 2)
-    const frameCy = Math.round(frameTop + frameSize / 2)
+    const divG = this.add.graphics()
+    divG.lineStyle(1, InkColor.inkFaint, 0.22)
+    divG.lineBetween(dividerX, 22, dividerX, h - 22)
+    this.detailContainer.add(divG)
 
-    bG.fillStyle(0xfbf7ee, 0.95)
-    bG.fillRoundedRect(frameLeft, frameTop, frameSize, frameSize, 6)
-    bG.lineStyle(1.6, samePal.border, 0.9)
-    bG.strokeRoundedRect(frameLeft, frameTop, frameSize, frameSize, 6)
-    bG.lineStyle(1, samePal.border, 0.28)
-    bG.strokeCircle(frameCx, frameCy, 36)
-    drawCornerBrackets(bG, frameLeft + 4, frameTop + 4, frameSize - 8, frameSize - 8, 7, samePal.color, 0.7)
-    this.detailContainer.add(bG)
+    // ==================== 4A. 左侧：神兵器灵展台（视觉绝对中心） ====================
+
+    // 1. 神兵楷体大名 + 五行印 + 认主徽标
+    this.detailContainer.add(
+      inkText(this, stageCx, 34, detail.name, {
+        size: 24,
+        variant: 'calligraphy',
+        color: InkText.strong,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+
+    const wxLabel = `${samePal.char}系`
+    const ownLabel = exclusiveName !== '通用' ? `${exclusiveName} · 本命专属` : '通用五行古宝'
+    const wxChipTxt = inkText(this, 0, 62, wxLabel, {
+      size: 12,
+      variant: 'calligraphy',
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const ownChipTxt = inkText(this, 0, 62, ownLabel, {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const wxChipW = Math.round(wxChipTxt.width + 14)
+    const ownChipW = Math.round(ownChipTxt.width + 16)
+    const chipTotalW = wxChipW + 8 + ownChipW
+    const chipStartX = Math.round(stageCx - chipTotalW / 2)
+
+    wxChipTxt.setX(Math.round(chipStartX + wxChipW / 2))
+    ownChipTxt.setX(Math.round(chipStartX + wxChipW + 8 + ownChipW / 2))
+
+    const chipG = this.add.graphics()
+    chipG.fillStyle(samePal.color, 0.95)
+    chipG.fillRoundedRect(chipStartX, 52, wxChipW, 20, 4)
+    chipG.fillStyle(exclusiveName !== '通用' ? InkColor.cinnabar : 0x5c5548, 0.94)
+    chipG.fillRoundedRect(chipStartX + wxChipW + 8, 52, ownChipW, 20, 4)
+    this.detailContainer.add([chipG, wxChipTxt, ownChipTxt])
+
+    // 2. 水墨星盘器灵展台（140×140 大尺寸神兵居中悬浮）
+    const pedCy = 170
+    const pedR = 78
+    const pedG = this.add.graphics()
+    pedG.fillStyle(samePal.fill, 0.45)
+    pedG.fillCircle(stageCx, pedCy, pedR)
+    pedG.fillStyle(0xfcf9f2, 0.72)
+    pedG.fillCircle(stageCx, pedCy, pedR - 14)
+    pedG.lineStyle(1.4, samePal.border, 0.72)
+    pedG.strokeCircle(stageCx, pedCy, pedR)
+    pedG.lineStyle(0.9, 0xa0782f, 0.42)
+    pedG.strokeCircle(stageCx, pedCy, pedR - 7)
+
+    // 八卦方位微刻度
+    pedG.lineStyle(1.1, samePal.border, 0.45)
+    for (let i = 0; i < 8; i++) {
+      const rad = Phaser.Math.DegToRad(i * 45)
+      pedG.lineBetween(
+        stageCx + Math.cos(rad) * (pedR - 6),
+        pedCy + Math.sin(rad) * (pedR - 6),
+        stageCx + Math.cos(rad) * (pedR + 3),
+        pedCy + Math.sin(rad) * (pedR + 3)
+      )
+    }
+
+    // 三才连线：器灵底座 → 左2★同源槽 / 右4★相生槽
+    const slotW = 140
+    const slotH = 128
+    const slotGap = 12
+    const slotY = 274
+    const leftSlotX = stageLeft
+    const rightSlotX = stageLeft + slotW + slotGap
+    const leftSlotCx = Math.round(leftSlotX + slotW / 2)
+    const rightSlotCx = Math.round(rightSlotX + slotW / 2)
+
+    pedG.lineStyle(sameGem ? 1.8 : 1.1, sameGem ? samePal.color : InkColor.inkFaint, sameGem ? 0.8 : 0.35)
+    pedG.lineBetween(stageCx - 24, pedCy + pedR - 6, leftSlotCx, slotY)
+    pedG.lineStyle(generatingGem ? 1.8 : 1.1, generatingGem ? synPal.color : InkColor.inkFaint, generatingGem ? 0.8 : 0.35)
+    pedG.lineBetween(stageCx + 24, pedCy + pedR - 6, rightSlotCx, slotY)
+    this.detailContainer.add(pedG)
 
     const hasImage = Boolean(detail.image && this.textures.exists(detail.image))
     if (hasImage && detail.image) {
-      this.detailContainer.add(this.add.image(frameCx, frameCy, detail.image).setDisplaySize(80, 80))
+      const iconFrameSize = 132
+      const halfFrame = Math.round(iconFrameSize / 2)
+      const frameG = this.add.graphics()
+      frameG.fillStyle(0x1f1b16, 0.92)
+      frameG.fillRoundedRect(
+        stageCx - halfFrame - 2,
+        pedCy - halfFrame - 2,
+        iconFrameSize + 4,
+        iconFrameSize + 4,
+        6
+      )
+      this.detailContainer.add(frameG)
+      this.detailContainer.add(
+        this.add.image(stageCx, pedCy, detail.image).setDisplaySize(iconFrameSize, iconFrameSize)
+      )
+      const borderG = this.add.graphics()
+      borderG.lineStyle(1.8, samePal.border, 0.92)
+      borderG.strokeRoundedRect(
+        stageCx - halfFrame - 2,
+        pedCy - halfFrame - 2,
+        iconFrameSize + 4,
+        iconFrameSize + 4,
+        6
+      )
+      drawCornerBrackets(
+        borderG,
+        stageCx - halfFrame - 5,
+        pedCy - halfFrame - 5,
+        iconFrameSize + 10,
+        iconFrameSize + 10,
+        10,
+        0xa0782f,
+        0.78
+      )
+      this.detailContainer.add(borderG)
     } else {
       this.detailContainer.add(
-        inkText(this, frameCx, frameCy, detail.name?.[0] || '兵', {
-          size: 28,
+        inkText(this, stageCx, pedCy, detail.name?.[0] || '兵', {
+          size: 46,
+          variant: 'calligraphy',
           color: samePal.hex,
           bold: true,
           originX: 0.5,
@@ -1352,217 +1553,389 @@ export default class EquipmentScene extends Phaser.Scene {
       )
     }
 
-    // 右上角五行方章（置于画框右下角，避免压住左上折角）
-    const sealG = this.add.graphics()
-    sealG.fillStyle(samePal.color, 0.96)
-    sealG.fillRoundedRect(frameLeft + frameSize - 24, frameTop + frameSize - 24, 22, 22, 3)
-    const sealChar = inkText(this, frameLeft + frameSize - 13, frameTop + frameSize - 13, samePal.char, {
-      size: 12,
-      color: '#fbf7ee',
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
+    // 3. 双交互宝石嵌槽（支持直接在工坊点击镶嵌 / 更换 / 卸下！）
+    const socketDefs: Array<{
+      x: number
+      slotType: 'same' | 'generating'
+      reqStar: number
+      pal: typeof samePal
+      wx: WuXing
+      title: string
+      gem: Gem | null
+    }> = [
+      {
+        x: leftSlotX,
+        slotType: 'same',
+        reqStar: 2,
+        pal: samePal,
+        wx: allowedWx.same,
+        title: `2★ 同源(${samePal.char})`,
+        gem: sameGem
+      },
+      {
+        x: rightSlotX,
+        slotType: 'generating',
+        reqStar: 4,
+        pal: synPal,
+        wx: allowedWx.generating,
+        title: `4★ 相生(${synPal.char})`,
+        gem: generatingGem
+      }
+    ]
+
+    socketDefs.forEach((sd) => {
+      const sc = this.add.container(sd.x, slotY)
+      const isStarReady = ownerStar === undefined || ownerStar >= sd.reqStar
+      const sG = this.add.graphics()
+      const drawSocket = (hovered: boolean) => {
+        sG.clear()
+        sG.fillStyle(hovered ? 0xfffdf8 : 0xfcf9f2, 0.98)
+        sG.fillRoundedRect(0, 0, slotW, slotH, 6)
+        sG.lineStyle(
+          hovered ? 1.8 : sd.gem ? 1.4 : 1.1,
+          hovered ? InkColor.cinnabar : sd.gem ? sd.pal.border : InkColor.inkFaint,
+          hovered ? 0.95 : sd.gem ? 0.85 : 0.42
+        )
+        sG.strokeRoundedRect(0, 0, slotW, slotH, 6)
+        sG.fillStyle(sd.pal.color, sd.gem ? 0.94 : 0.55)
+        sG.fillRoundedRect(0, 0, slotW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+      }
+      drawSocket(false)
+      sc.add(sG)
+
+      sc.add(
+        inkText(this, 8, 17, sd.title, {
+          size: 12,
+          color: sd.pal.hex,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      sc.add(
+        inkText(
+          this,
+          slotW - 8,
+          17,
+          sd.gem ? `Lv.${sd.gem.level}` : isStarReady ? '可嵌' : `需${sd.reqStar}★`,
+          {
+            size: 12,
+            color: sd.gem ? InkText.cinnabar : isStarReady ? '#2c5929' : '#78520e',
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          }
+        )
+      )
+
+      const cx = Math.round(slotW / 2)
+      if (sd.gem) {
+        const iconKey = `gem_icon_${sd.gem.wuXing}_${sd.gem.level}`
+        if (this.textures.exists(iconKey)) {
+          sc.add(this.add.image(cx, 56, iconKey).setScale(0.76))
+        }
+        sc.add(
+          inkText(this, cx, 88, getGemName(sd.gem), {
+            size: 13,
+            color: '#1f1b16',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      } else {
+        const ringG = this.add.graphics()
+        ringG.lineStyle(1.4, sd.pal.border, 0.65)
+        ringG.strokeCircle(cx, 58, 18)
+        ringG.lineStyle(1.8, sd.pal.color, 0.85)
+        ringG.lineBetween(cx - 6, 58, cx + 6, 58)
+        ringG.lineBetween(cx, 52, cx, 64)
+        sc.add(ringG)
+        sc.add(
+          inkText(this, cx, 88, `嵌${sd.pal.char}系灵石`, {
+            size: 12,
+            color: sd.pal.hex,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      }
+
+      // 底部操作微标条
+      const cueBg = this.add.graphics()
+      cueBg.fillStyle(0xf1ece0, 0.96)
+      cueBg.fillRoundedRect(6, slotH - 25, slotW - 12, 19, 3)
+      const cueTxt = inkText(this, cx, slotH - 15, sd.gem ? '点击换石 / 卸下' : '点击选择灵石', {
+        size: 12,
+        color: '#383228',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      sc.add([cueBg, cueTxt])
+
+      const hit = this.add
+        .zone(cx, Math.round(slotH / 2), slotW, slotH)
+        .setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => drawSocket(true))
+      hit.on('pointerout', () => drawSocket(false))
+      hit.on('pointerdown', () => {
+        SoundFX.stamp(0.28)
+        showWorkshopGemSocketDialog(this, this.getWorkshopHost(), equip, sd.slotType, sd.wx, {
+          heroId,
+          heroName: exclusiveName !== '通用' ? exclusiveName : undefined,
+          star: ownerStar
+        })
+      })
+      sc.add(hit)
+      this.detailContainer!.add(sc)
     })
-    this.detailContainer.add([sealG, sealChar])
 
-    // 右侧标题行 + 进化战法卡
-    const infoLeft = frameLeft + frameSize + 16
-    const infoW = pad + contentW - infoLeft - 14 // 586px
-    const row1Y = bannerY + 24
+    // 4. 觉醒里程碑条（器灵 → 同源 → 相生 → 法相）
+    const stageCardY = 414
+    const stageCardH = 88
+    const stG = this.add.graphics()
+    stG.fillStyle(0xfcf9f2, 0.96)
+    stG.fillRoundedRect(stageLeft, stageCardY, stageW, stageCardH, 6)
+    stG.lineStyle(1, InkColor.inkFaint, 0.34)
+    stG.strokeRoundedRect(stageLeft, stageCardY, stageW, stageCardH, 6)
+    this.detailContainer.add(stG)
 
-    const titleTxt = inkText(this, infoLeft, row1Y, detail.name, {
-      size: 21,
-      color: InkText.strong,
-      bold: true,
-      originX: 0,
-      originY: 0.5
+    this.detailContainer.add(
+      inkText(this, stageCx, stageCardY + 20, evo.stageBadge, {
+        size: 13,
+        color: evo.stageIndex >= 5 ? InkText.cinnabar : '#1f1b16',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+
+    const milestones = [
+      { label: '器灵', active: evo.isExclusiveOwnerEquipped },
+      { label: '同源', active: Boolean(sameGem) },
+      { label: '相生', active: Boolean(generatingGem) },
+      { label: '法相', active: evo.hasDualLv5Ultimate }
+    ]
+    const dotY = stageCardY + 49
+    const dotSpan = 210
+    const dotStartX = Math.round(stageCx - dotSpan / 2)
+    const dotStep = Math.round(dotSpan / 3)
+    const mG = this.add.graphics()
+    mG.lineStyle(2, 0xd4cab5, 0.9)
+    mG.lineBetween(dotStartX, dotY, dotStartX + dotSpan, dotY)
+    milestones.forEach((m, i) => {
+      const mx = dotStartX + i * dotStep
+      if (i > 0 && m.active && milestones[i - 1].active) {
+        mG.lineStyle(2.2, InkColor.cinnabar, 0.9)
+        mG.lineBetween(dotStartX + (i - 1) * dotStep, dotY, mx, dotY)
+      }
+      mG.fillStyle(m.active ? InkColor.cinnabar : 0xf4efe4, 1)
+      mG.fillCircle(mx, dotY, 6)
+      mG.lineStyle(1.4, m.active ? InkColor.cinnabar : 0x8f8572, 1)
+      mG.strokeCircle(mx, dotY, 6)
+
+      this.detailContainer!.add(
+        inkText(this, mx, dotY + 19, m.label, {
+          size: 12,
+          color: m.active ? InkText.cinnabar : '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
     })
-    this.detailContainer.add(titleTxt)
+    this.detailContainer.add(mG)
 
-    // 专属认主朱砂腰牌（动态测宽）
-    const badgeLabel = exclusiveName !== '通用' ? `${exclusiveName} · 本命专属` : '通用五行古宝'
-    const badgeTxt = inkText(this, 0, row1Y, badgeLabel, {
-      size: 12,
-      color: '#fbf7ee',
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const badgeW = Math.round(badgeTxt.width + 16)
-    const badgeLeft = Math.round(infoLeft + titleTxt.width + 10)
-    badgeTxt.setX(Math.round(badgeLeft + badgeW / 2))
-    const badgeG = this.add.graphics()
-    badgeG.fillStyle(exclusiveName !== '通用' ? InkColor.cinnabar : 0x6b6355, 0.94)
-    badgeG.fillRoundedRect(badgeLeft, row1Y - 11, badgeW, 22, 4)
-    this.detailContainer.add([badgeG, badgeTxt])
-
-    // 右上角一键前往武将页佩带
-    const heroId = resCfg?.heroId || detail.exclusiveHeroes?.[1]
+    // 5. 底部直达武将页按钮
     if (heroId) {
-      const jumpBtn = this.createStyledPillButton(
-        pad + contentW - 14 - 72,
-        row1Y,
-        144,
-        26,
-        `前往${exclusiveName}页佩带 ▸`,
-        {
+      const goHeroLabel =
+        ownerStar !== undefined
+          ? `前往${exclusiveName}页（${ownerStar}★）佩带 / 升星 ▸`
+          : `前往${exclusiveName}页佩带 ▸`
+      this.detailContainer.add(
+        this.createStyledPillButton(stageCx, h - 34, stageW, 34, goHeroLabel, {
           active: false,
           accent: InkColor.cinnabar,
           textHex: InkText.cinnabar,
+          fontSize: 13,
           onClick: () => {
             SoundFX.stamp(0.28)
             this.autoSave()
             this.scene.start('HeroListScene', { heroId })
           }
-        }
+        })
       )
-      this.detailContainer.add(jumpBtn)
     }
 
-    // 进化战法卡（高 76px，确保 3 行流式 CJK 完整展示零溢出）
-    const skillY = bannerY + 42
-    const skillH = 74
-    const sG = this.add.graphics()
-    sG.fillStyle(0xfbf7ee, 0.96)
-    sG.fillRoundedRect(infoLeft, skillY, infoW, skillH, 5)
-    sG.lineStyle(1, InkColor.inkFaint, 0.34)
-    sG.strokeRoundedRect(infoLeft, skillY, infoW, skillH, 5)
-    sG.fillStyle(InkColor.cinnabar, 0.94)
-    sG.fillRoundedRect(infoLeft, skillY, 4, skillH, { tl: 5, bl: 5, tr: 0, br: 0 })
+    // ==================== 4B. 右侧：双子工作区（基础属性洗练 ｜ 战法 · 共鸣与大招） ====================
 
-    const skillName = resCfg?.hiddenSkillName || '《本命神兵技》'
-    const skillDesc =
-      resCfg?.evolvedSkillDesc || detail.description || '佩带后强化本命主动战法形态与威力'
-    const sTitle = inkText(this, infoLeft + 12, skillY + 14, `◆ 神兵进化战法 · ${skillName}`, {
-      size: 12,
-      color: InkText.cinnabar,
-      bold: true,
-      originX: 0,
-      originY: 0.5
+    const subTabY = 34
+    const subTabW = Math.floor((rightW - 10) / 2) // 201px
+    const subTabs: Array<{ key: ArtifactSubTab; label: string }> = [
+      { key: 'stats', label: '基础属性洗练 (5)' },
+      { key: 'resonance', label: '战法 · 共鸣与大招' }
+    ]
+
+    subTabs.forEach((st, idx) => {
+      const cx = Math.round(rightLeft + idx * (subTabW + 10) + subTabW / 2)
+      const active = this.artifactSubTab === st.key
+      const btn = this.createStyledPillButton(cx, subTabY, subTabW, 32, st.label, {
+        active,
+        accent: InkColor.cinnabar,
+        textHex: InkText.strong,
+        fontSize: 13,
+        onClick: () => {
+          if (this.artifactSubTab === st.key) return
+          this.artifactSubTab = st.key
+          SoundFX.bowSnap(0.2)
+          this.renderArtifactShowcaseAndTabs(equip, detail)
+        }
+      })
+      this.detailContainer!.add(btn)
     })
-    const sDesc = inkText(this, infoLeft + 12, skillY + 26, skillDesc, {
-      size: 12,
-      color: InkText.ink,
-      wrapWidth: infoW - 22,
-      lineSpacing: 2,
-      originX: 0,
-      originY: 0
-    })
-    this.detailContainer.add([sG, sTitle, sDesc])
 
-    // ===== Band 2：下方黄金双栏工坊（y = 152 .. 560，高 408px） =====
-    const bodyY = 152
-    const bodyH = h - bodyY - 14 // 410px
-    const leftW = 344
-    const colGap = 14
-    const rightW = contentW - leftW - colGap // 370px
-    const rightX = pad + leftW + colGap
+    if (this.artifactSubTab === 'stats') {
+      this.renderArtifactStatsSubTab(equip, rightLeft, rightW, 64)
+    } else {
+      this.renderArtifactResonanceSubTab(
+        equip,
+        detail,
+        samePal,
+        synPal,
+        sameGem,
+        generatingGem,
+        rightLeft,
+        rightW,
+        64,
+        h - 16
+      )
+    }
+    void pad
+  }
 
-    // --- 2A. 左子栏：五大基础属性洗练 ---
-    const lG = this.add.graphics()
-    lG.fillStyle(InkColor.paperDeep, 0.5)
-    lG.fillRoundedRect(pad, bodyY, leftW, bodyH, 6)
-    lG.lineStyle(1.1, InkColor.inkFaint, 0.42)
-    lG.strokeRoundedRect(pad, bodyY, leftW, bodyH, 6)
-    lG.fillStyle(InkColor.paperDeep, 0.92)
-    lG.fillRoundedRect(pad + 1, bodyY + 1, leftW - 2, 34, { tl: 6, tr: 6, bl: 0, br: 0 })
-    lG.lineStyle(1, InkColor.inkFaint, 0.25)
-    lG.lineBetween(pad + 1, bodyY + 35, pad + leftW - 1, bodyY + 35)
-    this.detailContainer.add(lG)
+  /**
+   * 右子页一：五大基础属性洗练（去繁减框，大字号 14px/18px，纵列工整，零发虚）
+   */
+  private renderArtifactStatsSubTab(
+    equip: EquipmentInstance,
+    leftX: number,
+    width: number,
+    startY: number
+  ): void {
+    if (!this.detailContainer) return
 
     this.detailContainer.add(
-      inkText(this, pad + 12, bodyY + 18, '◆ 五大基础属性洗练', {
+      inkText(this, leftX + 2, startY + 10, '◆ 五大基础属性 · 局外增益 ≤ +50%', {
         size: 13,
-        color: InkText.strong,
+        color: '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
       })
     )
     this.detailContainer.add(
-      inkText(this, pad + leftW - 12, bodyY + 18, `每次 10 玄铁`, {
+      inkText(this, leftX + width - 2, startY + 10, '单次消耗 10 百炼铁', {
         size: 12,
-        color: InkText.faint,
+        color: '#78520e',
         bold: true,
         originX: 1,
         originY: 0.5
       })
     )
 
+    const sep = this.add.graphics()
+    sep.lineStyle(1, InkColor.inkFaint, 0.22)
+    sep.lineBetween(leftX, startY + 25, leftX + width, startY + 25)
+    this.detailContainer.add(sep)
+
     const statAffixes = this.equipmentManager.ensureArtifactStatAffixes(equip)
-    const statRowH = 66
-    const statGap = 7
-    const statStartY = bodyY + 42
+    const rowH = 80
+    const rowGap = 11
+    const rowStartY = startY + 36
 
     statAffixes.forEach((affix, idx) => {
-      const ry = statStartY + idx * (statRowH + statGap)
+      const ry = rowStartY + idx * (rowH + rowGap)
       const pct = getAffixPercentile(affix)
       const isHigh = pct >= 0.8
       const isMid = pct >= 0.5 && pct < 0.8
       const qualityTag = getGemAffixQualityTag(pct)
 
-      const rowW = leftW - 16
-      const rowX = pad + 8
       const rG = this.add.graphics()
-      rG.fillStyle(0xfbf7ee, 0.96)
-      rG.fillRoundedRect(rowX, ry, rowW, statRowH, 5)
-      rG.lineStyle(1, isHigh ? InkColor.cinnabar : InkColor.inkFaint, isHigh ? 0.78 : 0.38)
-      rG.strokeRoundedRect(rowX, ry, rowW, statRowH, 5)
-      rG.fillStyle(qualityTag.fill, 0.92)
-      rG.fillRoundedRect(rowX, ry, 4, statRowH, { tl: 5, bl: 5, tr: 0, br: 0 })
+      rG.fillStyle(0xfcf9f2, 0.98)
+      rG.fillRoundedRect(leftX, ry, width, rowH, 6)
+      rG.lineStyle(1.1, isHigh ? InkColor.cinnabar : InkColor.inkFaint, isHigh ? 0.72 : 0.34)
+      rG.strokeRoundedRect(leftX, ry, width, rowH, 6)
+      rG.fillStyle(qualityTag.fill, 0.94)
+      rG.fillRoundedRect(leftX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
       this.detailContainer!.add(rG)
 
       const valStr = `+${(affix.value * 100).toFixed(1)}%`
-      const rangeStr = `${(affix.min * 100).toFixed(0)}%~${(affix.max * 100).toFixed(0)}%`
+      const rangeStr = `${(affix.min * 100).toFixed(0)}% ~ ${(affix.max * 100).toFixed(0)}%`
 
-      const statNameTxt = inkText(this, rowX + 12, ry + 20, GEM_STAT_LABELS[affix.stat], {
-        size: 13,
-        color: InkText.strong,
+      // 纵列严格对齐：属性名(16) | 数值(96) | 高对比品相胶囊(178)
+      const statNameTxt = inkText(this, leftX + 16, ry + 25, GEM_STAT_LABELS[affix.stat], {
+        size: 14,
+        color: '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
       })
-      const statValTxt = inkText(this, rowX + 76, ry + 20, valStr, {
-        size: 15,
-        color: isHigh ? InkText.cinnabar : isMid ? '#825f12' : InkText.strong,
+      const statValTxt = inkText(this, leftX + 96, ry + 25, valStr, {
+        size: 17,
+        variant: 'body',
+        color: isHigh ? InkText.cinnabar : isMid ? '#78520e' : '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      // 品质标签小牌（5行严格纵列对齐，视觉工整利落）
-      const qLeft = rowX + 144
-      const qTxt = inkText(this, qLeft + 6, ry + 20, qualityTag.text, {
+      const qLeft = leftX + 178
+      const qTxt = inkText(this, qLeft + 8, ry + 25, qualityTag.text, {
         size: 12,
         color: qualityTag.color,
         bold: true,
         originX: 0,
         originY: 0.5
       })
-      const qW = Math.round(qTxt.width + 12)
-      rG.fillStyle(InkColor.paperDeep, 0.82)
-      rG.fillRoundedRect(qLeft, ry + 11, qW, 18, 3)
+      const qW = Math.round(qTxt.width + 16)
+      rG.fillStyle(0xf2ede0, 0.98)
+      rG.fillRoundedRect(qLeft, ry + 15, qW, 20, 4)
+      rG.lineStyle(0.8, qualityTag.fill, 0.4)
+      rG.strokeRoundedRect(qLeft, ry + 15, qW, 20, 4)
 
-      // 进度条 + 区间文字
-      drawAffixPercentileBar(this, this.detailContainer!, rowX + 12, ry + 45, 152, 7, pct, qualityTag.fill)
-      const rangeTxt = inkText(this, rowX + 172, ry + 45, rangeStr, {
-        size: 12,
-        color: InkText.faint,
+      // 下行：宽幅分位进度条 + 清晰上下限区间
+      drawAffixPercentileBar(
+        this,
+        this.detailContainer!,
+        leftX + 16,
+        ry + 56,
+        204,
+        8,
+        pct,
+        qualityTag.fill
+      )
+      const rangeTxt = inkText(this, leftX + 230, ry + 56, rangeStr, {
+        size: 13,
+        color: '#383228',
+        bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      // 右侧精炼洗练按钮
+      // 右侧洗练按钮
       const reforgeBtn = this.createStyledPillButton(
-        rowX + rowW - 38,
-        ry + Math.round(statRowH / 2),
-        64,
-        30,
+        leftX + width - 46,
+        ry + Math.round(rowH / 2),
+        74,
+        34,
         '洗练',
         {
           active: false,
           accent: InkColor.cinnabar,
           textHex: InkText.cinnabar,
+          fontSize: 13,
           onClick: () => {
             const res = this.equipmentManager.previewReforgeArtifactStat(equip.instanceId, idx)
             if (!res.success || !res.oldAffix || !res.newAffix) {
@@ -1578,198 +1951,233 @@ export default class EquipmentScene extends Phaser.Scene {
 
       this.detailContainer!.add([statNameTxt, statValTxt, qTxt, rangeTxt, reforgeBtn])
     })
+  }
 
-    // --- 2B. 右子栏：双槽灵石阶位预览（单阶直读，零斜杠堆叠） + 5★终极大招宝匣 ---
-    const rHeaderG = this.add.graphics()
-    rHeaderG.fillStyle(InkColor.paperDeep, 0.92)
-    rHeaderG.fillRoundedRect(rightX, bodyY, rightW, 34, 5)
-    rHeaderG.lineStyle(1, InkColor.inkFaint, 0.38)
-    rHeaderG.strokeRoundedRect(rightX, bodyY, rightW, 34, 5)
-    this.detailContainer.add(rHeaderG)
+  /**
+   * 右子页二：进化战法 + Lv.1~5 双槽单阶共鸣 + 5★ 终极大招金朱宝匣
+   */
+  private renderArtifactResonanceSubTab(
+    equip: EquipmentInstance,
+    detail: any,
+    samePal: (typeof WUXING_PALETTE)[WuXing],
+    synPal: (typeof WUXING_PALETTE)[WuXing],
+    sameGem: Gem | null,
+    generatingGem: Gem | null,
+    leftX: number,
+    width: number,
+    startY: number,
+    bottomY: number
+  ): void {
+    if (!this.detailContainer) return
+    const resCfg = detail.exclusiveResonance
+    const lv = this.previewGemLevel
 
+    // 1. 神兵进化战法卡（高 108px，13px 高清正文）
+    const skillH = 108
+    const sG = this.add.graphics()
+    sG.fillStyle(0xfcf9f2, 0.98)
+    sG.fillRoundedRect(leftX, startY, width, skillH, 6)
+    sG.lineStyle(1.1, InkColor.cinnabar, 0.52)
+    sG.strokeRoundedRect(leftX, startY, width, skillH, 6)
+    sG.fillStyle(InkColor.cinnabar, 0.94)
+    sG.fillRoundedRect(leftX, startY, 4, skillH, { tl: 6, bl: 6, tr: 0, br: 0 })
+    this.detailContainer.add(sG)
+
+    const skillName = resCfg?.hiddenSkillName || '《本命神兵技》'
+    const skillDesc =
+      resCfg?.evolvedSkillDesc || detail.description || '佩带后强化本命主动战法形态与威力'
     this.detailContainer.add(
-      inkText(this, rightX + 10, bodyY + 17, '◆ 双槽灵石预览', {
+      inkText(this, leftX + 14, startY + 18, `◆ 神兵进化战法 · ${skillName}`, {
         size: 13,
-        color: InkText.strong,
+        color: InkText.cinnabar,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    this.detailContainer.add(
+      inkText(this, leftX + 14, startY + 34, skillDesc, {
+        size: 13,
+        color: '#221e18',
+        bold: false,
+        wrapWidth: width - 26,
+        lineSpacing: 3,
+        originX: 0,
+        originY: 0
+      })
+    )
+
+    // 2. Lv.1 ~ Lv.5 阶位游标栏
+    const barY = startY + skillH + 22
+    this.detailContainer.add(
+      inkText(this, leftX + 2, barY, '◆ 灵石阶位预览', {
+        size: 13,
+        color: '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
       })
     )
 
-    // Lv.1 ~ Lv.5 阶位步进按钮
-    const lvBtnW = 36
-    const lvGap = 4
-    const lvStartX = rightX + rightW - 8 - (5 * lvBtnW + 4 * lvGap)
+    const lvBtnW = 46
+    const lvGap = 5
+    const lvStartX = leftX + width - (5 * lvBtnW + 4 * lvGap)
     for (let tier = 1; tier <= 5; tier++) {
       const isCur = tier === lv
       const bx = Math.round(lvStartX + (tier - 1) * (lvBtnW + lvGap) + lvBtnW / 2)
-      const lvBtn = this.createStyledPillButton(bx, bodyY + 17, lvBtnW, 22, `Lv.${tier}`, {
+      const lvBtn = this.createStyledPillButton(bx, barY, lvBtnW, 26, `Lv.${tier}`, {
         active: isCur,
         accent: InkColor.cinnabar,
-        textHex: InkText.strong,
+        textHex: '#1f1b16',
+        fontSize: 12,
         onClick: () => {
           if (this.previewGemLevel !== tier) {
             this.previewGemLevel = tier as 1 | 2 | 3 | 4 | 5
             SoundFX.bowSnap(0.22)
-            this.updateDetailPanel(equip)
+            this.renderArtifactShowcaseAndTabs(equip, detail)
           }
         }
       })
       this.detailContainer.add(lvBtn)
     }
 
-    // 双槽卡片：优先展示清晰直读的单阶文案 sameLevelDescs[lv] / generatingLevelDescs[lv]
-    const sameSingleDesc =
+    // 3. 双槽共鸣单阶直读卡片（13px 高清正文）
+    const sameDesc =
       resCfg?.sameLevelDescs?.[lv] ||
       this.highlightPreviewTierInDesc(
         resCfg?.sameEffectDesc || '强化本系基础元素状态持续与威力',
         lv
       )
-    const synSingleDesc =
+    const synDesc =
       resCfg?.generatingLevelDescs?.[lv] ||
       this.highlightPreviewTierInDesc(
         resCfg?.generatingEffectDesc || '强化跨属性五行相生反应机制',
         lv
       )
 
-    const slotCards = [
+    const slots = [
       {
         pal: samePal,
-        slotTag: '2★ 同源槽',
-        reqTag: sameGem ? `已嵌 Lv.${sameGem.level}` : `${samePal.char}系灵石`,
-        isSocketed: Boolean(sameGem),
-        title: (resCfg?.sameEffectTitle || '同源强化').replace(/^【|】$/g, ''),
-        desc: sameSingleDesc
+        title: `2★ 同源槽 · ${(resCfg?.sameEffectTitle || '同源强化').replace(/^【|】$/g, '')}`,
+        status: sameGem ? `已嵌 Lv.${sameGem.level}` : `预览 Lv.${lv}`,
+        socketed: Boolean(sameGem),
+        desc: sameDesc
       },
       {
         pal: synPal,
-        slotTag: '4★ 相生槽',
-        reqTag: generatingGem
-          ? `已嵌 Lv.${generatingGem.level}`
-          : `${synPal.char}生${samePal.char}`,
-        isSocketed: Boolean(generatingGem),
-        title: (resCfg?.generatingEffectTitle || '相生质变').replace(/^【|】$/g, ''),
-        desc: synSingleDesc
+        title: `4★ 相生槽 · ${(resCfg?.generatingEffectTitle || '相生质变').replace(/^【|】$/g, '')}`,
+        status: generatingGem ? `已嵌 Lv.${generatingGem.level}` : `预览 Lv.${lv}`,
+        socketed: Boolean(generatingGem),
+        desc: synDesc
       }
     ]
 
-    const slotCardH = 104
-    const slotGap = 8
-    slotCards.forEach((sc, i) => {
-      const cy = bodyY + 42 + i * (slotCardH + slotGap)
+    const slotStartY = barY + 20
+    const slotH = 102
+    const slotGap = 10
+    slots.forEach((sl, idx) => {
+      const sy = slotStartY + idx * (slotH + slotGap)
       const cG = this.add.graphics()
-      cG.fillStyle(0xfbf7ee, 0.96)
-      cG.fillRoundedRect(rightX, cy, rightW, slotCardH, 5)
-      cG.lineStyle(1.2, sc.pal.border, 0.68)
-      cG.strokeRoundedRect(rightX, cy, rightW, slotCardH, 5)
-      cG.fillStyle(sc.pal.color, 0.94)
-      cG.fillRoundedRect(rightX, cy, 4, slotCardH, { tl: 5, bl: 5, tr: 0, br: 0 })
-
-      // 顶部淡染题头条
-      cG.fillStyle(sc.pal.fill, 0.72)
-      cG.fillRoundedRect(rightX + 4, cy + 1, rightW - 5, 28, { tl: 0, tr: 5, bl: 0, br: 0 })
-      cG.fillStyle(sc.pal.color, 0.95)
-      cG.fillCircle(rightX + 20, cy + 15, 9.5)
+      cG.fillStyle(0xfcf9f2, 0.98)
+      cG.fillRoundedRect(leftX, sy, width, slotH, 6)
+      cG.lineStyle(1.1, sl.pal.border, 0.62)
+      cG.strokeRoundedRect(leftX, sy, width, slotH, 6)
+      cG.fillStyle(sl.pal.color, 0.94)
+      cG.fillRoundedRect(leftX, sy, 4, slotH, { tl: 6, bl: 6, tr: 0, br: 0 })
       this.detailContainer!.add(cG)
 
-      const sealC = inkText(this, rightX + 20, cy + 15, sc.pal.char, {
-        size: 12,
-        color: '#fbf7ee',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-      const tTitle = inkText(this, rightX + 34, cy + 15, `${sc.slotTag} · ${sc.title}`, {
-        size: 13,
-        color: sc.pal.hex,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const tReq = inkText(this, rightX + rightW - 10, cy + 15, sc.reqTag, {
-        size: 12,
-        color: sc.isSocketed ? InkText.cinnabar : InkText.faint,
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-      const tDesc = inkText(this, rightX + 12, cy + 36, sc.desc, {
-        size: 12,
-        color: InkText.ink,
-        wrapWidth: rightW - 22,
-        lineSpacing: 3,
-        originX: 0,
-        originY: 0
-      })
-
-      this.detailContainer!.add([sealC, tTitle, tReq, tDesc])
+      this.detailContainer!.add(
+        inkText(this, leftX + 14, sy + 18, sl.title, {
+          size: 13,
+          color: sl.pal.hex,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      this.detailContainer!.add(
+        inkText(this, leftX + width - 12, sy + 18, sl.status, {
+          size: 12,
+          color: sl.socketed ? InkText.cinnabar : '#484236',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+      )
+      this.detailContainer!.add(
+        inkText(this, leftX + 14, sy + 34, sl.desc, {
+          size: 13,
+          color: '#221e18',
+          bold: false,
+          wrapWidth: width - 26,
+          lineSpacing: 3,
+          originX: 0,
+          originY: 0
+        })
+      )
     })
 
-    // 5★ 终极大招金朱宝匣（随 Lv.5 游标点亮）
-    const ultY = bodyY + 42 + 2 * (slotCardH + slotGap)
-    const ultH = bodyY + bodyH - ultY // ~144px
+    // 4. 底部：5★ 圣兽终极大招金朱宝匣
+    const ultY = slotStartY + 2 * (slotH + slotGap)
+    const ultH = Math.max(114, bottomY - ultY)
     const isLv5Active = lv === 5
 
     const uG = this.add.graphics()
-    uG.fillStyle(isLv5Active ? 0xf6eedc : 0xf2ecdf, 0.96)
-    uG.fillRoundedRect(rightX, ultY, rightW, ultH, 6)
-    uG.lineStyle(isLv5Active ? 1.8 : 1.2, isLv5Active ? 0xa88228 : InkColor.inkFaint, isLv5Active ? 0.95 : 0.5)
-    uG.strokeRoundedRect(rightX, ultY, rightW, ultH, 6)
-
-    // 顶部朱金丝带
-    uG.fillStyle(isLv5Active ? InkColor.cinnabar : InkColor.paperDeep, 0.95)
-    uG.fillRoundedRect(rightX + 1, ultY + 1, rightW - 2, 28, { tl: 5, tr: 5, bl: 0, br: 0 })
-    drawCornerBrackets(
-      uG,
-      rightX + 4,
-      ultY + 32,
-      rightW - 8,
-      ultH - 36,
-      7,
+    uG.fillStyle(isLv5Active ? 0xf8f0dc : 0xf4efe4, 0.98)
+    uG.fillRoundedRect(leftX, ultY, width, ultH, 6)
+    uG.lineStyle(
+      isLv5Active ? 1.8 : 1.1,
       isLv5Active ? 0xa88228 : InkColor.inkFaint,
-      isLv5Active ? 0.65 : 0.3
+      isLv5Active ? 0.95 : 0.48
     )
+    uG.strokeRoundedRect(leftX, ultY, width, ultH, 6)
+    uG.fillStyle(isLv5Active ? InkColor.cinnabar : 0xe5ddca, 0.96)
+    uG.fillRoundedRect(leftX + 1, ultY + 1, width - 2, 28, { tl: 5, tr: 5, bl: 0, br: 0 })
     this.detailContainer.add(uG)
 
     const ultName = resCfg?.ultimateName || resCfg?.hiddenSkillName || '《圣兽法相》'
-    const ultTitle = inkText(this, rightX + 10, ultY + 15, `◆ 5★ 终极大招 · ${ultName}`, {
-      size: 13,
-      color: isLv5Active ? '#fbf7ee' : InkText.strong,
-      bold: true,
-      originX: 0,
-      originY: 0.5
-    })
-    const ultCond = inkText(
-      this,
-      rightX + rightW - 10,
-      ultY + 15,
-      isLv5Active ? '双 Lv.5 觉醒' : '双槽 Lv.5 解锁',
-      {
-        size: 12,
-        color: isLv5Active ? '#f7dfa0' : InkText.cinnabar,
+    this.detailContainer.add(
+      inkText(this, leftX + 12, ultY + 15, `◆ 5★ 终极大招 · ${ultName}`, {
+        size: 13,
+        color: isLv5Active ? '#fbf7ee' : '#1f1b16',
         bold: true,
-        originX: 1,
+        originX: 0,
         originY: 0.5
-      }
+      })
+    )
+    this.detailContainer.add(
+      inkText(
+        this,
+        leftX + width - 12,
+        ultY + 15,
+        isLv5Active ? '双 Lv.5 觉醒' : '双槽 Lv.5 解锁',
+        {
+          size: 12,
+          color: isLv5Active ? '#f7dfa0' : InkText.cinnabar,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        }
+      )
     )
 
     const ultDescClean = (resCfg?.ultimateDesc || '召唤五行圣兽法相降临战场')
       .replace(/^🐉?\s*【[^】]+】\s*/, '')
       .trim()
-    const ultDesc = inkText(this, rightX + 12, ultY + 38, ultDescClean, {
-      size: 12,
-      color: isLv5Active ? InkText.strong : InkText.wash,
-      wrapWidth: rightW - 24,
-      lineSpacing: 3,
-      originX: 0,
-      originY: 0
-    })
-
-    this.detailContainer.add([ultTitle, ultCond, ultDesc])
+    this.detailContainer.add(
+      inkText(this, leftX + 12, ultY + 35, ultDescClean, {
+        size: 13,
+        color: '#1f1b16',
+        bold: false,
+        wrapWidth: width - 24,
+        lineSpacing: 3,
+        originX: 0,
+        originY: 0
+      })
+    )
   }
 
-  // ==================== 5. 右栏模式 B：五行灵石详页（充实无空白 · 适配神兵速览 + 快捷升阶） ====================
+  // ==================== 5. 右栏模式 B：五行灵石详页（高清正文 + 减框留白 + 一键直达共鸣） ====================
 
   private showGemDetail(gem: Gem): void {
     const pal = WUXING_PALETTE[gem.wuXing]
@@ -1778,31 +2186,32 @@ export default class EquipmentScene extends Phaser.Scene {
     const { h, pad, contentW } = this.resetDetailPanelFrame(pal.color)
     if (!this.detailContainer) return
 
-    // ===== Band 1：灵石名号横幅 + 总属性摘要（y = 14 .. 134） =====
-    const headY = 14
-    const headH = 118
+    // ===== Band 1：灵石名号横幅 + 总属性摘要 =====
+    const headY = 16
+    const headH = 114
     const hG = this.add.graphics()
-    hG.fillStyle(pal.fill, 0.52)
+    hG.fillStyle(0xfcf9f2, 0.98)
     hG.fillRoundedRect(pad, headY, contentW, headH, 6)
     hG.lineStyle(1.1, pal.border, 0.52)
     hG.strokeRoundedRect(pad, headY, contentW, headH, 6)
 
     // 灵石图标底座
-    hG.fillStyle(0xfbf7ee, 0.96)
-    hG.fillRoundedRect(pad + 14, headY + 12, 56, 56, 6)
-    hG.lineStyle(1.4, pal.border, 0.85)
-    hG.strokeRoundedRect(pad + 14, headY + 12, 56, 56, 6)
+    hG.fillStyle(pal.fill, 0.6)
+    hG.fillRoundedRect(pad + 14, headY + 12, 54, 54, 6)
+    hG.lineStyle(1.3, pal.border, 0.85)
+    hG.strokeRoundedRect(pad + 14, headY + 12, 54, 54, 6)
     this.detailContainer.add(hG)
 
     const iconKey = `gem_icon_${gem.wuXing}_${gem.level}`
     if (this.textures.exists(iconKey)) {
-      this.detailContainer.add(this.add.image(pad + 42, headY + 40, iconKey).setScale(1.02))
+      this.detailContainer.add(this.add.image(pad + 41, headY + 39, iconKey).setScale(1.0))
     }
 
     const rarityLabel = GEM_RARITY_LABELS[gem.level] || `Lv.${gem.level}`
     this.detailContainer.add(
-      inkText(this, pad + 82, headY + 26, `${getGemName(gem)}  ·  Lv.${gem.level}`, {
-        size: 20,
+      inkText(this, pad + 82, headY + 25, `${getGemName(gem)}  ·  Lv.${gem.level}`, {
+        size: 21,
+        variant: 'calligraphy',
         color: gem.level === 5 ? InkText.cinnabar : InkText.strong,
         bold: true,
         originX: 0,
@@ -1813,10 +2222,10 @@ export default class EquipmentScene extends Phaser.Scene {
       inkText(
         this,
         pad + 82,
-        headY + 52,
+        headY + 51,
         `${pal.char}系灵石 · ${rarityLabel}   |   综合品相：${quality.label}`,
         {
-          size: 12,
+          size: 13,
           color: quality.color,
           bold: true,
           originX: 0,
@@ -1825,15 +2234,14 @@ export default class EquipmentScene extends Phaser.Scene {
       )
     )
 
-    // 右上角嵌石状态 + 分解灵砂按钮
     const statusStr = socketLoc
       ? `已嵌于《${socketLoc.artifactName}》${socketLoc.slotLabel}`
-      : '闲置（前往武将页镶嵌）'
+      : '闲置（可在神兵展台直接镶嵌）'
     const rightEdge = pad + contentW - 14
     if (gem.level < 5) {
       const salvageBtn = this.createStyledPillButton(
         rightEdge - 66,
-        headY + 38,
+        headY + 36,
         132,
         28,
         `分解灵砂 (+${gem.level * 15})`,
@@ -1841,6 +2249,7 @@ export default class EquipmentScene extends Phaser.Scene {
           active: false,
           accent: socketLoc ? InkColor.inkFaint : InkColor.cinnabar,
           textHex: socketLoc ? InkText.faint : InkText.cinnabar,
+          fontSize: 12,
           onClick: () => {
             const res = this.equipmentManager.salvageGemToDust(gem.id)
             this.showMessage(res.message)
@@ -1859,20 +2268,20 @@ export default class EquipmentScene extends Phaser.Scene {
       )
       this.detailContainer.add(salvageBtn)
       this.detailContainer.add(
-        inkText(this, rightEdge - 144, headY + 38, statusStr, {
+        inkText(this, rightEdge - 144, headY + 36, statusStr, {
           size: 12,
-          color: socketLoc ? InkText.cinnabar : InkText.faint,
-          bold: Boolean(socketLoc),
+          color: socketLoc ? InkText.cinnabar : '#3d362c',
+          bold: true,
           originX: 1,
           originY: 0.5
         })
       )
     } else {
       this.detailContainer.add(
-        inkText(this, rightEdge, headY + 38, statusStr, {
+        inkText(this, rightEdge, headY + 36, statusStr, {
           size: 12,
-          color: socketLoc ? InkText.cinnabar : InkText.faint,
-          bold: Boolean(socketLoc),
+          color: socketLoc ? InkText.cinnabar : '#3d362c',
+          bold: true,
           originX: 1,
           originY: 0.5
         })
@@ -1880,17 +2289,15 @@ export default class EquipmentScene extends Phaser.Scene {
     }
 
     // 总属性摘要条
-    const sumY = headY + 78
+    const sumY = headY + 76
     const sumG = this.add.graphics()
-    sumG.fillStyle(0xfbf7ee, 0.94)
-    sumG.fillRoundedRect(pad + 14, sumY, contentW - 28, 30, 4)
-    sumG.lineStyle(1, pal.border, 0.4)
-    sumG.strokeRoundedRect(pad + 14, sumY, contentW - 28, 30, 4)
+    sumG.fillStyle(0xf3eee1, 0.95)
+    sumG.fillRoundedRect(pad + 14, sumY, contentW - 28, 28, 4)
     this.detailContainer.add(sumG)
 
     this.detailContainer.add(
-      inkText(this, pad + 24, sumY + 15, '◆ 灵石总属性', {
-        size: 12,
+      inkText(this, pad + 24, sumY + 14, '◆ 灵石总属性', {
+        size: 13,
         color: pal.hex,
         bold: true,
         originX: 0,
@@ -1903,29 +2310,31 @@ export default class EquipmentScene extends Phaser.Scene {
     for (const af of affixes) {
       statTotals.set(af.stat, (statTotals.get(af.stat) || 0) + af.value)
     }
-    let sx = pad + 118
+    let sx = pad + 124
     for (const [stat, val] of statTotals.entries()) {
       const chipTxt = inkText(
         this,
         0,
-        sumY + 15,
+        sumY + 14,
         `${GEM_STAT_LABELS[stat]} +${(val * 100).toFixed(1)}%`,
-        { size: 12, color: InkText.strong, bold: true, originX: 0.5, originY: 0.5 }
+        { size: 13, color: '#1f1b16', bold: true, originX: 0.5, originY: 0.5 }
       )
-      const cw = Math.round(chipTxt.width + 16)
+      const cw = Math.round(chipTxt.width + 18)
       chipTxt.setX(Math.round(sx + cw / 2))
-      sumG.fillStyle(pal.fill, 0.9)
-      sumG.fillRoundedRect(sx, sumY + 5, cw, 20, 3)
+      sumG.fillStyle(0xfcf9f2, 0.98)
+      sumG.fillRoundedRect(sx, sumY + 4, cw, 20, 3)
+      sumG.lineStyle(0.8, pal.border, 0.45)
+      sumG.strokeRoundedRect(sx, sumY + 4, cw, 20, 3)
       this.detailContainer.add(chipTxt)
       sx += cw + 8
     }
 
-    // ===== Band 2：基础词条淬炼区（y = 144 .. 318） =====
+    // ===== Band 2：词条淬炼区 =====
     const secY = 144
     this.detailContainer.add(
       inkText(this, pad, secY + 12, '◆ 灵石词条与灵砂淬炼（固定 2 条基础属性）', {
         size: 14,
-        color: InkText.strong,
+        color: '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
@@ -1936,12 +2345,13 @@ export default class EquipmentScene extends Phaser.Scene {
         pad + contentW - 72,
         secY + 12,
         144,
-        24,
+        26,
         'Lv.1~5 属性区间表 ▸',
         {
           active: false,
           accent: InkColor.cinnabar,
           textHex: InkText.cinnabar,
+          fontSize: 12,
           onClick: () => {
             SoundFX.bowSnap(0.2)
             this.showGemStatRangesDialog(gem)
@@ -1950,7 +2360,7 @@ export default class EquipmentScene extends Phaser.Scene {
       )
     )
 
-    const rowStartY = secY + 32
+    const rowStartY = secY + 34
     const rowH = 66
     const rowGap = 8
     for (let idx = 0; idx < 2; idx++) {
@@ -1963,11 +2373,11 @@ export default class EquipmentScene extends Phaser.Scene {
       const qTag = getGemAffixQualityTag(pct)
 
       const rG = this.add.graphics()
-      rG.fillStyle(0xfbf7ee, 0.96)
+      rG.fillStyle(0xfcf9f2, 0.98)
       rG.fillRoundedRect(pad, ry, contentW, rowH, 5)
-      rG.lineStyle(1.1, isHigh ? InkColor.cinnabar : InkColor.inkFaint, isHigh ? 0.78 : 0.4)
+      rG.lineStyle(1.1, isHigh ? InkColor.cinnabar : InkColor.inkFaint, isHigh ? 0.72 : 0.36)
       rG.strokeRoundedRect(pad, ry, contentW, rowH, 5)
-      rG.fillStyle(isHigh ? InkColor.cinnabar : pal.color, 0.92)
+      rG.fillStyle(isHigh ? InkColor.cinnabar : pal.color, 0.94)
       rG.fillRoundedRect(pad, ry, 4, rowH, { tl: 5, bl: 5, tr: 0, br: 0 })
       this.detailContainer.add(rG)
 
@@ -1975,8 +2385,9 @@ export default class EquipmentScene extends Phaser.Scene {
       const rangeStr = `区间 ${(affix.min * 100).toFixed(1)}% ~ ${(affix.max * 100).toFixed(1)}%`
 
       const sTxt = inkText(this, pad + 18, ry + 22, `${GEM_STAT_LABELS[affix.stat]}  ${valStr}`, {
-        size: 15,
-        color: isHigh ? InkText.cinnabar : InkText.strong,
+        size: 16,
+        variant: 'body',
+        color: isHigh ? InkText.cinnabar : '#1f1b16',
         bold: true,
         originX: 0,
         originY: 0.5
@@ -1989,7 +2400,16 @@ export default class EquipmentScene extends Phaser.Scene {
         originY: 0.5
       })
 
-      drawAffixPercentileBar(this, this.detailContainer, pad + 260, ry + 33, 286, 8, pct, qTag.fill)
+      drawAffixPercentileBar(
+        this,
+        this.detailContainer,
+        pad + 266,
+        ry + 33,
+        280,
+        8,
+        pct,
+        qTag.fill
+      )
 
       const reforgeBtn = this.createStyledPillButton(
         pad + contentW - 66,
@@ -2001,6 +2421,7 @@ export default class EquipmentScene extends Phaser.Scene {
           active: false,
           accent: InkColor.cinnabar,
           textHex: InkText.cinnabar,
+          fontSize: 12,
           onClick: () => {
             const res = this.equipmentManager.previewReforgeGemAffix(gem.id, idx)
             if (!res.success || !res.oldAffix || !res.newAffix) {
@@ -2017,15 +2438,15 @@ export default class EquipmentScene extends Phaser.Scene {
       this.detailContainer.add([sTxt, rTxt, reforgeBtn])
     }
 
-    // ===== Band 3：适配本命神兵共鸣速览（y = 330 .. 492，彻底消除旧版大面积空白） =====
-    const adaptSecY = 330
+    // ===== Band 3：适配本命神兵共鸣速览 =====
+    const adaptSecY = 332
     this.detailContainer.add(
       inkText(
         this,
         pad,
         adaptSecY + 10,
         `◆ 适配本命神兵 · Lv.${gem.level} 镶嵌共鸣效果`,
-        { size: 14, color: InkText.strong, bold: true, originX: 0, originY: 0.5 }
+        { size: 14, color: '#1f1b16', bold: true, originX: 0, originY: 0.5 }
       )
     )
 
@@ -2067,9 +2488,9 @@ export default class EquipmentScene extends Phaser.Scene {
 
     adaptItems.forEach((ac) => {
       const cG = this.add.graphics()
-      cG.fillStyle(0xfbf7ee, 0.96)
+      cG.fillStyle(0xfcf9f2, 0.98)
       cG.fillRoundedRect(ac.x, adaptY, cardW, adaptH, 5)
-      cG.lineStyle(1.2, ac.pal.border, 0.62)
+      cG.lineStyle(1.1, ac.pal.border, 0.6)
       cG.strokeRoundedRect(ac.x, adaptY, cardW, adaptH, 5)
       cG.fillStyle(ac.pal.color, 0.94)
       cG.fillRoundedRect(ac.x, adaptY, cardW, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
@@ -2090,7 +2511,7 @@ export default class EquipmentScene extends Phaser.Scene {
       this.detailContainer!.add(
         inkText(this, ac.x + 12, adaptY + 39, `《${artName}》 · ${heroName}`, {
           size: 14,
-          color: InkText.strong,
+          color: '#1f1b16',
           bold: true,
           originX: 0,
           originY: 0.5
@@ -2099,11 +2520,12 @@ export default class EquipmentScene extends Phaser.Scene {
 
       const cleanDesc = ac.desc.replace(/\n/g, ' ').trim()
       this.detailContainer!.add(
-        inkText(this, ac.x + 12, adaptY + 56, cleanDesc, {
-          size: 12,
-          color: InkText.ink,
+        inkText(this, ac.x + 12, adaptY + 55, cleanDesc, {
+          size: 13,
+          color: '#1f1b16',
+          bold: false,
           wrapWidth: cardW - 24,
-          lineSpacing: 2,
+          lineSpacing: 3,
           originX: 0,
           originY: 0
         })
@@ -2120,6 +2542,7 @@ export default class EquipmentScene extends Phaser.Scene {
             active: false,
             accent: ac.pal.color,
             textHex: ac.pal.hex,
+            fontSize: 12,
             onClick: () => {
               const inst = this.equipmentManager
                 .getOwnedEquipment()
@@ -2127,10 +2550,11 @@ export default class EquipmentScene extends Phaser.Scene {
               if (inst) {
                 SoundFX.bowSnap(0.22)
                 this.currentTab = 'artifact'
+                this.artifactSubTab = 'resonance'
                 this.previewGemLevel = gem.level as 1 | 2 | 3 | 4 | 5
                 this.selectEquipment(inst, false)
               } else {
-                this.showMessage(`尚未铸成《${ac.artifact!.name}》，可前往【蒲元铸剑】查看`)
+                this.showMessage(`尚未铸成《${ac.artifact!.name}》，可前往【蒲元熔炉】查看`)
               }
             }
           }
@@ -2139,28 +2563,37 @@ export default class EquipmentScene extends Phaser.Scene {
       }
     })
 
-    // ===== Band 4：底部三才升阶快捷条（y = 504 .. 558） =====
-    const footY = h - 68
+    // ===== Band 4：底部三才升阶快捷条 =====
+    const footY = h - 66
     const footH = 52
     const fG = this.add.graphics()
-    fG.fillStyle(InkColor.paperDeep, 0.78)
+    fG.fillStyle(0xefe9db, 0.92)
     fG.fillRoundedRect(pad, footY, contentW, footH, 5)
     fG.lineStyle(1, 0x9c7b38, 0.45)
     fG.strokeRoundedRect(pad, footY, contentW, footH, 5)
     this.detailContainer.add(fG)
 
     if (gem.level < 5) {
-      const samePoolCount = this.equipmentManager.getGemCountByWuXingAndLevel(gem.wuXing, gem.level)
+      const samePoolCount = this.equipmentManager.getGemCountByWuXingAndLevel(
+        gem.wuXing,
+        gem.level
+      )
       const canSynth = samePoolCount >= 3
 
       this.detailContainer.add(
-        inkText(this, pad + 14, footY + 17, `◆ 三才炼石升阶（同系 Lv.${gem.level} 库藏：${samePoolCount} / 3 颗）`, {
-          size: 13,
-          color: canSynth ? InkText.cinnabar : InkText.strong,
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
+        inkText(
+          this,
+          pad + 14,
+          footY + 17,
+          `◆ 三才炼石升阶（同系 Lv.${gem.level} 库藏：${samePoolCount} / 3 颗）`,
+          {
+            size: 13,
+            color: canSynth ? InkText.cinnabar : '#1f1b16',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          }
+        )
       )
       this.detailContainer.add(
         inkText(
@@ -2170,7 +2603,7 @@ export default class EquipmentScene extends Phaser.Scene {
           canSynth
             ? '已集齐 3 颗同阶灵石，指定当前灵石为主石可 100% 锁定继承其 2 条词条类型！'
             : `再集齐 ${3 - samePoolCount} 颗同系 Lv.${gem.level} 灵石，即可三合一升阶至 Lv.${gem.level + 1}（主石锁词条）。`,
-          { size: 12, color: InkText.wash, originX: 0, originY: 0.5 }
+          { size: 12, color: '#383228', bold: false, originX: 0, originY: 0.5 }
         )
       )
 
@@ -2184,6 +2617,7 @@ export default class EquipmentScene extends Phaser.Scene {
           active: canSynth,
           accent: InkColor.cinnabar,
           textHex: InkText.cinnabar,
+          fontSize: 12,
           onClick: () => {
             SoundFX.stamp(0.28)
             if (canSynth) {
@@ -2199,7 +2633,7 @@ export default class EquipmentScene extends Phaser.Scene {
       this.detailContainer.add(
         inkText(this, pad + 14, footY + 17, '◆ Lv.5 仙玉满阶 · 圣兽法相之钥', {
           size: 13,
-          color: '#825f12',
+          color: '#78520e',
           bold: true,
           originX: 0,
           originY: 0.5
@@ -2211,7 +2645,7 @@ export default class EquipmentScene extends Phaser.Scene {
           pad + 14,
           footY + 37,
           '已达最高品阶，镶嵌于本命神兵【同源槽 + 相生槽】双 Lv.5 即可觉醒 5★ 圣兽终极大招。',
-          { size: 12, color: InkText.wash, originX: 0, originY: 0.5 }
+          { size: 12, color: '#383228', bold: false, originX: 0, originY: 0.5 }
         )
       )
       const matBtn = this.createStyledPillButton(
@@ -2223,7 +2657,8 @@ export default class EquipmentScene extends Phaser.Scene {
         {
           active: false,
           accent: 0x295b7a,
-          textHex: '#245270',
+          textHex: '#1d4663',
+          fontSize: 12,
           onClick: () => {
             SoundFX.bowSnap(0.22)
             this.showGemCompendiumMatrixDialog()
@@ -2234,187 +2669,7 @@ export default class EquipmentScene extends Phaser.Scene {
     }
   }
 
-  // ==================== 6. 右栏模式 C：制式兵械详页 ====================
-
-  private renderWeaponDetail(equip: EquipmentInstance, detail: any): void {
-    const rarityStyle = INK_RARITY[equip.rarity as Rarity] ?? INK_RARITY.common
-    const { pad, contentW } = this.resetDetailPanelFrame(rarityStyle.border)
-    if (!this.detailContainer) return
-
-    const headY = 18
-    const headH = 92
-    const hG = this.add.graphics()
-    hG.fillStyle(rarityStyle.tint, 0.72)
-    hG.fillRoundedRect(pad, headY, contentW, headH, 6)
-    hG.lineStyle(1.1, rarityStyle.border, 0.6)
-    hG.strokeRoundedRect(pad, headY, contentW, headH, 6)
-
-    // 兵械方章
-    hG.fillStyle(rarityStyle.border, 0.92)
-    hG.fillRoundedRect(pad + 16, headY + 18, 56, 56, 5)
-    this.detailContainer.add(hG)
-
-    this.detailContainer.add(
-      inkText(this, pad + 44, headY + 46, '兵械', {
-        size: 16,
-        color: '#fbf7ee',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-    this.detailContainer.add(
-      inkText(this, pad + 86, headY + 32, detail.name, {
-        size: 22,
-        color: InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-
-    const bonusParts: string[] = []
-    if (detail.bonuses?.attack) bonusParts.push(`攻击 +${detail.bonuses.attack}`)
-    if (detail.bonuses?.attackSpeed) bonusParts.push(`攻速 +${detail.bonuses.attackSpeed.toFixed(2)}`)
-    if (detail.bonuses?.attackRange) bonusParts.push(`范围 +${detail.bonuses.attackRange}`)
-    this.detailContainer.add(
-      inkText(
-        this,
-        pad + 86,
-        headY + 62,
-        `${RarityNames[equip.rarity as Rarity] || '凡品'}  ｜  ${bonusParts.join(' · ') || '基础过渡属性'}`,
-        { size: 13, color: InkText.wash, bold: true, originX: 0, originY: 0.5 }
-      )
-    )
-
-    const equippedName = equip.equippedHeroId
-      ? this.equipmentManager.getEquippedHeroName(equip.equippedHeroId)
-      : ''
-    this.detailContainer.add(
-      inkText(
-        this,
-        pad + contentW - 16,
-        headY + 46,
-        equip.isEquipped ? `当前佩带：${equippedName}` : '闲置（可于武将页佩带）',
-        {
-          size: 13,
-          color: equip.isEquipped ? InkText.cinnabar : InkText.faint,
-          bold: equip.isEquipped,
-          originX: 1,
-          originY: 0.5
-        }
-      )
-    )
-
-    // 兵械志卡
-    const descY = 128
-    const descH = 104
-    const dG = this.add.graphics()
-    dG.fillStyle(0xfbf7ee, 0.96)
-    dG.fillRoundedRect(pad, descY, contentW, descH, 6)
-    dG.lineStyle(1, InkColor.inkFaint, 0.36)
-    dG.strokeRoundedRect(pad, descY, contentW, descH, 6)
-    this.detailContainer.add(dG)
-
-    this.detailContainer.add(
-      inkText(this, pad + 16, descY + 20, '◆ 兵械考略', {
-        size: 13,
-        color: InkText.strong,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-    this.detailContainer.add(
-      inkText(
-        this,
-        pad + 16,
-        descY + 42,
-        detail.description || '三国行伍制式兵器，前期过渡使用，淘汰后可熔炼为【百炼玄铁】用于铸造本命神兵。',
-        { size: 13, color: InkText.ink, wrapWidth: contentW - 32, lineSpacing: 4, originX: 0, originY: 0 }
-      )
-    )
-
-    // 玄铁熔炼工坊卡
-    const rarityIronMap: Record<string, number> = { common: 15, rare: 30, epic: 50, legendary: 80 }
-    const ironYield = rarityIronMap[equip.rarity] || 20
-    const meltY = 250
-    const meltH = 124
-    const mG = this.add.graphics()
-    mG.fillStyle(InkColor.paperDeep, 0.72)
-    mG.fillRoundedRect(pad, meltY, contentW, meltH, 6)
-    mG.lineStyle(1.2, InkColor.cinnabar, 0.45)
-    mG.strokeRoundedRect(pad, meltY, contentW, meltH, 6)
-    this.detailContainer.add(mG)
-
-    this.detailContainer.add(
-      inkText(this, pad + 16, meltY + 24, `◆ 剑坊熔炼 · 预期产出 +${ironYield} 百炼玄铁`, {
-        size: 14,
-        color: InkText.cinnabar,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-    this.detailContainer.add(
-      inkText(
-        this,
-        pad + 16,
-        meltY + 50,
-        `当前库藏百炼玄铁：${this.equipmentManager.getRefinedIron()}。玄铁用于蒲元铸造本命神兵及洗练神兵五大基础词条。`,
-        { size: 12, color: InkText.wash, wrapWidth: contentW - 32, originX: 0, originY: 0.5 }
-      )
-    )
-
-    const salvageBtn = this.createStyledPillButton(
-      pad + 124,
-      meltY + 90,
-      216,
-      34,
-      equip.isEquipped ? '已佩带（卸下后可熔炼）' : `熔炼为百炼玄铁 (+${ironYield})`,
-      {
-        active: !equip.isEquipped,
-        accent: equip.isEquipped ? InkColor.inkFaint : InkColor.cinnabar,
-        textHex: equip.isEquipped ? InkText.faint : InkText.cinnabar,
-        onClick: () => {
-          const res = this.equipmentManager.salvageGenericWeapon(equip.instanceId)
-          this.showMessage(res.message)
-          if (res.success) {
-            SoundFX.thud(0.4)
-            const remain = this.equipmentManager
-              .getOwnedEquipment()
-              .filter((e) => e.type === 'weapon')
-            if (remain.length > 0) this.selectEquipment(remain[0], false)
-            else {
-              this.selectedEquipInstanceId = null
-              this.refreshListContent(false)
-              this.renderEmptyDetail('闲置制式兵械已熔炼完毕，可前往【蒲元铸剑】铸造本命神兵！')
-            }
-          }
-        }
-      }
-    )
-
-    const forgeLinkBtn = this.createStyledPillButton(
-      pad + 322,
-      meltY + 90,
-      148,
-      34,
-      '前往蒲元铸剑坊 ▸',
-      {
-        active: false,
-        accent: 0x8f6b18,
-        textHex: '#825f12',
-        onClick: () => {
-          SoundFX.stamp(0.28)
-          this.showPuyuanForgeDialog()
-        }
-      }
-    )
-    this.detailContainer.add([salvageBtn, forgeLinkBtn])
-  }
-
-  // ==================== 7. 工坊弹窗委托 ====================
+  // ==================== 6. 工坊弹窗委托 ====================
 
   private showArtifactReforgeChoiceDialog(
     equip: EquipmentInstance,

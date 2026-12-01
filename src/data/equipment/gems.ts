@@ -135,11 +135,11 @@ export function getGemQualityRating(gem: Gem): {
   const sum = gem.affixes.reduce((acc, a) => acc + getAffixPercentile(a), 0)
   const avg = sum / gem.affixes.length
   if (avg >= 0.80) {
-    return { label: '🔥 极品满Roll', color: '#c62828', avgPercentile: avg }
+    return { label: '◆ 极品满Roll', color: '#992b22', avgPercentile: avg }
   } else if (avg >= 0.45) {
-    return { label: '✦ 良工佳品', color: '#8a5a14', avgPercentile: avg }
+    return { label: '◆ 良工佳品', color: '#78520e', avgPercentile: avg }
   } else {
-    return { label: '普通原胚', color: '#5c5549', avgPercentile: avg }
+    return { label: '普通原胚', color: '#3d372e', avgPercentile: avg }
   }
 }
 

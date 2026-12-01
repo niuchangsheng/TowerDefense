@@ -3,6 +3,7 @@ import {
   inkText,
   wrapCjkText,
   INK_FONT,
+  INK_BODY_FONT,
   INK_FONT_RESOLUTION,
   InkFontSize,
   InkColor,
@@ -227,5 +228,32 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
     }
     // 数值词团 +35% 保持完整不被拆断
     expect(wrapped).toContain('+35%')
+
+    // 直角引号「」与间隔号 · 亦须遵守避头尾
+    const bracketSample = '于顶部「蒲元熔炉」熔炼闲置兵械并定向锻造，瞬间挂满【水·湿】印记。'
+    const bracketLines = wrapCjkText(bracketSample, 108, measure).split('\n')
+    for (const line of bracketLines) {
+      expect(/^[，。！？、；：）》】」』·]/.test(line)).toBe(false)
+    }
+  })
+
+  it('11. 双字族策略：<=14px 正文与数值默认使用高清 INK_BODY_FONT，大标题与显式书法变体保留 INK_FONT', () => {
+    const captured: any[] = []
+    const mockScene: any = {
+      add: {
+        text: vi.fn((_x: number, _y: number, _content: string, style: any) => {
+          captured.push(style)
+          return { setOrigin: vi.fn().mockReturnThis() } as any
+        })
+      }
+    }
+
+    inkText(mockScene, 0, 0, '小号正文 +8.3%', { size: 13 })
+    inkText(mockScene, 0, 0, '青龙偃月刀', { size: 22 })
+    inkText(mockScene, 0, 0, '木', { size: 12, variant: 'calligraphy' })
+
+    expect(captured[0].fontFamily).toBe(INK_BODY_FONT)
+    expect(captured[1].fontFamily).toBe(INK_FONT)
+    expect(captured[2].fontFamily).toBe(INK_FONT)
   })
 })

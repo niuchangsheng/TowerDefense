@@ -50,11 +50,11 @@ export function renderSkillEvolutionMap(
   hero: Hero,
   y: number,
   contentWidth: number,
-  onSelectNode: (focus: SkillDetailFocus) => void
+  onSelectNode: (focus: SkillDetailFocus) => void,
+  startX = 22
 ): SkillEvolutionState {
   const { scene, equipmentManager } = ctx
   const cfg = getHeroConfig(hero.id)
-  const wxTheme = INK_WUXING[hero.wuXing]
   const heroEquip = equipmentManager.getHeroEquipment(hero.id)
   const artifactInst = heroEquip.artifact
   const evo = artifactInst
@@ -85,85 +85,22 @@ export function renderSkillEvolutionMap(
   ) as any
   const resCfg = exclusiveArtifactCfg?.exclusiveResonance
 
-  const mapX = 22
+  const mapX = startX
   const mapY = y + 2
   const mapW = contentWidth
-  const mapH = 136
+  const isStacked = contentWidth < 580
+  const mapH = isStacked ? 174 : 136
 
   const mapGfx = scene.add.graphics()
-  mapGfx.fillStyle(0xebe3d0, 0.92)
+  mapGfx.fillStyle(0xf1ece0, 0.94)
   mapGfx.fillRoundedRect(mapX, mapY, mapW, mapH, 6)
-  mapGfx.lineStyle(1.3, 0x9c8a6b, 0.72)
+  mapGfx.lineStyle(1.2, 0x9c8a6b, 0.65)
   mapGfx.strokeRoundedRect(mapX, mapY, mapW, mapH, 6)
-  mapGfx.lineStyle(0.9, 0xc4b596, 0.5)
-  mapGfx.strokeRoundedRect(mapX + 4, mapY + 4, mapW - 8, mapH - 8, 4)
-
-  // 按 contentWidth 自适应 4 列排布（左右各留 12px，杜绝右侧超框）
-  const innerPad = 12
-  const usableW = mapW - innerPad * 2
-  const gap1 = 22
-  const gap2 = 24
-  const gap3 = 24
-  const c1W = Math.round(usableW * 0.19)
-  const c2W = Math.round(usableW * 0.215)
-  const c3W = Math.round(usableW * 0.255)
-  const c4W = usableW - c1W - c2W - c3W - gap1 - gap2 - gap3
-
-  const c1L = mapX + innerPad
-  const c2L = c1L + c1W + gap1
-  const c3L = c2L + c2W + gap2
-  const c4L = c3L + c3W + gap3
-
-  const midCy = mapY + Math.round(mapH / 2)
-  const n1Box = { left: c1L, right: c1L + c1W, cy: midCy, h: 48 }
-  const n2Box = { left: c2L, right: c2L + c2W, cy: midCy, h: 48 }
-  const n3TopBox = { left: c3L, right: c3L + c3W, cy: mapY + 25, h: 34 }
-  const n3MidBox = { left: c3L, right: c3L + c3W, cy: midCy, h: 34 }
-  const n3BotBox = { left: c3L, right: c3L + c3W, cy: mapY + mapH - 25, h: 34 }
-  const n4Box = { left: c4L, right: c4L + c4W, cy: midCy, h: 56 }
-
-  const drawCorridorLine = (
-    fromX: number,
-    fromY: number,
-    toX: number,
-    toY: number,
-    active: boolean
-  ) => {
-    const midX = Math.round((fromX + toX) / 2)
-    if (active) {
-      mapGfx.lineStyle(4.5, 0xc9a342, 0.26)
-      mapGfx.beginPath()
-      mapGfx.moveTo(fromX, fromY)
-      mapGfx.lineTo(midX, fromY)
-      mapGfx.lineTo(midX, toY)
-      mapGfx.lineTo(toX, toY)
-      mapGfx.strokePath()
-      mapGfx.lineStyle(2.0, InkColor.cinnabar, 0.94)
-    } else {
-      mapGfx.lineStyle(1.3, 0x9e927c, 0.5)
-    }
-    mapGfx.beginPath()
-    mapGfx.moveTo(fromX, fromY)
-    mapGfx.lineTo(midX, fromY)
-    mapGfx.lineTo(midX, toY)
-    mapGfx.lineTo(toX, toY)
-    mapGfx.strokePath()
-
-    mapGfx.fillStyle(active ? InkColor.cinnabar : 0x9e927c, active ? 0.95 : 0.55)
-    mapGfx.fillCircle(toX - 3, toY, 2.8)
-  }
-
-  drawCorridorLine(n1Box.right, n1Box.cy, n2Box.left, n2Box.cy, isExclusiveEquipped)
-  drawCorridorLine(n2Box.right, n2Box.cy, n3TopBox.left, n3TopBox.cy, hasSameResonance)
-  drawCorridorLine(n2Box.right, n2Box.cy, n3MidBox.left, n3MidBox.cy, hasStar3Trait)
-  drawCorridorLine(n2Box.right, n2Box.cy, n3BotBox.left, n3BotBox.cy, hasGenResonance)
-  drawCorridorLine(n3TopBox.right, n3TopBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
-  drawCorridorLine(n3MidBox.right, n3MidBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
-  drawCorridorLine(n3BotBox.right, n3BotBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
-
-  panel.add(mapGfx)
 
   const heroPal = WUXING_PALETTE[hero.wuXing]
+  const artShortName = (exclusiveArtifactCfg?.name || '本命神兵').slice(0, 5)
+  const traitShortName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '').slice(0, 5)
+  const ultShortName = (resCfg?.ultimateName || '圣兽终极大招').slice(0, 6)
 
   const renderPlaqueNode = (opts: {
     box: { left: number; right: number; cy: number; h: number }
@@ -183,9 +120,9 @@ export function renderSkillEvolutionMap(
 
     const fillCol = opts.unlocked
       ? opts.isGrand
-        ? 0xf5e8cb
-        : 0xfbf7ee
-      : 0xe3dac6
+        ? 0xf8f0dc
+        : 0xfcf9f2
+      : 0xf6f2e8
     const strokeCol = opts.isCurrentTier
       ? InkColor.cinnabar
       : opts.unlocked
@@ -193,7 +130,7 @@ export function renderSkillEvolutionMap(
         : 0xa69b86
 
     if (opts.isCurrentTier) {
-      nodeGfx.fillStyle(0xc9a342, 0.22)
+      nodeGfx.fillStyle(0xc9a342, 0.24)
       nodeGfx.fillRoundedRect(left - 2.5, top - 2.5, w + 5, h + 5, 7)
     }
 
@@ -202,11 +139,11 @@ export function renderSkillEvolutionMap(
     nodeGfx.lineStyle(opts.isCurrentTier ? 1.8 : 1.1, strokeCol, 0.95)
     nodeGfx.strokeRoundedRect(left, top, w, h, 5)
 
-    const r = h <= 36 ? 11.5 : opts.isGrand ? 15 : 13.5
-    const sealX = Math.round(left + r + 6)
+    const r = h <= 36 ? 11.5 : opts.isGrand ? 14 : 13
+    const sealX = Math.round(left + r + 7)
     nodeGfx.fillStyle(
-      opts.unlocked ? (opts.isGrand ? InkColor.cinnabar : opts.accentColor) : 0xd3c8b2,
-      opts.unlocked ? 0.92 : 1
+      opts.unlocked ? (opts.isGrand ? InkColor.cinnabar : opts.accentColor) : 0x7c7466,
+      opts.unlocked ? 0.95 : 0.82
     )
     nodeGfx.fillCircle(sealX, cy, r)
     panel.add(nodeGfx)
@@ -214,35 +151,35 @@ export function renderSkillEvolutionMap(
     panel.add(
       inkText(scene, sealX, cy, opts.sealChar, {
         size: h <= 36 ? 12 : opts.isGrand ? 14 : 13,
-        color: opts.unlocked ? '#fbf7ee' : InkText.faint,
+        variant: 'calligraphy',
+        color: '#fbf7ee',
         bold: true,
         originX: 0.5
       })
     )
 
-    const textX = Math.round(sealX + r + 6)
-    const lineOffset = h <= 36 ? 7 : 9
+    const textX = Math.round(sealX + r + 7)
+    const lineOffset = h <= 38 ? 8 : 9
     panel.add(
       inkText(scene, textX, cy - lineOffset, opts.title, {
         size: h <= 36 ? 12 : 13,
-        color: opts.unlocked ? InkText.strong : InkText.wash,
+        color: opts.unlocked ? '#1f1b16' : '#383228',
         bold: true
       })
     )
     panel.add(
       inkText(scene, textX, cy + lineOffset, opts.sub, {
         size: 12,
-        color: opts.unlocked ? '#336130' : '#825f12',
-        bold: opts.unlocked
+        color: opts.unlocked ? '#2c5929' : '#78520e',
+        bold: true
       })
     )
 
-    // 「当前」朱砂微标骑跨于节点顶边框右上，彻底杜绝遮挡标题文字
     if (opts.isCurrentTier) {
       const badgeW = 36
       const badgeH = 16
       const bx = Math.round(right - badgeW / 2 - 4)
-      const by = Math.round(top - 2)
+      const by = Math.round(top - 1)
       const curG = scene.add.graphics()
       curG.fillStyle(InkColor.cinnabar, 0.98)
       curG.fillRoundedRect(bx - badgeW / 2, by - badgeH / 2, badgeW, badgeH, 3)
@@ -267,14 +204,155 @@ export function renderSkillEvolutionMap(
     panel.add(hitZone)
   }
 
-  const artShortName = (exclusiveArtifactCfg?.name || '本命神兵').slice(0, 5)
-  const traitShortName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '').slice(0, 5)
-  const ultShortName = (resCfg?.ultimateName || '圣兽终极大招').slice(0, 6)
+  let n1Box: { left: number; right: number; cy: number; h: number }
+  let n2Box: { left: number; right: number; cy: number; h: number }
+  let n3TopBox: { left: number; right: number; cy: number; h: number }
+  let n3MidBox: { left: number; right: number; cy: number; h: number }
+  let n3BotBox: { left: number; right: number; cy: number; h: number }
+  let n4Box: { left: number; right: number; cy: number; h: number }
+
+  if (isStacked) {
+    // 舒展三层垂直进阶脉络图（专为 474px 双页签工作区定制，零裁切零发虚）
+    const padX = 10
+    const usableW = mapW - padX * 2
+    const row1Gap = 22
+    const row1W = Math.floor((usableW - row1Gap) / 2)
+    const row1Cy = mapY + 31
+
+    n1Box = { left: mapX + padX, right: mapX + padX + row1W, cy: row1Cy, h: 42 }
+    n2Box = {
+      left: mapX + padX + row1W + row1Gap,
+      right: mapX + padX + usableW,
+      cy: row1Cy,
+      h: 42
+    }
+
+    const row2Gap = 8
+    const row2W = Math.floor((usableW - row2Gap * 2) / 3)
+    const row2Cy = mapY + 89
+    n3TopBox = { left: mapX + padX, right: mapX + padX + row2W, cy: row2Cy, h: 44 }
+    n3MidBox = {
+      left: mapX + padX + row2W + row2Gap,
+      right: mapX + padX + row2W * 2 + row2Gap,
+      cy: row2Cy,
+      h: 44
+    }
+    n3BotBox = {
+      left: mapX + padX + (row2W + row2Gap) * 2,
+      right: mapX + padX + usableW,
+      cy: row2Cy,
+      h: 44
+    }
+
+    const row3Cy = mapY + 144
+    n4Box = { left: mapX + padX, right: mapX + padX + usableW, cy: row3Cy, h: 42 }
+
+    // 阶I → 阶II 横向箭头
+    mapGfx.lineStyle(isExclusiveEquipped ? 2.2 : 1.4, isExclusiveEquipped ? InkColor.cinnabar : 0x8f8572, 0.9)
+    mapGfx.lineBetween(n1Box.right + 2, row1Cy, n2Box.left - 3, row1Cy)
+    mapGfx.fillStyle(isExclusiveEquipped ? InkColor.cinnabar : 0x8f8572, 0.95)
+    mapGfx.fillTriangle(n2Box.left - 1, row1Cy, n2Box.left - 7, row1Cy - 4, n2Box.left - 7, row1Cy + 4)
+
+    // 阶II → 三才中排 折线连接
+    const branchTopY = row1Cy + 21
+    const branchMidY = row1Cy + 28
+    const branchBotY = row2Cy - 22
+    const n2MidX = Math.round((n2Box.left + n2Box.right) / 2)
+    const r2Centers = [
+      { cx: Math.round((n3TopBox.left + n3TopBox.right) / 2), active: hasSameResonance },
+      { cx: Math.round((n3MidBox.left + n3MidBox.right) / 2), active: hasStar3Trait },
+      { cx: Math.round((n3BotBox.left + n3BotBox.right) / 2), active: hasGenResonance }
+    ]
+    r2Centers.forEach((c) => {
+      mapGfx.lineStyle(c.active ? 1.9 : 1.1, c.active ? InkColor.cinnabar : 0x9e927c, c.active ? 0.9 : 0.52)
+      mapGfx.beginPath()
+      mapGfx.moveTo(n2MidX, branchTopY)
+      mapGfx.lineTo(n2MidX, branchMidY)
+      mapGfx.lineTo(c.cx, branchMidY)
+      mapGfx.lineTo(c.cx, branchBotY)
+      mapGfx.strokePath()
+    })
+
+    // 三才中排 → 5★ 圣兽法相 汇聚线
+    const r3TopY = row3Cy - 21
+    const r2BotY = row2Cy + 22
+    r2Centers.forEach((c) => {
+      mapGfx.lineStyle(ultUnlocked ? 1.9 : 1.1, ultUnlocked ? InkColor.cinnabar : 0x9e927c, ultUnlocked ? 0.9 : 0.48)
+      mapGfx.lineBetween(c.cx, r2BotY, c.cx, r3TopY)
+    })
+
+    panel.add(mapGfx)
+  } else {
+    // 宽版横向 4 列脉络图
+    const innerPad = 12
+    const usableW = mapW - innerPad * 2
+    const gap1 = 22
+    const gap2 = 24
+    const gap3 = 24
+    const c1W = Math.round(usableW * 0.19)
+    const c2W = Math.round(usableW * 0.215)
+    const c3W = Math.round(usableW * 0.255)
+    const c4W = usableW - c1W - c2W - c3W - gap1 - gap2 - gap3
+
+    const c1L = mapX + innerPad
+    const c2L = c1L + c1W + gap1
+    const c3L = c2L + c2W + gap2
+    const c4L = c3L + c3W + gap3
+
+    const midCy = mapY + Math.round(mapH / 2)
+    n1Box = { left: c1L, right: c1L + c1W, cy: midCy, h: 48 }
+    n2Box = { left: c2L, right: c2L + c2W, cy: midCy, h: 48 }
+    n3TopBox = { left: c3L, right: c3L + c3W, cy: mapY + 25, h: 34 }
+    n3MidBox = { left: c3L, right: c3L + c3W, cy: midCy, h: 34 }
+    n3BotBox = { left: c3L, right: c3L + c3W, cy: mapY + mapH - 25, h: 34 }
+    n4Box = { left: c4L, right: c4L + c4W, cy: midCy, h: 56 }
+
+    const drawCorridorLine = (
+      fromX: number,
+      fromY: number,
+      toX: number,
+      toY: number,
+      active: boolean
+    ) => {
+      const midX = Math.round((fromX + toX) / 2)
+      if (active) {
+        mapGfx.lineStyle(4.5, 0xc9a342, 0.26)
+        mapGfx.beginPath()
+        mapGfx.moveTo(fromX, fromY)
+        mapGfx.lineTo(midX, fromY)
+        mapGfx.lineTo(midX, toY)
+        mapGfx.lineTo(toX, toY)
+        mapGfx.strokePath()
+        mapGfx.lineStyle(2.0, InkColor.cinnabar, 0.94)
+      } else {
+        mapGfx.lineStyle(1.3, 0x9e927c, 0.5)
+      }
+      mapGfx.beginPath()
+      mapGfx.moveTo(fromX, fromY)
+      mapGfx.lineTo(midX, fromY)
+      mapGfx.lineTo(midX, toY)
+      mapGfx.lineTo(toX, toY)
+      mapGfx.strokePath()
+
+      mapGfx.fillStyle(active ? InkColor.cinnabar : 0x9e927c, active ? 0.95 : 0.55)
+      mapGfx.fillCircle(toX - 3, toY, 2.8)
+    }
+
+    drawCorridorLine(n1Box.right, n1Box.cy, n2Box.left, n2Box.cy, isExclusiveEquipped)
+    drawCorridorLine(n2Box.right, n2Box.cy, n3TopBox.left, n3TopBox.cy, hasSameResonance)
+    drawCorridorLine(n2Box.right, n2Box.cy, n3MidBox.left, n3MidBox.cy, hasStar3Trait)
+    drawCorridorLine(n2Box.right, n2Box.cy, n3BotBox.left, n3BotBox.cy, hasGenResonance)
+    drawCorridorLine(n3TopBox.right, n3TopBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
+    drawCorridorLine(n3MidBox.right, n3MidBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
+    drawCorridorLine(n3BotBox.right, n3BotBox.cy, n4Box.left, n4Box.cy, ultUnlocked)
+
+    panel.add(mapGfx)
+  }
 
   renderPlaqueNode({
     box: n1Box,
     sealChar: '初',
-    title: '原始战法',
+    title: '阶I · 原始战法',
     sub: '1★ 默认激活',
     unlocked: true,
     isCurrentTier: currentStage === 1,
@@ -285,8 +363,8 @@ export function renderSkillEvolutionMap(
   renderPlaqueNode({
     box: n2Box,
     sealChar: '器',
-    title: '神兵觉醒',
-    sub: isExclusiveEquipped ? `已佩${artShortName}` : `佩${artShortName}`,
+    title: '阶II · 神兵觉醒',
+    sub: isExclusiveEquipped ? `已佩《${artShortName}》` : `需佩《${artShortName}》`,
     unlocked: isExclusiveEquipped,
     isCurrentTier: currentStage === 2,
     accentColor: InkColor.cinnabar,
@@ -297,7 +375,7 @@ export function renderSkillEvolutionMap(
     box: n3TopBox,
     sealChar: '同',
     title: '2★ 同源共鸣',
-    sub: hasSameResonance ? `Lv.${evo?.sameGem?.level} 同源石` : '需2★+同源石',
+    sub: hasSameResonance ? `Lv.${evo?.sameGem?.level} 已激活` : '需2★+同源石',
     unlocked: hasSameResonance,
     isCurrentTier: currentStage === 3 && hasSameResonance,
     accentColor: heroPal.color,
@@ -318,7 +396,7 @@ export function renderSkillEvolutionMap(
     box: n3BotBox,
     sealChar: '生',
     title: '4★ 相生共鸣',
-    sub: hasGenResonance ? `Lv.${evo?.generatingGem?.level} 相生石` : '需4★+相生石',
+    sub: hasGenResonance ? `Lv.${evo?.generatingGem?.level} 已激活` : '需4★+相生石',
     unlocked: hasGenResonance,
     isCurrentTier: currentStage === 3 && !hasSameResonance && hasGenResonance,
     accentColor: 0x295b7a,
@@ -328,8 +406,12 @@ export function renderSkillEvolutionMap(
   renderPlaqueNode({
     box: n4Box,
     sealChar: '极',
-    title: ultShortName,
-    sub: ultUnlocked ? '◆ 圣兽法相已成' : '需5★+双Lv.5',
+    title: isStacked ? `阶IV · 5★ 圣兽终极大招《${ultShortName}》` : ultShortName,
+    sub: ultUnlocked
+      ? '◆ 圣兽法相已大圆满 · 点击查看完整机制 ▸'
+      : isStacked
+        ? '需 5★ + 本命神兵双槽 Lv.5 灵石觉醒 · 点击预览 ▸'
+        : '需5★+双Lv.5',
     unlocked: ultUnlocked,
     isCurrentTier: currentStage === 4,
     isGrand: true,
