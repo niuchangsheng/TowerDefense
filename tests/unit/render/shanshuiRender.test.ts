@@ -248,8 +248,23 @@ describe('水墨展示引擎三大核心模块 (Shanshui Shader + Cunfa + InkWas
       }
     }
 
-    // 验证 2D 分层骨架人物全原型与四态动画
-    for (const arch of ['guanyu', 'zhaoyun', 'zhangfei', 'huangzhong', 'machao', 'lvbu', 'elite', 'minion'] as const) {
+    // 验证 2D 分层骨架人物全原型（含五大三国统帅独立建模）与四态动画
+    for (const arch of [
+      'guanyu',
+      'zhaoyun',
+      'zhangfei',
+      'huangzhong',
+      'machao',
+      'lvbu',
+      'boss_zhangjiao',
+      'boss_caoren',
+      'boss_zhangliao',
+      'boss_dongzhuo',
+      'elite',
+      'minion',
+      'minion_heavy',
+      'minion_scout'
+    ] as const) {
       const rig = new ProceduralWarriorRig(mockScene, 300, 360, arch)
       rig.setState('walk')
       rig.update(16)

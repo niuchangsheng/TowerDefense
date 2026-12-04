@@ -79,11 +79,11 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(scale)
     this.add(this.warriorSprite)
 
-    // 1.1 路线 A：2D 五层程序化骨架（鲜明剪影层级：轻锐/常规/重甲小兵 0.27 < 精英 0.36 < 五虎上将 0.43 < 统帅 Boss 0.62）
+    // 1.1 路线 A：2D 五层程序化骨架（鲜明剪影层级：轻锐/常规/重甲小兵 0.27 < 精英 0.36 < 五虎上将 0.43 < 五大专属统帅 Boss 0.62）
     if (typeof scene?.add?.graphics === 'function') {
       let archetype: WarriorArchetype = 'minion'
       if (isBoss) {
-        archetype = 'lvbu'
+        archetype = EnemyEntity.resolveBossArchetype(enemy)
       } else if (isElite) {
         archetype = 'elite'
       } else if (enemy.speed >= 60) {
@@ -106,7 +106,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.warriorSprite.setVisible(false)
     }
 
-    // 贴地水墨影 + 五行矿物底环（0.3s 直观辨识敌军五行属性 + 精英/Boss 朱砂泥金地纹）
+    // 贴地水墨影 + 五行矿物底环（0.3s 直观辨识敌军五行属性 + 精英/Boss 五行本命+朱砂泥金地纹）
     const footG = scene.add.graphics()
     const footY = isBoss ? 17 : isElite ? 11 : 9
     const wxColor = INK_WUXING[enemy.wuXing]?.border ?? InkColor.inkFaint
@@ -122,10 +122,12 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
         footG.lineStyle(1.4, InkColor.cinnabar, 0.68)
         footG.strokeEllipse(0, footY, 34, 11.5)
       } else if (isBoss && typeof footG.strokeEllipse === 'function') {
-        footG.lineStyle(2.0, 0x9e2b25, 0.88)
+        footG.fillStyle(wxColor, 0.14)
+        footG.fillEllipse(0, footY, 58, 19)
+        footG.lineStyle(2.0, wxColor, 0.90)
         footG.strokeEllipse(0, footY, 60, 20)
-        footG.lineStyle(1.3, 0xd4af37, 0.82)
-        footG.strokeEllipse(0, footY, 68, 23)
+        footG.lineStyle(1.4, 0xd4af37, 0.86)
+        footG.strokeEllipse(0, footY, 69, 23.5)
       }
     }
     if (typeof this.addAt === 'function') {
@@ -196,6 +198,32 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     // 添加到场景
     if (scene?.add?.existing) {
       scene.add.existing(this)
+    }
+  }
+
+  /**
+   * 为三国五大统帅 Boss 精准分配独立 2D 分层骨架原型（彻底消除张角/曹仁/张辽/董卓共用吕布建模）
+   */
+  public static resolveBossArchetype(enemy: Pick<Enemy, 'id' | 'wuXing'>): WarriorArchetype {
+    const byId: Record<string, WarriorArchetype> = {
+      enemy_boss_zhangjiao: 'boss_zhangjiao',
+      enemy_boss_caoren: 'boss_caoren',
+      enemy_boss_zhangliao: 'boss_zhangliao',
+      enemy_boss_water: 'boss_zhangliao',
+      enemy_boss_dongzhuo: 'boss_dongzhuo',
+      enemy_boss_lvbu: 'lvbu'
+    }
+    if (enemy.id && byId[enemy.id]) {
+      return byId[enemy.id]
+    }
+    switch (enemy.wuXing) {
+      case 'wood': return 'boss_zhangjiao'
+      case 'metal': return 'boss_caoren'
+      case 'water': return 'boss_zhangliao'
+      case 'earth': return 'boss_dongzhuo'
+      case 'fire':
+      default:
+        return 'lvbu'
     }
   }
 

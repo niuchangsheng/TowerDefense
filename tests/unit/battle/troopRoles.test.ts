@@ -106,6 +106,8 @@ vi.mock('@/render', () => ({
 
 import { TroopBattleManager } from '@/core/battle/TroopBattleManager'
 import { BattleSystem } from '@/core/battle/BattleSystem'
+import { EnemyEntity } from '@/entities/EnemyEntity'
+import { bossEnemies } from '@/data/enemies'
 import { troops, getTroopConfig } from '@/data/troops'
 import { level1Config } from '@/data/levels/chapter1/level1'
 import { heroes } from '@/data/heroes'
@@ -475,5 +477,16 @@ describe('BattleSystem 亲卫限编 6 队与骑兵战中驰援验证', () => {
     if (cd2.waiting) {
       expect(cd2.progress).toBeLessThan(cd1.progress)
     }
+  })
+
+  it('5. 五大三国统帅 Boss（张角/曹仁/张辽/董卓/吕布）各自映射为互不相同的独立 2D 骨架原型', () => {
+    const archetypes = bossEnemies.map(b => EnemyEntity.resolveBossArchetype({ id: b.id, wuXing: b.wuXing }))
+    expect(bossEnemies).toHaveLength(5)
+    expect(new Set(archetypes).size).toBe(5)
+    expect(EnemyEntity.resolveBossArchetype({ id: 'enemy_boss_zhangjiao', wuXing: 'wood' })).toBe('boss_zhangjiao')
+    expect(EnemyEntity.resolveBossArchetype({ id: 'enemy_boss_caoren', wuXing: 'metal' })).toBe('boss_caoren')
+    expect(EnemyEntity.resolveBossArchetype({ id: 'enemy_boss_zhangliao', wuXing: 'water' })).toBe('boss_zhangliao')
+    expect(EnemyEntity.resolveBossArchetype({ id: 'enemy_boss_dongzhuo', wuXing: 'earth' })).toBe('boss_dongzhuo')
+    expect(EnemyEntity.resolveBossArchetype({ id: 'enemy_boss_lvbu', wuXing: 'fire' })).toBe('lvbu')
   })
 })
