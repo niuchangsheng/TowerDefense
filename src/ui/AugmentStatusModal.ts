@@ -42,7 +42,7 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     dx: number,
     dy: number
   ) => void
-  private escKey?: Phaser.Input.Keyboard.Key
+  private escHandler?: () => void
 
   private readonly panelW = 880
   private readonly panelH = 616
@@ -109,8 +109,8 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     this.createFooter(panelX, panelBottom - 30)
 
     if (scene.input.keyboard) {
-      this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.once('down', () => this.close())
+      this.escHandler = () => this.close()
+      scene.input.keyboard.on('keydown-ESC', this.escHandler)
     }
 
     scene.add.existing(this)
@@ -616,9 +616,9 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
       this.scene.input.off('wheel', this.wheelHandler)
       this.wheelHandler = undefined
     }
-    if (this.escKey) {
-      this.escKey.removeAllListeners()
-      this.escKey = undefined
+    if (this.escHandler && this.scene?.input?.keyboard) {
+      this.scene.input.keyboard.off('keydown-ESC', this.escHandler)
+      this.escHandler = undefined
     }
     super.destroy(fromScene)
   }

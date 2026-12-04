@@ -270,7 +270,7 @@ export default class EquipmentScene extends Phaser.Scene {
         this.equipmentManager.getOwnedGems().some((g) => g.id === this.selectedGemId)
       if (stillExists) {
         const cur = this.equipmentManager.getOwnedGems().find((g) => g.id === this.selectedGemId)!
-        this.renderGemDetail(cur)
+        this.showGemDetail(cur)
       } else {
         const nextGem = this.getFilteredGems()[0] || this.equipmentManager.getOwnedGems()[0]
         if (nextGem) this.selectGem(nextGem, true)
@@ -2939,7 +2939,7 @@ export default class EquipmentScene extends Phaser.Scene {
       })
     )
     const affStr = (gem.affixes || [])
-      .map((a) => `${GEM_STAT_LABELS[a.stat] || a.stat}+${a.value}`)
+      .map((a) => `${GEM_STAT_LABELS[a.stat] || a.stat} +${(a.value * 100).toFixed(1)}%`)
       .join(' · ')
     panel.add(
       inkText(

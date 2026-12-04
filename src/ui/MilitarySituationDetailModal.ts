@@ -19,7 +19,7 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
   private onCloseCallback?: () => void
   private isClosing: boolean = false
   private modalTracked: boolean = false
-  private escKey?: Phaser.Input.Keyboard.Key
+  private escHandler?: () => void
 
   constructor(
     scene: Phaser.Scene,
@@ -86,8 +86,8 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
     this.add(closeBtn)
 
     if (scene.input.keyboard) {
-      this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.once('down', () => this.close())
+      this.escHandler = () => this.close()
+      scene.input.keyboard.on('keydown-ESC', this.escHandler)
     }
 
     scene.add.existing(this)
@@ -291,9 +291,9 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
       this.modalTracked = false
       popInkModal()
     }
-    if (this.escKey) {
-      this.escKey.removeAllListeners()
-      this.escKey = undefined
+    if (this.escHandler && this.scene?.input?.keyboard) {
+      this.scene.input.keyboard.off('keydown-ESC', this.escHandler)
+      this.escHandler = undefined
     }
     super.destroy(fromScene)
   }

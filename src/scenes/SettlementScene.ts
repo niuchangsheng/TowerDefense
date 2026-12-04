@@ -78,14 +78,19 @@ export default class SettlementScene extends Phaser.Scene {
 
   init(data?: { battleResult?: BattleResult }): void {
     this.battleResult = data?.battleResult ?? {
-      isVictory: false,
-      stars: 0,
       levelId: 'chapter1_level1',
-      wavesCompleted: 0,
-      totalWaves: 15,
-      enemiesKilled: 0,
+      isVictory: false,
+      elapsedTime: 0,
       remainingHealth: 0,
-      duration: 0
+      wavesCompleted: 0,
+      deployedHeroIds: [],
+      rewards: {
+        soulStones: [],
+        equipment: [],
+        gems: [],
+        gold: 0,
+        experience: 0
+      }
     }
     this.rewards = this.calculateRewards()
   }

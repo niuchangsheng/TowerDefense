@@ -8,10 +8,16 @@ import {
   InkFontSize,
   InkColor,
   InkText,
+  InkDepth,
+  pushInkModal,
+  popInkModal,
+  hasActiveInkModal,
+  resetInkModalCount,
   getGeneratingReactionPreviewTitle,
   drawStatusCountdownSeal,
   drawTorsoStatusMotifs
 } from '@/ui/InkTheme'
+import { SoundFX } from '@/effects/SoundFX'
 
 describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & Sharpness)', () => {
   it('1. 基础字体栈 INK_FONT 具备完整的中英文字体回退且不为空', () => {
@@ -255,5 +261,45 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
     expect(captured[0].fontFamily).toBe(INK_BODY_FONT)
     expect(captured[1].fontFamily).toBe(INK_FONT)
     expect(captured[2].fontFamily).toBe(INK_FONT)
+    expect('lineSpacing' in captured[0]).toBe(false)
+  })
+
+  it('12. 全局模态栈与层级常量：pushInkModal/popInkModal 精确计数且弹窗层级严禁被战斗特效压盖', () => {
+    resetInkModalCount()
+    expect(hasActiveInkModal()).toBe(false)
+    pushInkModal()
+    expect(hasActiveInkModal()).toBe(true)
+    pushInkModal()
+    popInkModal()
+    expect(hasActiveInkModal()).toBe(true)
+    popInkModal()
+    expect(hasActiveInkModal()).toBe(false)
+    // 防止重复出栈变为负数
+    popInkModal()
+    expect(hasActiveInkModal()).toBe(false)
+
+    // 弹窗遮罩与主体层级必须高于战斗特效与 HUD (<= 55)
+    expect(InkDepth.overlay).toBeGreaterThanOrEqual(60)
+    expect(InkDepth.popup).toBeGreaterThan(InkDepth.overlay)
+    expect(InkDepth.toast).toBeGreaterThan(InkDepth.popup)
+    // 高对比暗金/暗绿 token 供宣纸底小字使用
+    expect(InkText.goldDark).toBe('#734f0e')
+    expect(InkText.greenDark).toBe('#2f5a2c')
+  })
+
+  it('13. SoundFX 全局静音与音量控制：支持 toggleMuted / setMuted / setVolume 边界钳制', () => {
+    SoundFX.setMuted(false)
+    expect(SoundFX.isMuted()).toBe(false)
+    expect(SoundFX.toggleMuted()).toBe(true)
+    expect(SoundFX.isMuted()).toBe(true)
+    expect(SoundFX.toggleMuted()).toBe(false)
+
+    SoundFX.setVolume(1.5)
+    expect(SoundFX.getVolume()).toBe(1)
+    SoundFX.setVolume(-0.3)
+    expect(SoundFX.getVolume()).toBe(0)
+    SoundFX.setVolume(0.75)
+    expect(SoundFX.getVolume()).toBe(0.75)
+    SoundFX.setVolume(1)
   })
 })

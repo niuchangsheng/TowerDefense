@@ -129,7 +129,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   private bottomBarContainer?: Phaser.GameObjects.Container
   private onSelectCallback: (selected: Augment) => void
   private onCloseCallback?: () => void
-  private escKey?: Phaser.Input.Keyboard.Key
+  private escHandler?: () => void
   private isClosing: boolean = false
   private modalTracked: boolean = false
 
@@ -184,12 +184,12 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.createBottomBar(width, height)
     }
 
-    // 4. 监听 ESC 键直接返回
+    // 4. 监听 ESC 键直接返回（使用 keydown-ESC 与全局弹窗/暂停键统一）
     if (scene.input.keyboard) {
-      this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.once('down', () => {
+      this.escHandler = () => {
         this.closeModal()
-      })
+      }
+      scene.input.keyboard.on('keydown-ESC', this.escHandler)
     }
 
     scene.add.existing(this)
@@ -688,8 +688,9 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       this.modalTracked = false
       popInkModal()
     }
-    if (this.escKey) {
-      this.escKey.removeAllListeners()
+    if (this.escHandler && this.scene?.input?.keyboard) {
+      this.scene.input.keyboard.off('keydown-ESC', this.escHandler)
+      this.escHandler = undefined
     }
     super.destroy(fromScene)
   }

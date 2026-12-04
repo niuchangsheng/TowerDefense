@@ -33,7 +33,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   private onOpenSceneCallback?: () => void
   private tabButtons: Phaser.GameObjects.Container[] = []
   private contentContainer!: Phaser.GameObjects.Container
-  private escKey?: Phaser.Input.Keyboard.Key
+  private escHandler?: () => void
   private isClosing: boolean = false
   private modalTracked: boolean = false
 
@@ -124,8 +124,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
     // 8. ESC 快捷键监听
     if (scene.input.keyboard) {
-      this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
-      this.escKey.once('down', () => this.close())
+      this.escHandler = () => this.close()
+      scene.input.keyboard.on('keydown-ESC', this.escHandler)
     }
 
     scene.add.existing(this)
@@ -321,14 +321,14 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     container.add(bg)
 
     const title = inkText(this.scene, 0, -h / 2 + 18, '【五行相生命脉图】', {
-      size: 13,
+      size: 14,
       color: InkText.strong,
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    const sub = inkText(this.scene, 0, -h / 2 + 34, '点击各行法印 · 联动展开状态与双向相生', {
-      size: 9.5,
+    const sub = inkText(this.scene, 0, -h / 2 + 37, '点击法印 · 联动状态与相生', {
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0.5,
@@ -336,29 +336,31 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     })
     container.add([title, sub])
 
-    const diagram = new InteractiveWuxingDiagram(this.scene, 0, 14, {
-      radius: 104,
-      nodeRadius: 21,
+    const diagram = new InteractiveWuxingDiagram(this.scene, 0, 12, {
+      radius: 108,
+      nodeRadius: 22,
       initialElement: this.selectedElement,
       onSelect
     })
     container.add(diagram)
 
-    const footNoteBg = this.scene.add.rectangle(0, h / 2 - 16, w - 12, 22, InkColor.paperDeep, 0.9)
+    const footNoteBg = this.scene.add.rectangle(0, h / 2 - 22, w - 12, 34, InkColor.paperDeep, 0.92)
     footNoteBg.setStrokeStyle(1, 0xa0782f, 0.35)
     const footNote = inkText(
       this.scene,
       0,
-      h / 2 - 16,
-      '2.5s附着 · 1.5s ICD · 160px阵脉+35% · 相生不抹除',
+      h / 2 - 22,
+      '2.5s附着 · 1.5s ICD\n160px阵脉 +35% · 相生不抹除',
       {
-        size: 9.5,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originX: 0.5,
-        originY: 0.5
+        originY: 0.5,
+        lineSpacing: 2
       }
     )
+    footNote.setAlign('center')
     container.add([footNoteBg, footNote])
 
     return { container, diagram }
@@ -367,25 +369,25 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   // ==================== 1. 五行相生（生克合一完整版） ====================
   private renderWuxingContent(): void {
     const cardW = this.contentW
-    const startY = 6
+    const startY = 4
 
     // 导读小注
-    const hintBg = this.scene.add.rectangle(0, startY + 12, cardW, 26, InkColor.paperPanel, 0.6)
+    const hintBg = this.scene.add.rectangle(0, startY + 13, cardW, 26, InkColor.paperPanel, 0.6)
     hintBg.setStrokeStyle(1, InkColor.inkFaint, 0.3)
     const hint = inkText(
       this.scene,
       0,
-      startY + 12,
-      '◆ 五大基础状态 2.5s 附着 · 双向相生连锁 1.5s ICD · 160px 阵脉威力+35% · 相生绝不抹除底层状态 ◆',
-      { size: 11.5, color: InkText.faint, originX: 0.5, originY: 0.5 }
+      startY + 13,
+      '◆ 五大基础状态 2.5s 附着 · 双向相生连锁 1.5s ICD · 160px 阵脉威力 +35% · 相生绝不抹除底层状态 ◆',
+      { size: 12, color: InkText.faint, bold: true, originX: 0.5, originY: 0.5 }
     )
     this.contentContainer.add([hintBg, hint])
 
-    // 右栏容器
-    const rightContainer = this.scene.add.container(140, startY + 36)
+    // 右栏容器（左图宽 284，右卡宽 712，间距 16）
+    const rightContainer = this.scene.add.container(150, startY + 34)
     this.contentContainer.add(rightContainer)
 
-    const rightCardW = 620
+    const rightCardW = 712
     let diagramInstance: InteractiveWuxingDiagram
 
     const renderRight = () => {
@@ -393,8 +395,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
       if (!this.selectedElement) {
         // 全览模式：5 个【五行生克一体综合卡片】
-        const itemH = 68
-        const gap = 10
+        const itemH = 76
+        const gap = 8
         let currentY = 0
 
         ELEMENT_STATUS_LIST.forEach((item) => {
@@ -403,16 +405,16 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
           const card = this.scene.add.container(0, currentY + itemH / 2)
 
           const bg = this.scene.add.graphics()
-          bg.fillStyle(pal.fill, 0.96)
-          bg.fillRoundedRect(-rightCardW / 2, -itemH / 2, rightCardW, itemH, 5)
-          bg.lineStyle(1.6, pal.border, 0.9)
-          bg.strokeRoundedRect(-rightCardW / 2, -itemH / 2, rightCardW, itemH, 5)
-          bg.lineStyle(0.8, 0xffffff, 0.5)
-          bg.strokeRoundedRect(-rightCardW / 2 + 2, -itemH / 2 + 2, rightCardW - 4, itemH - 4, 4)
-
-          // 左侧五行徽印
-          bg.fillStyle(pal.color, 0.95)
-          bg.fillRoundedRect(-rightCardW / 2 + 12, -20, 40, 40, 4)
+          const drawRow = (hovered: boolean) => {
+            bg.clear()
+            bg.fillStyle(hovered ? 0xfffdf8 : pal.fill, 0.96)
+            bg.fillRoundedRect(-rightCardW / 2, -itemH / 2, rightCardW, itemH, 5)
+            bg.lineStyle(hovered ? 2 : 1.5, hovered ? InkColor.cinnabar : pal.border, 0.92)
+            bg.strokeRoundedRect(-rightCardW / 2, -itemH / 2, rightCardW, itemH, 5)
+            bg.fillStyle(pal.color, 0.95)
+            bg.fillRoundedRect(-rightCardW / 2 + 12, -20, 40, 40, 4)
+          }
+          drawRow(false)
           card.add(bg)
 
           const sealTxt = inkText(this.scene, -rightCardW / 2 + 32, 0, item.char, {
@@ -423,7 +425,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
             originY: 0.5
           })
 
-          const title = inkText(this.scene, -rightCardW / 2 + 62, -14, item.name, {
+          const title = inkText(this.scene, -rightCardW / 2 + 62, -18, item.name, {
             size: 14,
             color: pal.hex,
             bold: true,
@@ -431,46 +433,50 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
             originY: 0.5
           })
 
-          const targetTag = inkText(this.scene, -rightCardW / 2 + 225, -14, `【专克：${item.targetStat}】`, {
-            size: 11.5,
+          const targetTag = inkText(this.scene, Math.round(-rightCardW / 2 + 62 + title.width + 12), -18, `【专克：${item.targetStat}】`, {
+            size: 12,
             color: InkText.cinnabar,
             bold: true,
             originX: 0,
             originY: 0.5
           })
 
-          const durationTag = inkText(this.scene, rightCardW / 2 - 14, -14, `附着: ${item.duration}`, {
-            size: 11,
+          const durationTag = inkText(this.scene, rightCardW / 2 - 14, -18, `附着: ${item.duration}`, {
+            size: 12,
             color: InkText.faint,
+            bold: true,
             originX: 1,
             originY: 0.5
           })
 
-          const summary = inkText(this.scene, -rightCardW / 2 + 62, 5, item.summary, {
-            size: 11,
+          const summary = inkText(this.scene, -rightCardW / 2 + 62, 3, item.summary, {
+            size: 12,
             color: InkText.ink,
             bold: true,
             originX: 0,
             originY: 0.5
           })
 
-          const rxBadge1 = inkText(this.scene, -rightCardW / 2 + 62, 22, `【生我】${detail.generatedBy.relationLabel} · ${detail.generatedBy.reaction.name}`, {
-            size: 10,
+          const rxBadge1 = inkText(this.scene, -rightCardW / 2 + 62, 23, `【生我】${detail.generatedBy.relationLabel} · ${detail.generatedBy.reaction.name}`, {
+            size: 12,
             color: WUXING_PALETTE[detail.generatedBy.partnerElement].hex,
             bold: true,
             originX: 0,
             originY: 0.5
           })
 
-          const rxBadge2 = inkText(this.scene, -rightCardW / 2 + 310, 22, `【我生】${detail.generates.relationLabel} · ${detail.generates.reaction.name}`, {
-            size: 10,
+          const rxBadge2 = inkText(this.scene, -rightCardW / 2 + 382, 23, `【我生】${detail.generates.relationLabel} · ${detail.generates.reaction.name}`, {
+            size: 12,
             color: WUXING_PALETTE[detail.generates.partnerElement].hex,
             bold: true,
             originX: 0,
             originY: 0.5
           })
 
-          bg.setInteractive(new Phaser.Geom.Rectangle(-rightCardW / 2, -itemH / 2, rightCardW, itemH), Phaser.Geom.Rectangle.Contains)
+          const hitArea = new Phaser.Geom.Rectangle(-rightCardW / 2, -itemH / 2, rightCardW, itemH)
+          bg.setInteractive({ hitArea, hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true })
+          bg.on('pointerover', () => drawRow(true))
+          bg.on('pointerout', () => drawRow(false))
           bg.on('pointerdown', () => {
             diagramInstance.selectElement(item.element, true)
           })
@@ -489,10 +495,10 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
     // 左栏：五行相生图
     const { container: diagramPanel, diagram } = this.createInteractiveDiagramCard(
-      -315,
-      startY + 224,
-      266,
-      396,
+      -364,
+      startY + 240,
+      284,
+      412,
       (elem) => {
         this.selectedElement = elem
         renderRight()
@@ -505,7 +511,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 渲染选定单个五行时的右侧专属详解（基础状态 + 双向相生连锁，完全解耦武将）
+   * 渲染选定单个五行时的右侧专属详解（基础状态 + 双向相生连锁，全量 >= 12px）
    */
   private renderSingleElementDetail(
     parent: Phaser.GameObjects.Container,
@@ -515,29 +521,27 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   ): void {
     const pal = WUXING_PALETTE[detail.element]
 
-    // 1. 基础状态卡片 (y: 58, h: 116)
-    const card1 = this.scene.add.container(0, 58)
+    // 1. 基础状态卡片 (y: 66, h: 132)
+    const card1 = this.scene.add.container(0, 66)
     const bg1 = this.scene.add.graphics()
     bg1.fillStyle(pal.fill, 0.98)
-    bg1.fillRoundedRect(-cardW / 2, -58, cardW, 116, 5)
+    bg1.fillRoundedRect(-cardW / 2, -66, cardW, 132, 5)
     bg1.lineStyle(1.8, pal.border, 0.95)
-    bg1.strokeRoundedRect(-cardW / 2, -58, cardW, 116, 5)
-    bg1.lineStyle(0.8, 0xffffff, 0.6)
-    bg1.strokeRoundedRect(-cardW / 2 + 2, -56, cardW - 4, 112, 4)
+    bg1.strokeRoundedRect(-cardW / 2, -66, cardW, 132, 5)
 
     bg1.fillStyle(pal.color, 0.95)
-    bg1.fillRoundedRect(-cardW / 2 + 14, -42, 44, 44, 4)
+    bg1.fillRoundedRect(-cardW / 2 + 14, -54, 42, 42, 4)
     card1.add(bg1)
 
-    const sealChar = inkText(this.scene, -cardW / 2 + 36, -20, detail.status.char, {
-      size: 22,
+    const sealChar = inkText(this.scene, -cardW / 2 + 35, -33, detail.status.char, {
+      size: 20,
       color: '#ffffff',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    const title1 = inkText(this.scene, -cardW / 2 + 68, -36, detail.status.name, {
+    const title1 = inkText(this.scene, -cardW / 2 + 66, -42, detail.status.name, {
       size: 15,
       color: pal.hex,
       bold: true,
@@ -545,7 +549,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       originY: 0.5
     })
 
-    const targetBadge = inkText(this.scene, -cardW / 2 + 240, -36, `【专克：${detail.status.targetStat}】`, {
+    const targetBadge = inkText(this.scene, Math.round(-cardW / 2 + 66 + title1.width + 12), -42, `【专克：${detail.status.targetStat}】`, {
       size: 12,
       color: InkText.cinnabar,
       bold: true,
@@ -556,60 +560,65 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     const durTag = inkText(
       this.scene,
       cardW / 2 - 14,
-      -36,
-      `附着时长：${detail.status.duration}`,
-      { size: 11, color: InkText.faint, originX: 1, originY: 0.5 }
+      -42,
+      `附着：${detail.status.duration}`,
+      { size: 12, color: InkText.faint, bold: true, originX: 1, originY: 0.5 }
     )
 
-    const summary1 = inkText(this.scene, -cardW / 2 + 14, 6, `核心效果：${detail.status.summary}`, {
-      size: 11.5,
+    const summary1 = inkText(this.scene, -cardW / 2 + 66, -22, `核心：${detail.status.summary}`, {
+      size: 12,
       color: InkText.strong,
       bold: true,
+      wrapWidth: cardW - 82,
       originX: 0,
       originY: 0.5
     })
 
     const detailsStr = detail.status.details.slice(0, 2).join(' ｜ ')
-    const details1 = inkText(this.scene, -cardW / 2 + 14, 26, detailsStr, {
-      size: 10.5,
+    const details1 = inkText(this.scene, -cardW / 2 + 14, -2, detailsStr, {
+      size: 12,
       color: InkText.wash,
+      bold: true,
+      wrapWidth: cardW - 28,
+      lineSpacing: 2,
       originX: 0,
-      originY: 0.5
+      originY: 0
     })
 
-    const ruleText = inkText(this.scene, -cardW / 2 + 14, 44, `● 机制铁律：${detail.status.rules.join('  ● ')}`, {
-      size: 10.5,
-      color: '#8a6230',
+    const ruleText = inkText(this.scene, -cardW / 2 + 14, 38, `● 机制铁律：${detail.status.rules.join('  ● ')}`, {
+      size: 12,
+      color: InkText.goldDark,
       bold: true,
+      wrapWidth: cardW - 28,
       originX: 0,
-      originY: 0.5
+      originY: 0
     })
 
     card1.add([sealChar, title1, targetBadge, durTag, summary1, details1, ruleText])
     parent.add(card1)
 
-    // 2. 对应相生状态卡片（生我 & 我生） (y: 204, h: 156)
-    const card2 = this.scene.add.container(0, 204)
+    // 2. 对应相生状态卡片（生我 & 我生） (y: 222, h: 164)
+    const card2 = this.scene.add.container(0, 222)
     const bg2 = this.scene.add.graphics()
     bg2.fillStyle(InkColor.paperPanel, 0.95)
-    bg2.fillRoundedRect(-cardW / 2, -78, cardW, 156, 5)
+    bg2.fillRoundedRect(-cardW / 2, -82, cardW, 164, 5)
     bg2.lineStyle(1.4, 0xa0782f, 0.75)
-    bg2.strokeRoundedRect(-cardW / 2, -78, cardW, 156, 5)
+    bg2.strokeRoundedRect(-cardW / 2, -82, cardW, 164, 5)
     card2.add(bg2)
 
     const title2 = inkText(
       this.scene,
       -cardW / 2 + 14,
-      -64,
+      -68,
       '【对应双向相生化学连锁】',
-      { size: 12, color: '#8a6230', bold: true, originX: 0, originY: 0.5 }
+      { size: 13, color: InkText.goldDark, bold: true, originX: 0, originY: 0.5 }
     )
     const sub2 = inkText(
       this.scene,
       cardW / 2 - 14,
-      -64,
+      -68,
       '双向无序等效 · 1.5s ICD · 相生不抹除',
-      { size: 10, color: InkText.faint, originX: 1, originY: 0.5 }
+      { size: 12, color: InkText.faint, bold: true, originX: 1, originY: 0.5 }
     )
     card2.add([title2, sub2])
 
@@ -637,101 +646,87 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     subConfigs.forEach((cfg) => {
       const subBg = this.scene.add.graphics()
       subBg.fillStyle(cfg.pal.fill, 0.98)
-      subBg.fillRoundedRect(cfg.x - halfW / 2, -48, halfW, 114, 4)
+      subBg.fillRoundedRect(cfg.x - halfW / 2, -52, halfW, 124, 4)
       subBg.lineStyle(1.3, cfg.pal.border, 0.85)
-      subBg.strokeRoundedRect(cfg.x - halfW / 2, -48, halfW, 114, 4)
+      subBg.strokeRoundedRect(cfg.x - halfW / 2, -52, halfW, 124, 4)
 
-      const sTitle = inkText(this.scene, cfg.x - halfW / 2 + 8, -34, cfg.title, {
-        size: 11,
+      const sTitle = inkText(this.scene, cfg.x - halfW / 2 + 10, -38, cfg.title, {
+        size: 12,
         color: cfg.rx.textColor,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      const sPartner = inkText(this.scene, cfg.x - halfW / 2 + 8, -18, cfg.combo, {
-        size: 10,
+      const sPartner = inkText(this.scene, cfg.x - halfW / 2 + 10, -20, `${cfg.combo} · ${cfg.rx.type}`, {
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      const sType = inkText(this.scene, cfg.x - halfW / 2 + 8, -2, `质变：${cfg.rx.type}`, {
-        size: 9.5,
-        color: InkText.cinnabar,
+      const sSummary = inkText(this.scene, cfg.x - halfW / 2 + 10, -6, cfg.rx.summary, {
+        size: 12,
+        color: InkText.ink,
+        bold: true,
+        wrapWidth: halfW - 20,
+        lineSpacing: 2,
+        originX: 0,
+        originY: 0
+      })
+
+      const sIcd = inkText(this.scene, cfg.x - halfW / 2 + 10, 58, `内置冷却：${cfg.rx.icd}`, {
+        size: 12,
+        color: InkText.faint,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      const sSummary = inkText(this.scene, cfg.x - halfW / 2 + 8, 16, cfg.rx.summary, {
-        size: 9.5,
-        color: InkText.ink,
-        wrapWidth: halfW - 16,
-        originX: 0,
-        originY: 0.5
-      })
-
-      const sIcd = inkText(this.scene, cfg.x - halfW / 2 + 8, 48, `冷却：${cfg.rx.icd}`, {
-        size: 9,
-        color: InkText.faint,
-        originX: 0,
-        originY: 0.5
-      })
-
-      card2.add([subBg, sTitle, sPartner, sType, sSummary, sIcd])
+      card2.add([subBg, sTitle, sPartner, sSummary, sIcd])
     })
 
     parent.add(card2)
 
-    // 3. 底部规则要点 (y: 308, h: 42)
-    const card3 = this.scene.add.container(0, 308)
+    // 3. 底部规则要点 (y: 334, h: 46)
+    const card3 = this.scene.add.container(0, 334)
     const bg3 = this.scene.add.graphics()
     bg3.fillStyle(InkColor.paperPanel, 0.92)
-    bg3.fillRoundedRect(-cardW / 2, -21, cardW, 42, 4)
+    bg3.fillRoundedRect(-cardW / 2, -23, cardW, 46, 4)
     bg3.lineStyle(1.1, InkColor.ink, 0.35)
-    bg3.strokeRoundedRect(-cardW / 2, -21, cardW, 42, 4)
+    bg3.strokeRoundedRect(-cardW / 2, -23, cardW, 46, 4)
     card3.add(bg3)
 
     const rule1 = inkText(
       this.scene,
       -cardW / 2 + 12,
-      -8,
-      '◆ 160px相生阵脉：两将距离 ≤ 160px 生成墨线，优先锁定搭档，衰减延缓30%，反应威力+35%！',
-      { size: 9.5, color: InkText.wash, originX: 0, originY: 0.5 }
+      -10,
+      '◆ 160px 阵脉：相生双将 ≤ 160px 连线，锁搭档、衰减少 30%、反应威力 +35%',
+      { size: 12, color: InkText.wash, bold: true, originX: 0, originY: 0.5 }
     )
     const rule2 = inkText(
       this.scene,
       -cardW / 2 + 12,
-      9,
-      '◆ 相生共鸣取优：伤害基数取双将最高攻击力 + 另一将 25% 协同攻击，杜绝低攻散兵降伤！',
-      { size: 9.5, color: InkText.wash, originX: 0, originY: 0.5 }
+      10,
+      '◆ 共鸣取优：取双将最高攻击力为主基数 + 另一将 25% 协同，杜绝低攻抢尾刀',
+      { size: 12, color: InkText.wash, bold: true, originX: 0, originY: 0.5 }
     )
     card3.add([rule1, rule2])
     parent.add(card3)
 
-    // 4. 底部快捷操作栏 (y: 352, h: 28)
-    const bar = this.scene.add.container(0, 352)
-    const allBtn = this.scene.add.container(-cardW / 2 + 48, 0)
-    const allBg = this.scene.add.graphics()
-    allBg.fillStyle(InkColor.paperDeep, 0.95)
-    allBg.fillRoundedRect(-42, -12, 84, 24, 3)
-    allBg.lineStyle(1.2, InkColor.ink, 0.6)
-    allBg.strokeRoundedRect(-42, -12, 84, 24, 3)
-    allBtn.add(allBg)
-    const allTxt = inkText(this.scene, 0, 0, '👁 查看全部', {
-      size: 10,
-      color: InkText.strong,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    allBtn.add(allTxt)
-    allBg.setInteractive(new Phaser.Geom.Rectangle(-42, -12, 84, 24), Phaser.Geom.Rectangle.Contains)
-    allBg.on('pointerdown', () => {
-      SoundFX.stamp(0.3)
-      diagram.selectElement(null, true)
+    // 4. 底部快捷操作栏 (y: 382, h: 28)
+    const bar = this.scene.add.container(0, 382)
+    const allBtn = createInkButton(this.scene, -cardW / 2 + 48, 0, 94, 26, '◆ 查看全部', {
+      fill: InkColor.paperDeep,
+      hoverFill: InkColor.paper,
+      textColor: InkText.strong,
+      fontSize: 12,
+      stroke: InkColor.ink,
+      onClick: () => {
+        SoundFX.stamp(0.3)
+        diagram.selectElement(null, true)
+      }
     })
     bar.add(allBtn)
 
@@ -743,43 +738,33 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       { key: 'earth', label: '土', seal: '重' }
     ]
 
+    const pillW = 110
+    const pillGap = 10
     elements.forEach((el, idx) => {
-      const btnX = -cardW / 2 + 104 + idx * 102 + 48
-      const pill = this.scene.add.container(btnX, 0)
+      const btnX = -cardW / 2 + 112 + idx * (pillW + pillGap) + pillW / 2
       const elPal = WUXING_PALETTE[el.key]
       const isSel = el.key === detail.element
 
-      const pBg = this.scene.add.graphics()
-      pBg.fillStyle(isSel ? elPal.border : elPal.fill, 0.95)
-      pBg.fillRoundedRect(-46, -12, 92, 24, 3)
-      pBg.lineStyle(1.3, elPal.border, isSel ? 1.0 : 0.65)
-      pBg.strokeRoundedRect(-46, -12, 92, 24, 3)
-      pill.add(pBg)
-
-      const pTxt = inkText(this.scene, 0, 0, `${el.label} · ${el.seal}`, {
-        size: 10,
-        color: isSel ? '#ffffff' : elPal.hex,
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
+      const pill = createInkButton(this.scene, btnX, 0, pillW, 26, `${el.label} · ${el.seal}`, {
+        fill: isSel ? elPal.border : elPal.fill,
+        hoverFill: isSel ? elPal.border : InkColor.paper,
+        textColor: isSel ? '#ffffff' : elPal.hex,
+        fontSize: 12,
+        stroke: elPal.border,
+        onClick: () => {
+          diagram.selectElement(el.key, true)
+        }
       })
-      pill.add(pTxt)
-
-      pBg.setInteractive(new Phaser.Geom.Rectangle(-46, -12, 92, 24), Phaser.Geom.Rectangle.Contains)
-      pBg.on('pointerdown', () => {
-        diagram.selectElement(el.key, true)
-      })
-
       bar.add(pill)
     })
 
     parent.add(bar)
   }
 
-  // ==================== 2. 乾坤算法（流水线卡片矩阵：清晰端到端结算） ====================
+  // ==================== 2. 乾坤算法（流水线卡片矩阵：清晰端到端结算，全量 >= 12px） ====================
   private renderDamageContent(): void {
     const cardW = this.contentW
-    const startY = 2
+    const startY = 4
 
     // 1. 顶部总公式流水线横幅
     const formulaContainer = this.scene.add.container(0, startY + 16)
@@ -790,7 +775,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     formulaBg.strokeRoundedRect(-cardW / 2, -16, cardW, 32, 4)
 
     const fTitle = inkText(this.scene, -cardW / 2 + 12, 0, '【总公式】', {
-      size: 11.5,
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0,
@@ -799,11 +784,11 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
     const formulaTxt = inkText(
       this.scene,
-      -cardW / 2 + 76,
+      -cardW / 2 + 80,
       0,
-      '最终伤害 = [① 基础基数] × [② 攻击乘区] × [③ 增伤乘区] × [④ 易伤乘区] × [⑤ 暴击对抗] × [⑥ 护甲折算]',
+      '最终伤害 = ①基础基数 × ②攻击区 × ③增伤区 × ④易伤区 × ⑤暴击对抗 × ⑥护甲折算',
       {
-        size: 10.5,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -811,9 +796,10 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       }
     )
 
-    const fNotice = inkText(this.scene, cardW / 2 - 12, 0, '六步严格乘算 · 真伤直接跳过护甲', {
-      size: 10,
+    const fNotice = inkText(this.scene, cardW / 2 - 12, 0, '真伤跳过护甲', {
+      size: 12,
       color: InkText.faint,
+      bold: true,
       originX: 1,
       originY: 0.5
     })
@@ -821,12 +807,12 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     formulaContainer.add([formulaBg, fTitle, formulaTxt, fNotice])
     this.contentContainer.add(formulaContainer)
 
-    // 2. 中层：6 大结算因子卡片（3 列 × 2 行 工整流水线网格）
-    const gridY = startY + 38
-    const gapX = 10
-    const gapY = 8
-    const colW = (cardW - gapX * 2) / 3
-    const cellH = 108
+    // 2. 中层：6 大结算因子卡片（3 列 × 2 行 工整流水线网格，宽 330px × 高 128px）
+    const gridY = startY + 40
+    const gapX = 11
+    const gapY = 10
+    const colW = Math.floor((cardW - gapX * 2) / 3)
+    const cellH = 128
 
     DAMAGE_PIPELINE_CARDS.forEach((card, idx) => {
       const col = idx % 3
@@ -835,7 +821,6 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       const cy = gridY + cellH / 2 + row * (cellH + gapY)
       const cell = this.scene.add.container(cx, cy)
 
-      // 卡片底板
       const bg = this.scene.add.graphics()
       bg.fillStyle(InkColor.paperPanel, 0.96)
       bg.fillRoundedRect(-colW / 2, -cellH / 2, colW, cellH, 4)
@@ -843,71 +828,74 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       bg.strokeRoundedRect(-colW / 2, -cellH / 2, colW, cellH, 4)
       cell.add(bg)
 
-      // 标头行
+      // 标头行（避免 title 与 panelLabel 碰撞：高对比沉金替换刺眼亮橙）
+      const safeTitleCol = card.textColor.toLowerCase() === '#d97706' ? InkText.goldDark : card.textColor
       const badge = this.scene.add.graphics()
       badge.fillStyle(card.color, 0.95)
-      badge.fillRoundedRect(-colW / 2 + 8, -cellH / 2 + 7, 68, 18, 3)
+      badge.fillRoundedRect(-colW / 2 + 8, -cellH / 2 + 7, 56, 20, 3)
       cell.add(badge)
 
-      const badgeTxt = inkText(this.scene, -colW / 2 + 42, -cellH / 2 + 16, card.stepBadge, {
-        size: 9.5,
+      const badgeTxt = inkText(this.scene, -colW / 2 + 36, -cellH / 2 + 17, card.stepBadge.replace(/\s+/g, ''), {
+        size: 12,
         color: '#ffffff',
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
 
-      const titleTxt = inkText(this.scene, -colW / 2 + 80, -cellH / 2 + 16, card.title, {
-        size: 11,
-        color: card.textColor,
+      const titleTxt = inkText(this.scene, -colW / 2 + 70, -cellH / 2 + 17, card.title, {
+        size: 12,
+        color: safeTitleCol,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      const panelTxt = inkText(this.scene, colW / 2 - 8, -cellH / 2 + 16, card.panelLabel, {
-        size: 9,
-        color: InkText.faint,
-        originX: 1,
-        originY: 0.5
-      })
-
-      // 公式槽
+      // 公式槽（带 wrapWidth / 宽适防溢）
       const fBox = this.scene.add.graphics()
       fBox.fillStyle(InkColor.paperDeep, 0.9)
-      fBox.fillRoundedRect(-colW / 2 + 8, -cellH / 2 + 29, colW - 16, 20, 2)
+      fBox.fillRoundedRect(-colW / 2 + 8, -cellH / 2 + 32, colW - 16, 22, 3)
       cell.add(fBox)
 
-      const formTxt = inkText(this.scene, -colW / 2 + 12, -cellH / 2 + 39, `● 算法: ${card.formula}`, {
-        size: 9.5,
+      const formTxt = inkText(this.scene, -colW / 2 + 12, -cellH / 2 + 43, card.formula, {
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
         originY: 0.5
       })
+      if (formTxt.width > colW - 24) {
+        formTxt.setScale((colW - 24) / formTxt.width)
+      }
 
-      // 结算要点
-      const p1 = inkText(this.scene, -colW / 2 + 10, -cellH / 2 + 61, card.points[0], {
-        size: 9,
+      // 结算要点（双行自动换行 + 防越界）
+      const p1 = inkText(this.scene, -colW / 2 + 10, -cellH / 2 + 60, card.points[0], {
+        size: 12,
         color: InkText.ink,
+        bold: true,
+        wrapWidth: colW - 20,
+        lineSpacing: 1,
         originX: 0,
-        originY: 0.5
+        originY: 0
       })
-
-      const p2 = inkText(this.scene, -colW / 2 + 10, -cellH / 2 + 79, card.points[1], {
-        size: 9,
+      const p2Y = Math.min(cellH / 2 - 22, Math.round(-cellH / 2 + 60 + p1.height + 4))
+      const p2 = inkText(this.scene, -colW / 2 + 10, p2Y, card.points[1], {
+        size: 12,
         color: InkText.wash,
+        bold: true,
+        wrapWidth: colW - 20,
+        lineSpacing: 1,
         originX: 0,
-        originY: 0.5
+        originY: 0
       })
 
-      cell.add([badgeTxt, titleTxt, panelTxt, formTxt, p1, p2])
+      cell.add([badgeTxt, titleTxt, formTxt, p1, p2])
       this.contentContainer.add(cell)
     })
 
     // 3. 实战数值推演横向展示框
-    const exampleY = gridY + cellH * 2 + gapY + 8
-    const exH = 44
+    const exampleY = gridY + cellH * 2 + gapY + 10
+    const exH = 52
     const exContainer = this.scene.add.container(0, exampleY + exH / 2)
 
     const exBg = this.scene.add.graphics()
@@ -919,24 +907,25 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
     const exBadge = this.scene.add.graphics()
     exBadge.fillStyle(0x9e2b25, 0.95)
-    exBadge.fillRoundedRect(-cardW / 2 + 8, -exH / 2 + 7, 72, 30, 2)
+    exBadge.fillRoundedRect(-cardW / 2 + 8, -exH / 2 + 8, 76, 36, 3)
     exContainer.add(exBadge)
 
-    const exBadgeTxt = inkText(this.scene, -cardW / 2 + 44, 0, '【实战演练】\n数值推导', {
-      size: 9,
+    const exBadgeTxt = inkText(this.scene, -cardW / 2 + 46, 0, '实战演练\n数值推导', {
+      size: 12,
       color: '#ffffff',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
+    exBadgeTxt.setAlign('center')
 
     const exLine1 = inkText(
       this.scene,
-      -cardW / 2 + 88,
-      -9,
-      '关羽战法斩击：180 (①基数) × 1.20 (②攻+20%) × 1.35 (③增+35%) × 1.50 (④易+50%) × 1.50 (⑤暴+50%) = 656.1 原始伤害',
+      -cardW / 2 + 94,
+      -11,
+      '关羽战法：180(基数) × 1.20(攻+20%) × 1.35(增+35%) × 1.50(易+50%) × 1.50(暴+50%) = 656 原始伤',
       {
-        size: 9,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0,
@@ -946,11 +935,11 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
     const exLine2 = inkText(
       this.scene,
-      -cardW / 2 + 88,
-      9,
-      '破甲与减免联动：未破甲(减免33.3%) → 437 落地伤 ｜ 金·裂破甲35%(减免降至24.5%) → 495 伤 (+13.3%) ｜ 真伤(减免0%) → 656 直穿！',
+      -cardW / 2 + 94,
+      11,
+      '护甲结算：未破甲(减33.3%) → 437伤 ｜ 金·裂破甲35%(减24.5%) → 495伤 ｜ 真伤(0%减免) → 656直穿',
       {
-        size: 8.5,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originX: 0,
@@ -962,10 +951,10 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     this.contentContainer.add(exContainer)
 
     // 4. 底栏：两大核心数值铁律
-    const rulesY = exampleY + exH + 8
+    const rulesY = exampleY + exH + 22
     const rulesContainer = this.scene.add.container(0, rulesY)
-    const ruleBoxW = cardW / 2 - 6
-    const ruleH = 28
+    const ruleBoxW = Math.floor((cardW - 12) / 2)
+    const ruleH = 30
 
     const r1Bg = this.scene.add.graphics()
     r1Bg.fillStyle(InkColor.paperPanel, 0.95)
@@ -973,8 +962,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     r1Bg.lineStyle(1.1, InkColor.cinnabar, 0.75)
     r1Bg.strokeRoundedRect(-cardW / 2, -ruleH / 2, ruleBoxW, ruleH, 3)
 
-    const r1Txt = inkText(this.scene, -cardW / 2 + 10, 0, '◆ 铁律 ① 局外上限 ≤ +50%：等级/星级/神兵/宝石累加总增益封顶 +50%，保下限定上限', {
-      size: 9,
+    const r1Txt = inkText(this.scene, -cardW / 2 + 12, 0, '◆ 铁律 ① 局外总增益封顶 ≤ +50%（保下限定上限）', {
+      size: 12,
       color: InkText.cinnabar,
       bold: true,
       originX: 0,
@@ -988,8 +977,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     r2Bg.lineStyle(1.1, InkColor.ink, 0.75)
     r2Bg.strokeRoundedRect(-cardW / 2 + ruleBoxW + 12, -ruleH / 2, ruleBoxW, ruleH, 3)
 
-    const r2Txt = inkText(this.scene, -cardW / 2 + ruleBoxW + 22, 0, '◆ 铁律 ② 敌方抗性保底 ≥ 40%：防御/韧性/刚毅削减最终值不得低于初始值 40%，严禁木桩', {
-      size: 9,
+    const r2Txt = inkText(this.scene, -cardW / 2 + ruleBoxW + 24, 0, '◆ 铁律 ② 敌军防御/韧性/刚毅保底 ≥ 40%（严禁木桩）', {
+      size: 12,
       color: InkText.strong,
       bold: true,
       originX: 0,
@@ -1004,7 +993,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
    * 底部控制栏
    */
   private createFooter(x: number, y: number): void {
-    const closeBtn = createInkButton(this.scene, x, y, 120, 32, '闭卷归阵', {
+    const closeBtn = createInkButton(this.scene, x, y, 128, 32, '闭卷归阵', {
       fill: InkColor.cinnabar,
       hoverFill: 0xb53a32,
       textColor: '#fdfbf7',
@@ -1014,7 +1003,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     this.add(closeBtn)
 
     if (this.onOpenSceneCallback) {
-      const openSceneBtn = createInkButton(this.scene, x - 130, y, 100, 32, '全卷图鉴', {
+      const openSceneBtn = createInkButton(this.scene, x - 134, y, 108, 32, '全卷图鉴', {
         fill: InkColor.paperDeep,
         hoverFill: InkColor.paper,
         textColor: InkText.ink,
@@ -1033,9 +1022,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
    * 关闭弹窗
    */
   public close(): void {
-    if (this.escKey) {
-      this.escKey.destroy()
-    }
+    if (this.isClosing) return
+    this.isClosing = true
     SoundFX.whoosh(0.18)
     this.scene.tweens.add({
       targets: this,
@@ -1047,5 +1035,17 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
         this.onCloseCallback?.()
       }
     })
+  }
+
+  public destroy(fromScene?: boolean): void {
+    if (this.modalTracked) {
+      this.modalTracked = false
+      popInkModal()
+    }
+    if (this.escHandler && this.scene?.input?.keyboard) {
+      this.scene.input.keyboard.off('keydown-ESC', this.escHandler)
+      this.escHandler = undefined
+    }
+    super.destroy(fromScene)
   }
 }
