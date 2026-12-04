@@ -315,7 +315,7 @@ export class CharacterAttackFX {
         strokeThickness: 2.5
       })
       .setOrigin(0.5)
-      .setDepth(60)
+      .setDepth(36)
 
     this.scene.tweens.add({
       targets: text,
@@ -370,7 +370,7 @@ export class CharacterAttackFX {
           fontStyle: 'bold'
         })
         .setOrigin(0.5)
-        .setDepth(50)
+        .setDepth(35)
 
       this.scene.tweens.add({
         targets: t,
@@ -458,20 +458,9 @@ export class CharacterAttackFX {
       }
     })
 
-    // 35ms 极短顿帧 + 轻微镜头震感（零卡顿风险，自动恢复 timeScale）
+    // 轻震屏即可，避免高倍速下修改全局 tweens.timeScale 造成其他补间拖尾卡顿
     if (this.scene.cameras?.main?.shake) {
       this.scene.cameras.main.shake(isBoss ? 140 : 90, isBoss ? 0.005 : 0.003)
-    }
-    if (this.scene.tweens && this.scene.time && typeof this.scene.time.delayedCall === 'function') {
-      const prevScale = this.scene.tweens.timeScale
-      if (prevScale > 0.2) {
-        this.scene.tweens.timeScale = 0.08
-        this.scene.time.delayedCall(35, () => {
-          if (this.scene?.tweens) {
-            this.scene.tweens.timeScale = prevScale
-          }
-        })
-      }
     }
   }
 

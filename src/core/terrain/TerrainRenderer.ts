@@ -76,6 +76,47 @@ export class TerrainRenderer {
   }
 
   /**
+   * 绘制战术可布阵校场角标（轻盈淡墨界桩 + 极微石纹底影，不破坏留白却让玩家一眼看清可部署与 160px 阵脉要地）
+   */
+  renderDeployableZones(areas: Array<{ x: number; y: number; width: number; height: number }>): void {
+    if (!areas || areas.length === 0 || typeof this.scene?.add?.graphics !== 'function') return
+    const g = this.scene.add.graphics()
+    g.setDepth(2)
+
+    for (const r of areas) {
+      // 极淡暖青石演武场底色（与宣纸微差，自然托出“可落子”空间感）
+      g.fillStyle(0xb9ad94, 0.13)
+      g.fillRoundedRect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 6)
+
+      // 极轻内部虚点矩阵（暗示 40px 落子格位）
+      g.fillStyle(0x6d614e, 0.18)
+      for (let gx = r.x + 20; gx < r.x + r.width - 8; gx += 40) {
+        for (let gy = r.y + 20; gy < r.y + r.height - 8; gy += 40) {
+          g.fillCircle(gx, gy, 1.3)
+        }
+      }
+
+      // 四角宋代画卷界尺角标（L 形焦墨折角 + 微小界桩石）
+      const corner = 11
+      g.lineStyle(1.4, 0x625544, 0.42)
+      // 左上
+      g.lineBetween(r.x + 2, r.y + 2 + corner, r.x + 2, r.y + 2)
+      g.lineBetween(r.x + 2, r.y + 2, r.x + 2 + corner, r.y + 2)
+      // 右上
+      g.lineBetween(r.x + r.width - 2 - corner, r.y + 2, r.x + r.width - 2, r.y + 2)
+      g.lineBetween(r.x + r.width - 2, r.y + 2, r.x + r.width - 2, r.y + 2 + corner)
+      // 左下
+      g.lineBetween(r.x + 2, r.y + r.height - 2 - corner, r.x + 2, r.y + r.height - 2)
+      g.lineBetween(r.x + 2, r.y + r.height - 2, r.x + 2 + corner, r.y + r.height - 2)
+      // 右下
+      g.lineBetween(r.x + r.width - 2 - corner, r.y + r.height - 2, r.x + r.width - 2, r.y + r.height - 2)
+      g.lineBetween(r.x + r.width - 2, r.y + r.height - 2, r.x + r.width - 2, r.y + r.height - 2 - corner)
+    }
+
+    this.terrainGroup.add(g)
+  }
+
+  /**
    * 渲染单个地形区域
    */
   private renderArea(area: TerrainArea): void {
@@ -118,7 +159,7 @@ export class TerrainRenderer {
   }
 
   /**
-   * 山地：宋代浅绛青绿连绵群峦（圆润贝塞尔山脊 + 披麻皴 + 宣纸色流岚，彻底摒弃生硬几何尖三角）
+   * 山地：宋代浅绛青绿连绵群峦（自然起伏主副峰 + 披麻皴 + 宣纸渐消云岚 + 崖松亭影，彻底去平底截断与白椭圆）
    */
   private drawMountains(
     g: Phaser.GameObjects.Graphics,
@@ -128,113 +169,138 @@ export class TerrainRenderer {
     const { x, y, width, height } = area.area
     const baseY = y + height
 
-    // 0. 山麓暖赭浅绛底晕（让山体自然融出宣纸，无硬底边）
-    g.fillStyle(TERRAIN_INK.ochreWarm, 0.14)
-    g.fillEllipse(x + width * 0.5, baseY - height * 0.14, width * 1.04, height * 0.34)
+    // 0. 山麓暖赭浅绛柔晕（三层递减扩展，让山脚如水墨晕散入宣纸）
+    g.fillStyle(TERRAIN_INK.ochreWarm, 0.09)
+    g.fillEllipse(x + width * 0.5, baseY - height * 0.08, width * 1.18, height * 0.44)
+    g.fillStyle(TERRAIN_INK.ochreWarm, 0.13)
+    g.fillEllipse(x + width * 0.48, baseY - height * 0.14, width * 0.96, height * 0.30)
 
-    // 1. 远岫层（极淡青灰远山，舒缓起伏）
-    g.fillStyle(TERRAIN_INK.mountainFar, 0.16)
+    // 1. 远岫层（极淡青灰远山，高低错落、非对称自然起伏）
+    g.fillStyle(TERRAIN_INK.mountainFar, 0.17)
     g.beginPath()
-    g.moveTo(x - 14, baseY)
-    this.drawBezier(g, x - 14, baseY, x + width * 0.12, y + height * 0.34, x + width * 0.24, y + height * 0.18, x + width * 0.38, y + height * 0.24)
-    this.drawBezier(g, x + width * 0.38, y + height * 0.24, x + width * 0.52, y + height * 0.30, x + width * 0.64, y + height * 0.14, x + width * 0.80, y + height * 0.26)
-    this.drawBezier(g, x + width * 0.80, y + height * 0.26, x + width * 0.92, y + height * 0.38, x + width + 8, y + height * 0.72, x + width + 16, baseY)
+    g.moveTo(x - 18, baseY - 2)
+    this.drawBezier(g, x - 18, baseY - 2, x + width * 0.08, y + height * 0.48, x + width * 0.19, y + height * 0.22, x + width * 0.33, y + height * 0.30)
+    this.drawBezier(g, x + width * 0.33, y + height * 0.30, x + width * 0.46, y + height * 0.38, x + width * 0.59, y + height * 0.10, x + width * 0.74, y + height * 0.24)
+    this.drawBezier(g, x + width * 0.74, y + height * 0.24, x + width * 0.88, y + height * 0.38, x + width + 6, y + height * 0.74, x + width + 20, baseY - 2)
     g.closePath()
     g.fillPath()
 
-    // 2. 中景连绵三峰（柔润贝塞尔峰峦：西峰、主峰、东峰，石绿阳坡 + 花青峰顶 + 淡墨披麻皴）
+    // 2. 中景非对称连绵四峰（前疏后密，石绿阳坡 + 黛青阴坡 + 披麻皴法）
     const peaks = [
-      { leftX: x - 6, apexX: x + width * 0.24, apexY: y + height * 0.26, rightX: x + width * 0.52 },
-      { leftX: x + width * 0.18, apexX: x + width * 0.52, apexY: y + height * 0.08, rightX: x + width * 0.86 },
-      { leftX: x + width * 0.52, apexX: x + width * 0.78, apexY: y + height * 0.30, rightX: x + width + 10 }
+      { leftX: x - 10, apexX: x + width * 0.19, apexY: y + height * 0.32, rightX: x + width * 0.42, baseOffset: -3 },
+      { leftX: x + width * 0.16, apexX: x + width * 0.47, apexY: y + height * 0.05, rightX: x + width * 0.78, baseOffset: 0 },
+      { leftX: x + width * 0.48, apexX: x + width * 0.73, apexY: y + height * 0.20, rightX: x + width * 0.98, baseOffset: -2 },
+      { leftX: x + width * 0.70, apexX: x + width * 0.89, apexY: y + height * 0.42, rightX: x + width + 14, baseOffset: -5 }
     ]
 
-    for (const pk of peaks) {
+    for (let idx = 0; idx < peaks.length; idx++) {
+      const pk = peaks[idx]
+      const pkBaseY = baseY + pk.baseOffset
       const spanL = pk.apexX - pk.leftX
       const spanR = pk.rightX - pk.apexX
-      const peakH = baseY - pk.apexY
+      const peakH = Math.max(24, pkBaseY - pk.apexY)
+      const isMain = idx === 1
 
-      // 2.1 山体浅绛墨底
-      g.fillStyle(TERRAIN_INK.inkWash, 0.20)
+      // 2.1 山体主墨形（底边微拱下沉，避免僵直水平切线）
+      g.fillStyle(TERRAIN_INK.inkWash, isMain ? 0.26 : 0.20)
       g.beginPath()
-      g.moveTo(pk.leftX, baseY)
-      this.drawBezier(g, pk.leftX, baseY, pk.leftX + spanL * 0.38, baseY - peakH * 0.42, pk.apexX - spanL * 0.26, pk.apexY + peakH * 0.06, pk.apexX, pk.apexY)
-      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.28, pk.apexY + peakH * 0.08, pk.rightX - spanR * 0.34, baseY - peakH * 0.36, pk.rightX, baseY)
+      g.moveTo(pk.leftX, pkBaseY)
+      this.drawBezier(g, pk.leftX, pkBaseY, pk.leftX + spanL * 0.32, pkBaseY - peakH * 0.36, pk.apexX - spanL * 0.28, pk.apexY + peakH * 0.12, pk.apexX, pk.apexY)
+      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.24, pk.apexY + peakH * 0.09, pk.rightX - spanR * 0.32, pkBaseY - peakH * 0.32, pk.rightX, pkBaseY)
+      this.drawBezier(g, pk.rightX, pkBaseY, pk.apexX + spanR * 0.35, pkBaseY + 5, pk.apexX - spanL * 0.35, pkBaseY + 5, pk.leftX, pkBaseY, 6)
       g.closePath()
       g.fillPath()
 
       // 2.2 阳坡（左侧）：温润石绿矿物晕染
-      g.fillStyle(TERRAIN_INK.mountainGreen, 0.28)
+      g.fillStyle(TERRAIN_INK.mountainGreen, isMain ? 0.34 : 0.26)
       g.beginPath()
-      g.moveTo(pk.leftX + spanL * 0.08, baseY)
-      this.drawBezier(g, pk.leftX + spanL * 0.08, baseY, pk.leftX + spanL * 0.42, baseY - peakH * 0.44, pk.apexX - spanL * 0.22, pk.apexY + peakH * 0.08, pk.apexX, pk.apexY)
-      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX - spanL * 0.06, pk.apexY + peakH * 0.42, pk.apexX - spanL * 0.22, baseY - peakH * 0.16, pk.apexX - spanL * 0.14, baseY)
+      g.moveTo(pk.leftX + spanL * 0.08, pkBaseY)
+      this.drawBezier(g, pk.leftX + spanL * 0.08, pkBaseY, pk.leftX + spanL * 0.38, pkBaseY - peakH * 0.42, pk.apexX - spanL * 0.22, pk.apexY + peakH * 0.10, pk.apexX, pk.apexY)
+      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX - spanL * 0.04, pk.apexY + peakH * 0.40, pk.apexX - spanL * 0.20, pkBaseY - peakH * 0.14, pk.apexX - spanL * 0.12, pkBaseY)
       g.closePath()
       g.fillPath()
 
-      // 2.3 峰头抹花青（清雅不过度）
-      g.fillStyle(TERRAIN_INK.mountainBlue, 0.24)
+      // 2.3 峰头染花青（宋画石青点顶）
+      g.fillStyle(TERRAIN_INK.mountainBlue, isMain ? 0.30 : 0.22)
       g.beginPath()
-      g.moveTo(pk.apexX - spanL * 0.26, pk.apexY + peakH * 0.28)
-      this.drawBezier(g, pk.apexX - spanL * 0.26, pk.apexY + peakH * 0.28, pk.apexX - spanL * 0.10, pk.apexY + peakH * 0.05, pk.apexX - 4, pk.apexY, pk.apexX, pk.apexY)
-      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.14, pk.apexY + peakH * 0.06, pk.apexX + spanR * 0.24, pk.apexY + peakH * 0.22, pk.apexX + spanR * 0.28, pk.apexY + peakH * 0.30)
+      g.moveTo(pk.apexX - spanL * 0.28, pk.apexY + peakH * 0.30)
+      this.drawBezier(g, pk.apexX - spanL * 0.28, pk.apexY + peakH * 0.30, pk.apexX - spanL * 0.11, pk.apexY + peakH * 0.05, pk.apexX - 3, pk.apexY, pk.apexX, pk.apexY)
+      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.15, pk.apexY + peakH * 0.06, pk.apexX + spanR * 0.26, pk.apexY + peakH * 0.22, pk.apexX + spanR * 0.30, pk.apexY + peakH * 0.32)
       g.closePath()
       g.fillPath()
 
-      // 2.4 山脊骨线（淡焦墨柔和勾勒，收尾渐淡）
-      g.lineStyle(1.3, TERRAIN_INK.inkLine, 0.38)
+      // 2.4 焦墨折带山脊骨线（起笔重、收笔淡）
+      g.lineStyle(isMain ? 1.6 : 1.25, TERRAIN_INK.inkLine, isMain ? 0.52 : 0.38)
       g.beginPath()
-      g.moveTo(pk.leftX + spanL * 0.12, baseY - peakH * 0.14)
-      this.drawBezier(g, pk.leftX + spanL * 0.12, baseY - peakH * 0.14, pk.leftX + spanL * 0.45, baseY - peakH * 0.48, pk.apexX - spanL * 0.24, pk.apexY + peakH * 0.05, pk.apexX, pk.apexY)
-      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.26, pk.apexY + peakH * 0.08, pk.rightX - spanR * 0.38, baseY - peakH * 0.40, pk.rightX - spanR * 0.12, baseY - peakH * 0.16)
+      g.moveTo(pk.leftX + spanL * 0.12, pkBaseY - peakH * 0.16)
+      this.drawBezier(g, pk.leftX + spanL * 0.12, pkBaseY - peakH * 0.16, pk.leftX + spanL * 0.42, pkBaseY - peakH * 0.46, pk.apexX - spanL * 0.24, pk.apexY + peakH * 0.06, pk.apexX, pk.apexY)
+      this.drawBezier(g, pk.apexX, pk.apexY, pk.apexX + spanR * 0.24, pk.apexY + peakH * 0.08, pk.rightX - spanR * 0.36, pkBaseY - peakH * 0.38, pk.rightX - spanR * 0.12, pkBaseY - peakH * 0.16)
       g.strokePath()
 
-      // 2.5 披麻皴曲线（顺山势柔和下垂的细长墨笔，与 ProceduralCunfaPainter 笔意同源）
-      g.lineStyle(1.0, TERRAIN_INK.inkLine, 0.28)
-      for (let s = 1; s <= 4; s++) {
-        const t = s / 5
-        const sx = pk.apexX + spanR * (t * 0.46)
-        const sy = pk.apexY + peakH * (0.14 + t * 0.28)
+      // 2.5 顺势披麻皴长笔（阴坡明暗肌理，模拟董源/巨然山石笔意）
+      const strokeCount = isMain ? 6 : 4
+      for (let s = 1; s <= strokeCount; s++) {
+        const t = s / (strokeCount + 1)
+        const sx = pk.apexX + spanR * (t * 0.50) - 4
+        const sy = pk.apexY + peakH * (0.12 + t * 0.32)
+        g.lineStyle(s % 2 === 0 ? 0.9 : 1.15, TERRAIN_INK.inkLine, 0.24 + (1 - t) * 0.16)
         g.beginPath()
         g.moveTo(sx, sy)
-        this.drawBezier(g, sx, sy, sx + 5, sy + 9, sx + 10, sy + 16, sx + 13, Math.min(baseY - 4, sy + 24), 5)
+        this.drawBezier(g, sx, sy, sx + 4, sy + 10, sx + 9, sy + 18, sx + 12, Math.min(pkBaseY - 6, sy + 28), 5)
         g.strokePath()
       }
 
-      // 2.6 山脊点苔（米点皴意象，与森林同源笔触）
-      g.fillStyle(TERRAIN_INK.forestDark, 0.42)
-      for (let d = 0; d < 4; d++) {
-        const dx = pk.apexX - spanL * 0.18 + rand() * (spanL * 0.34)
-        const dy = pk.apexY + peakH * (0.18 + rand() * 0.26)
-        g.fillEllipse(dx, dy, 4.2, 2.2)
+      // 2.6 山脊米点皴点苔（疏密聚散）
+      g.fillStyle(TERRAIN_INK.forestDark, 0.46)
+      for (let d = 0; d < 5; d++) {
+        const dx = pk.apexX - spanL * 0.20 + rand() * (spanL * 0.36)
+        const dy = pk.apexY + peakH * (0.14 + rand() * 0.30)
+        g.fillEllipse(dx, dy, 4.8 + rand() * 2, 2.2)
       }
     }
 
-    // 3. 宣纸暖色腰岚（与底纸同色系柔和遮罩，绝无生硬亮白块）
-    g.fillStyle(TERRAIN_INK.paperMist, 0.56)
-    g.fillEllipse(x + width * 0.32, baseY - height * 0.28, width * 0.30, 15)
-    g.fillEllipse(x + width * 0.68, baseY - height * 0.30, width * 0.30, 15)
-    g.fillStyle(TERRAIN_INK.paperMist, 0.46)
-    g.fillEllipse(x + width * 0.50, baseY - 7, width * 0.58, 12)
+    // 3. 羽化山脚微霭（多层极薄渐变云带替代硬白椭圆，自然消除底边接缝）
+    for (let m = 0; m < 5; m++) {
+      const mx = x + width * (0.12 + m * 0.19) + (rand() - 0.5) * 18
+      const my = baseY - 2 + (m % 2 === 0 ? -4 : 1)
+      g.fillStyle(TERRAIN_INK.paperMist, 0.22)
+      g.fillEllipse(mx, my, width * 0.34, 18)
+      g.fillStyle(TERRAIN_INK.paperMist, 0.36)
+      g.fillEllipse(mx, my + 3, width * 0.24, 10)
+    }
 
-    // 4. 西峰崖畔写意小苍松（与森林同款三层松云，透光统一）
-    this.drawInkPine(g, peaks[0].apexX - 8, peaks[0].apexY + 18, 16, -5)
+    // 4. 崖畔迎客苍松 + 东肩微缩飞檐古亭剪影
+    this.drawInkPine(g, peaks[0].apexX - 4, peaks[0].apexY + 20, 20, -6)
+    this.drawInkPine(g, peaks[2].apexX + 12, peaks[2].apexY + 22, 16, 5)
+    // 主峰东肩飞檐亭影（增添宋画山水游目骋怀之趣）
+    const pavX = Math.round(peaks[1].apexX + (peaks[1].rightX - peaks[1].apexX) * 0.34)
+    const pavY = Math.round(peaks[1].apexY + (baseY - peaks[1].apexY) * 0.34)
+    g.lineStyle(1.1, TERRAIN_INK.inkLine, 0.52)
+    g.lineBetween(pavX - 4, pavY, pavX - 4, pavY - 7)
+    g.lineBetween(pavX + 4, pavY, pavX + 4, pavY - 7)
+    g.fillStyle(TERRAIN_INK.inkLine, 0.58)
+    g.beginPath()
+    g.moveTo(pavX - 9, pavY - 7)
+    g.lineTo(pavX, pavY - 13)
+    g.lineTo(pavX + 9, pavY - 7)
+    g.closePath()
+    g.fillPath()
 
     // 5. 钤盖古朱砂小印「嶺」
     this.drawMiniSeal(x + width - 16, y + 18, '嶺')
   }
 
   /**
-   * 河流：沧浪清溪 · 碧水连波（横竖同质：浅水花青 + 深泓黛青 + 暖赭沙洲 + 马远水波 + 断续墨岸芦荻）
+   * 河流：沧浪清溪 · 碧水连波（横竖同质 + 河头河尾羽化入雾消隐，彻底消除悬空一刀切）
    */
   private drawRiver(
     g: Phaser.GameObjects.Graphics,
     area: TerrainArea,
-    _rand: () => number
+    rand: () => number
   ): void {
     const { x, y, width, height } = area.area
     const isVertical = height >= width
-    const steps = 16
+    const steps = 18
 
     if (isVertical) {
       const dy = height / steps
@@ -242,24 +308,29 @@ export class TerrainRenderer {
       const rightBank: { x: number; y: number }[] = []
 
       for (let i = 0; i <= steps; i++) {
+        const t = i / steps
         const cy = y + i * dy
+        // 两端如不在画幅边缘则自然微收宽，如溪流隐入山岚
+        const pinchTop = y > 8 && t < 0.14 ? (1 - t / 0.14) * 14 : 0
+        const pinchBot = y + height < 712 && t > 0.86 ? ((t - 0.86) / 0.14) * 14 : 0
+        const pinch = pinchTop + pinchBot
         const wobble1 = Math.sin((cy - y) / 48) * 11 + Math.cos((cy - y) / 86) * 4
         const wobble2 = Math.sin((cy - y) / 52 + 1.1) * 10 + Math.cos((cy - y) / 92) * 5
-        leftBank.push({ x: x + 8 + wobble1, y: cy })
-        rightBank.push({ x: x + width - 8 + wobble2, y: cy })
+        leftBank.push({ x: x + 8 + wobble1 + pinch, y: cy })
+        rightBank.push({ x: x + width - 8 + wobble2 - pinch, y: cy })
       }
 
-      // 0. 岸畔浅滩暖赭过渡晕（柔和衔接宣纸草地，消除硬切边）
-      g.fillStyle(TERRAIN_INK.ochreWarm, 0.14)
+      // 0. 岸畔浅滩暖赭过渡晕（柔和衔接宣纸草地）
+      g.fillStyle(TERRAIN_INK.ochreWarm, 0.16)
       g.beginPath()
-      g.moveTo(leftBank[0].x - 7, leftBank[0].y)
-      for (let i = 1; i < leftBank.length; i++) g.lineTo(leftBank[i].x - 7, leftBank[i].y)
-      for (let i = rightBank.length - 1; i >= 0; i--) g.lineTo(rightBank[i].x + 7, rightBank[i].y)
+      g.moveTo(leftBank[0].x - 9, leftBank[0].y)
+      for (let i = 1; i < leftBank.length; i++) g.lineTo(leftBank[i].x - 9, leftBank[i].y)
+      for (let i = rightBank.length - 1; i >= 0; i--) g.lineTo(rightBank[i].x + 9, rightBank[i].y)
       g.closePath()
       g.fillPath()
 
-      // 1. 清溪花青水体底层（轻透水墨感）
-      g.fillStyle(TERRAIN_INK.waterShallow, 0.28)
+      // 1. 清溪花青水体底层
+      g.fillStyle(TERRAIN_INK.waterShallow, 0.32)
       g.beginPath()
       g.moveTo(leftBank[0].x, leftBank[0].y)
       for (let i = 1; i < leftBank.length; i++) g.lineTo(leftBank[i].x, leftBank[i].y)
@@ -267,48 +338,58 @@ export class TerrainRenderer {
       g.closePath()
       g.fillPath()
 
-      // 2. 中泓深流黛青（柔和加深中心水道）
-      g.fillStyle(TERRAIN_INK.waterDeep, 0.20)
+      // 2. 中泓深流黛青
+      g.fillStyle(TERRAIN_INK.waterDeep, 0.24)
       g.beginPath()
-      g.moveTo(x + width * 0.34, y)
-      for (let i = 1; i < leftBank.length; i++) {
-        const cy = y + i * dy
-        const wobble = Math.sin((cy - y) / 48) * 8
-        g.lineTo(x + width * 0.34 + wobble, cy)
+      for (let i = 0; i < leftBank.length; i++) {
+        const lx = leftBank[i].x + (rightBank[i].x - leftBank[i].x) * 0.28
+        if (i === 0) g.moveTo(lx, leftBank[i].y)
+        else g.lineTo(lx, leftBank[i].y)
       }
       for (let i = rightBank.length - 1; i >= 0; i--) {
-        const cy = y + i * dy
-        const wobble = Math.sin((cy - y) / 48) * 8
-        g.lineTo(x + width * 0.68 + wobble, cy)
+        const rx = leftBank[i].x + (rightBank[i].x - leftBank[i].x) * 0.72
+        g.lineTo(rx, rightBank[i].y)
       }
       g.closePath()
       g.fillPath()
 
-      // 3. 岸边浅渚沙嘴（宣赭柔晕 + 淡墨卵石）
-      const shoalY1 = y + height * 0.26
-      g.fillStyle(TERRAIN_INK.sandShoal, 0.52)
+      // 3. 岸边浅渚沙嘴 + 鹅卵石点缀
+      const shoalY1 = y + height * 0.28
+      g.fillStyle(TERRAIN_INK.sandShoal, 0.56)
       g.beginPath()
-      g.moveTo(x + 4, shoalY1 - 20)
-      this.drawBezier(g, x + 4, shoalY1 - 20, x + width * 0.30, shoalY1 - 7, x + width * 0.30, shoalY1 + 9, x + 4, shoalY1 + 22)
+      g.moveTo(x + 4, shoalY1 - 22)
+      this.drawBezier(g, x + 4, shoalY1 - 22, x + width * 0.32, shoalY1 - 8, x + width * 0.32, shoalY1 + 10, x + 4, shoalY1 + 24)
       g.closePath()
       g.fillPath()
-      g.fillStyle(TERRAIN_INK.inkWash, 0.36)
-      g.fillEllipse(x + width * 0.18, shoalY1, 3.6, 2.2)
-      g.fillEllipse(x + width * 0.23, shoalY1 + 5, 2.8, 1.8)
+      g.fillStyle(TERRAIN_INK.inkWash, 0.42)
+      g.fillEllipse(x + width * 0.17, shoalY1 - 2, 4.6, 2.8)
+      g.fillEllipse(x + width * 0.24, shoalY1 + 5, 3.2, 2.0)
 
       const shoalY2 = y + height * 0.74
-      g.fillStyle(TERRAIN_INK.sandShoal, 0.52)
+      g.fillStyle(TERRAIN_INK.sandShoal, 0.56)
       g.beginPath()
-      g.moveTo(x + width - 4, shoalY2 - 22)
-      this.drawBezier(g, x + width - 4, shoalY2 - 22, x + width * 0.68, shoalY2 - 7, x + width * 0.70, shoalY2 + 11, x + width - 4, shoalY2 + 24)
+      g.moveTo(x + width - 4, shoalY2 - 24)
+      this.drawBezier(g, x + width - 4, shoalY2 - 24, x + width * 0.66, shoalY2 - 8, x + width * 0.68, shoalY2 + 12, x + width - 4, shoalY2 + 26)
       g.closePath()
       g.fillPath()
-      g.fillStyle(TERRAIN_INK.inkWash, 0.36)
-      g.fillEllipse(x + width * 0.78, shoalY2, 3.6, 2.2)
+      g.fillStyle(TERRAIN_INK.inkWash, 0.42)
+      g.fillEllipse(x + width * 0.79, shoalY2, 4.6, 2.8)
+      g.fillEllipse(x + width * 0.74, shoalY2 + 8, 3.2, 2.0)
 
-      // 4. 马远《水图》流动波纹（霜青柔波）
+      // 岸边错落小苔石
+      for (let k = 2; k < steps - 2; k += 3) {
+        const useLeft = k % 2 === 0
+        const bx = useLeft ? leftBank[k].x - 3 : rightBank[k].x + 3
+        const by = leftBank[k].y + (rand() - 0.5) * 10
+        g.fillStyle(TERRAIN_INK.inkWash, 0.30)
+        g.fillEllipse(bx, by, 7 + rand() * 4, 4 + rand() * 2)
+        g.fillStyle(TERRAIN_INK.forestMoss, 0.34)
+        g.fillEllipse(bx - 1, by - 1, 4.5, 2.2)
+      }
+
+      // 4. 马远《水图》流动波纹
       g.lineStyle(1.2, TERRAIN_INK.waterRipple, 0.48)
-      for (let i = 0; i < steps; i++) {
+      for (let i = 1; i < steps - 1; i++) {
         const cy = y + i * dy + dy * 0.5
         const lx = leftBank[i].x + 12
         const rx = rightBank[i].x - 12
@@ -321,49 +402,50 @@ export class TerrainRenderer {
       }
 
       // 5. 渚头淡石绿水草芦荻
-      g.lineStyle(1.1, TERRAIN_INK.forestDark, 0.55)
-      this.drawReedTest(g, x + width * 0.21, shoalY1 - 4)
-      this.drawReedTest(g, x + width * 0.17, shoalY1 + 8)
-      this.drawReedTest(g, x + width * 0.75, shoalY2 - 6)
-      this.drawReedTest(g, x + width * 0.79, shoalY2 + 10)
+      g.lineStyle(1.2, TERRAIN_INK.forestDark, 0.60)
+      this.drawReedTest(g, x + width * 0.20, shoalY1 - 4)
+      this.drawReedTest(g, x + width * 0.16, shoalY1 + 9)
+      this.drawReedTest(g, x + width * 0.76, shoalY2 - 6)
+      this.drawReedTest(g, x + width * 0.80, shoalY2 + 10)
 
-      // 6. 岸边淡墨勾线
-      g.lineStyle(1.1, TERRAIN_INK.inkLine, 0.28)
-      g.beginPath()
-      g.moveTo(leftBank[0].x, leftBank[0].y)
-      for (let i = 1; i < leftBank.length; i++) g.lineTo(leftBank[i].x, leftBank[i].y)
-      g.strokePath()
-      g.beginPath()
-      g.moveTo(rightBank[0].x, rightBank[0].y)
-      for (let i = 1; i < rightBank.length; i++) g.lineTo(rightBank[i].x, rightBank[i].y)
-      g.strokePath()
+      // 6. 岸边断续墨线（中段清健、两端淡隐）
+      for (let i = 1; i < leftBank.length - 1; i++) {
+        const t = i / steps
+        const endFade = Math.min(1, t / 0.16, (1 - t) / 0.16)
+        g.lineStyle(1.2, TERRAIN_INK.inkLine, 0.34 * endFade)
+        g.lineBetween(leftBank[i - 1].x, leftBank[i - 1].y, leftBank[i].x, leftBank[i].y)
+        g.lineBetween(rightBank[i - 1].x, rightBank[i - 1].y, rightBank[i].x, rightBank[i].y)
+      }
 
+      // 7. 河头河尾自然收细入岸（告别生硬高白雪球盖片；全高河流直接贯通画卷南北边界）
       this.riverTracks.push({ isVertical: true, x, y, width, height, bankA: leftBank, bankB: rightBank })
     } else {
-      // 横向河流（与竖向河流完全一致的双层花青 + 岸畔浅滩 + 沙洲 + 曲波 + 墨岸芦苇）
+      // 横向河流（同样支持左右端点自然入雾消隐）
       const dx = width / steps
       const topBank: { x: number; y: number }[] = []
       const bottomBank: { x: number; y: number }[] = []
 
       for (let i = 0; i <= steps; i++) {
+        const t = i / steps
         const cx = x + i * dx
+        const pinchL = x > 8 && t < 0.14 ? (1 - t / 0.14) * 12 : 0
+        const pinchR = x + width < 1272 && t > 0.86 ? ((t - 0.86) / 0.14) * 12 : 0
+        const pinch = pinchL + pinchR
         const wobble1 = Math.sin((cx - x) / 48) * 9 + Math.cos((cx - x) / 86) * 3.5
         const wobble2 = Math.sin((cx - x) / 52 + 1.1) * 8 + Math.cos((cx - x) / 92) * 4
-        topBank.push({ x: cx, y: y + 8 + wobble1 })
-        bottomBank.push({ x: cx, y: y + height - 8 + wobble2 })
+        topBank.push({ x: cx, y: y + 8 + wobble1 + pinch })
+        bottomBank.push({ x: cx, y: y + height - 8 + wobble2 - pinch })
       }
 
-      // 0. 岸畔浅滩过渡晕
-      g.fillStyle(TERRAIN_INK.ochreWarm, 0.14)
+      g.fillStyle(TERRAIN_INK.ochreWarm, 0.16)
       g.beginPath()
-      g.moveTo(topBank[0].x, topBank[0].y - 6)
-      for (let i = 1; i < topBank.length; i++) g.lineTo(topBank[i].x, topBank[i].y - 6)
-      for (let i = bottomBank.length - 1; i >= 0; i--) g.lineTo(bottomBank[i].x, bottomBank[i].y + 6)
+      g.moveTo(topBank[0].x, topBank[0].y - 7)
+      for (let i = 1; i < topBank.length; i++) g.lineTo(topBank[i].x, topBank[i].y - 7)
+      for (let i = bottomBank.length - 1; i >= 0; i--) g.lineTo(bottomBank[i].x, bottomBank[i].y + 7)
       g.closePath()
       g.fillPath()
 
-      // 1. 浅水花青底层
-      g.fillStyle(TERRAIN_INK.waterShallow, 0.28)
+      g.fillStyle(TERRAIN_INK.waterShallow, 0.32)
       g.beginPath()
       g.moveTo(topBank[0].x, topBank[0].y)
       for (let i = 1; i < topBank.length; i++) g.lineTo(topBank[i].x, topBank[i].y)
@@ -371,34 +453,29 @@ export class TerrainRenderer {
       g.closePath()
       g.fillPath()
 
-      // 2. 中泓深流黛青
-      g.fillStyle(TERRAIN_INK.waterDeep, 0.20)
+      g.fillStyle(TERRAIN_INK.waterDeep, 0.24)
       g.beginPath()
-      g.moveTo(x, y + height * 0.34)
-      for (let i = 1; i < topBank.length; i++) {
-        const cx = x + i * dx
-        const wobble = Math.sin((cx - x) / 48) * 6
-        g.lineTo(cx, y + height * 0.34 + wobble)
+      for (let i = 0; i < topBank.length; i++) {
+        const ty = topBank[i].y + (bottomBank[i].y - topBank[i].y) * 0.28
+        if (i === 0) g.moveTo(topBank[i].x, ty)
+        else g.lineTo(topBank[i].x, ty)
       }
       for (let i = bottomBank.length - 1; i >= 0; i--) {
-        const cx = x + i * dx
-        const wobble = Math.sin((cx - x) / 48) * 6
-        g.lineTo(cx, y + height * 0.68 + wobble)
+        const by = topBank[i].y + (bottomBank[i].y - topBank[i].y) * 0.72
+        g.lineTo(bottomBank[i].x, by)
       }
       g.closePath()
       g.fillPath()
 
-      // 3. 岸边沙洲 + 芦苇
-      const shoalX = x + width * 0.32
-      g.fillStyle(TERRAIN_INK.sandShoal, 0.50)
-      g.fillEllipse(shoalX, y + 12, 34, 10)
-      g.lineStyle(1.1, TERRAIN_INK.forestDark, 0.55)
+      const shoalX = x + width * 0.34
+      g.fillStyle(TERRAIN_INK.sandShoal, 0.54)
+      g.fillEllipse(shoalX, y + 13, 38, 11)
+      g.lineStyle(1.2, TERRAIN_INK.forestDark, 0.60)
       this.drawReedTest(g, shoalX - 4, y + 14)
       this.drawReedTest(g, shoalX + 6, y + 12)
 
-      // 4. 霜青柔波
       g.lineStyle(1.2, TERRAIN_INK.waterRipple, 0.48)
-      for (let i = 0; i < steps; i++) {
+      for (let i = 1; i < steps - 1; i++) {
         const cx = x + i * dx + dx * 0.5
         const midY = (topBank[i].y + bottomBank[i].y) * 0.5
         g.beginPath()
@@ -407,16 +484,13 @@ export class TerrainRenderer {
         g.strokePath()
       }
 
-      // 5. 岸边淡墨勾线
-      g.lineStyle(1.1, TERRAIN_INK.inkLine, 0.28)
-      g.beginPath()
-      g.moveTo(topBank[0].x, topBank[0].y)
-      for (let i = 1; i < topBank.length; i++) g.lineTo(topBank[i].x, topBank[i].y)
-      g.strokePath()
-      g.beginPath()
-      g.moveTo(bottomBank[0].x, bottomBank[0].y)
-      for (let i = 1; i < bottomBank.length; i++) g.lineTo(bottomBank[i].x, bottomBank[i].y)
-      g.strokePath()
+      for (let i = 1; i < topBank.length - 1; i++) {
+        const t = i / steps
+        const endFade = Math.min(1, t / 0.16, (1 - t) / 0.16)
+        g.lineStyle(1.2, TERRAIN_INK.inkLine, 0.34 * endFade)
+        g.lineBetween(topBank[i - 1].x, topBank[i - 1].y, topBank[i].x, topBank[i].y)
+        g.lineBetween(bottomBank[i - 1].x, bottomBank[i - 1].y, bottomBank[i].x, bottomBank[i].y)
+      }
 
       this.riverTracks.push({ isVertical: false, x, y, width, height, bankA: topBank, bankB: bottomBank })
     }
@@ -426,7 +500,7 @@ export class TerrainRenderer {
   }
 
   /**
-   * 写意水墨苍松（山崖与森林共用同一套三层半透明松云笔法，保持全图画风完全统一）
+   * 写意水墨苍松（宋画横点层叠枝干 + 错落松针群 + 树根苔石，彻底告别单调圆饼棒棒糖）
    */
   private drawInkPine(
     g: Phaser.GameObjects.Graphics,
@@ -435,40 +509,56 @@ export class TerrainRenderer {
     treeH: number,
     leanX: number
   ): void {
+    const midX = baseX + leanX * 0.45
+    const midY = baseY - treeH * 0.48
     const topX = baseX + leanX
-    const topY = baseY - treeH * 0.86
+    const topY = baseY - treeH * 0.92
 
-    // 脚下淡墨影
-    g.fillStyle(TERRAIN_INK.inkWash, 0.14)
-    g.fillEllipse(baseX, baseY + 1, 14, 4.5)
+    // 脚下林荫墨影与苔石
+    g.fillStyle(TERRAIN_INK.inkWash, 0.18)
+    g.fillEllipse(baseX + 2, baseY + 1.5, Math.max(20, treeH * 0.72), 6)
+    g.fillStyle(TERRAIN_INK.inkLine, 0.28)
+    g.fillEllipse(baseX - 6, baseY, 7, 3.5)
 
-    // 虬曲焦赭松干
-    g.lineStyle(2.2, TERRAIN_INK.forestTrunk, 0.72)
+    // 虬曲焦赭主干（底部略粗、顶部渐细）
+    g.lineStyle(2.8, TERRAIN_INK.forestTrunk, 0.78)
     g.beginPath()
     g.moveTo(baseX, baseY)
-    this.drawBezier(
-      g,
-      baseX, baseY,
-      baseX + leanX * 0.25, baseY - treeH * 0.32,
-      baseX + leanX * 0.85, baseY - treeH * 0.62,
-      topX, topY,
-      6
-    )
+    this.drawBezier(g, baseX, baseY, baseX + leanX * 0.18, baseY - treeH * 0.24, midX - leanX * 0.12, midY + 4, midX, midY, 5)
     g.strokePath()
 
-    // 三层轻透松云叠盖（alpha 0.46~0.62，透出宣纸质感，绝非厚重黑球）
-    const crownW = Math.max(18, treeH * 0.92)
-    g.fillStyle(TERRAIN_INK.forestDark, 0.56)
-    g.fillEllipse(topX + 2, topY + 2.5, crownW, crownW * 0.42)
-    g.fillStyle(TERRAIN_INK.forestMid, 0.58)
-    g.fillEllipse(topX - 1.5, topY - 2, crownW * 1.06, crownW * 0.44)
-    g.fillStyle(TERRAIN_INK.forestLight, 0.50)
-    g.fillEllipse(topX - 2, topY - 5, crownW * 0.68, crownW * 0.28)
+    g.lineStyle(1.9, TERRAIN_INK.forestTrunk, 0.74)
+    g.beginPath()
+    g.moveTo(midX, midY)
+    this.drawBezier(g, midX, midY, midX + leanX * 0.35, midY - treeH * 0.20, topX - leanX * 0.12, topY + 6, topX, topY, 5)
+    g.strokePath()
 
-    // 疏朗点苔松针（米点法）
-    g.fillStyle(TERRAIN_INK.inkLine, 0.42)
-    g.fillEllipse(topX - crownW * 0.34, topY + 3, 3.2, 1.8)
-    g.fillEllipse(topX + crownW * 0.32, topY + 2, 3.2, 1.8)
+    // 左右斜出枝桠
+    const branchL = { x: midX - treeH * 0.36, y: midY - treeH * 0.12 }
+    const branchR = { x: midX + treeH * 0.34, y: midY - treeH * 0.24 }
+    g.lineStyle(1.4, TERRAIN_INK.forestTrunk, 0.66)
+    g.lineBetween(midX, midY, branchL.x, branchL.y)
+    g.lineBetween(midX + leanX * 0.2, midY - treeH * 0.12, branchR.x, branchR.y)
+
+    // 分层松针冠群（顶冠 + 左右侧枝冠，扁平舒展、虚实相间）
+    const drawCanopyCluster = (cx: number, cy: number, cw: number) => {
+      g.fillStyle(TERRAIN_INK.forestDark, 0.56)
+      g.fillEllipse(cx + 2, cy + 2.5, cw, cw * 0.36)
+      g.fillStyle(TERRAIN_INK.forestMid, 0.62)
+      g.fillEllipse(cx - 1.5, cy - 1.5, cw * 1.04, cw * 0.38)
+      g.fillStyle(TERRAIN_INK.forestLight, 0.52)
+      g.fillEllipse(cx - 2, cy - 4.5, cw * 0.66, cw * 0.24)
+      // 横点苔针细节
+      g.fillStyle(TERRAIN_INK.inkLine, 0.42)
+      g.fillEllipse(cx - cw * 0.36, cy + 1.5, 4.2, 1.8)
+      g.fillEllipse(cx + cw * 0.34, cy + 0.5, 4.2, 1.8)
+      g.fillEllipse(cx, cy - 5.5, 3.6, 1.6)
+    }
+
+    const crownW = Math.max(22, treeH * 0.96)
+    drawCanopyCluster(branchL.x, branchL.y - 2, crownW * 0.72)
+    drawCanopyCluster(branchR.x, branchR.y - 2, crownW * 0.68)
+    drawCanopyCluster(topX, topY, crownW)
   }
 
   /**
@@ -765,12 +855,14 @@ export class TerrainRenderer {
   }
 
   /**
-   * 清除所有地形与动态流水
+   * 清除所有地形与动态流水（安全防护：场景 shutdown 时 Phaser 可能已先行销毁 terrainGroup.children）
    */
   clear(): void {
     this.stopRiverFlowAnimation()
     this.riverTracks = []
-    this.terrainGroup.clear(true, true)
+    if (this.terrainGroup && (this.terrainGroup as any).children) {
+      this.terrainGroup.clear(true, true)
+    }
   }
 
   /**

@@ -5,16 +5,16 @@ import { EquipmentManager } from '@/core/equipment/EquipmentManager'
 import {
   MAX_HERO_LEVEL,
   getExpRequiredForLevel,
-  getLevelStatBonus,
-  getMartialRealmName
+  getLevelStatBonus
 } from '@/data/heroes/levelConfig'
-import { getHeroConfig } from '@/data/heroes'
+import { getHeroConfig, getStarAttachmentRate } from '@/data/heroes'
+import { artifacts } from '@/data/equipment'
+import { WUXING_PALETTE } from '@/data/mechanics'
 import {
   InkColor,
   InkText,
   inkText,
   createInkButton,
-  inkToast,
   createInkDialog,
   drawBaguaWatermark,
   drawInkMeridianBody
@@ -66,7 +66,6 @@ interface AcupointNode {
   labelDx: number
   labelDy: number
   desc: string
-  effectText: string
 }
 
 const ACUPOINTS: AcupointNode[] = [
@@ -75,125 +74,310 @@ const ACUPOINTS: AcupointNode[] = [
     name: '气海穴',
     realm: '初阵',
     meridian: '任脉 · 下丹田正中',
-    x: 215,
-    y: 318,
-    labelDx: -56,
+    x: 224,
+    y: 312,
+    labelDx: -58,
     labelDy: 0,
-    desc: '先天元气汇聚之海，武者吐纳筑基之始。真气自丹田生发，四肢百骸初具战阵威仪。',
-    effectText: '武道初境筑基 · 解锁武将出战与基础面板（攻击加成 +0%）'
+    desc: '先天元气汇聚之海，吐纳筑基之始，四肢百骸初具战阵威仪。'
   },
   {
     lv: 2,
     name: '关元穴',
     realm: '淬体',
     meridian: '任脉 · 丹田下三寸',
-    x: 215,
-    y: 358,
-    labelDx: 56,
+    x: 224,
+    y: 352,
+    labelDx: 58,
     labelDy: 0,
-    desc: '男子藏精、女子蓄血之处。冲开此穴可培元固本，淬炼筋骨皮膜，挥刃力道倍增。',
-    effectText: '淬炼筋骨皮膜 · 武将基础攻击力永久提升至 +4%'
+    desc: '培元固本、淬炼筋骨皮膜，冲开后挥刃力道更胜从前。'
   },
   {
     lv: 3,
     name: '涌泉穴',
     realm: '凝气',
     meridian: '足少阴肾经 · 足底正中',
-    x: 156,
-    y: 416,
-    labelDx: -52,
+    x: 165,
+    y: 410,
+    labelDx: -54,
     labelDy: 0,
-    desc: '肾出于涌泉，如源泉自地底喷薄而出。贯通此穴可引大地厚重之气入体，下盘稳如泰山。',
-    effectText: '引地脉精气凝练内息 · 武将基础攻击力永久提升至 +8%'
+    desc: '引地脉精气凝练内息，下盘稳如泰山，攻守从容不迫。'
   },
   {
     lv: 4,
     name: '命门穴',
     realm: '破锋',
     meridian: '督脉 · 后腰脊柱正中',
-    x: 252,
-    y: 288,
-    labelDx: 52,
+    x: 261,
+    y: 282,
+    labelDx: 54,
     labelDy: 0,
-    desc: '生命之门，督脉阳气生发之枢。真气由腹转背直透脊梁，腰马合一，破阵摧锋无坚不摧。',
-    effectText: '腰马合一气透脊梁 · 武将基础攻击力永久提升至 +12%'
+    desc: '督脉阳气生发之枢，真气直透脊梁，腰马合一破阵摧锋。'
   },
   {
     lv: 5,
     name: '膻中穴',
     realm: '贯通',
-    meridian: '任脉 · 胸堂两乳之间',
-    x: 215,
-    y: 224,
-    labelDx: -56,
+    meridian: '任脉 · 胸堂正中',
+    x: 224,
+    y: 218,
+    labelDx: -58,
     labelDy: 0,
-    desc: '中丹田宗气之所聚，心肺气机之枢纽。冲开膻中则胸中豪气干云，周身内息回环贯通。',
-    effectText: '中丹田宗气大成 · 武将基础攻击力永久提升至 +16%'
+    desc: '中丹田宗气所聚，心肺气机枢纽，冲开则周身内息回环贯通。'
   },
   {
     lv: 6,
     name: '肩井穴',
     realm: '宗师',
     meridian: '足少阳胆经 · 右肩脊枢',
-    x: 268,
-    y: 180,
-    labelDx: 52,
+    x: 277,
+    y: 174,
+    labelDx: 54,
     labelDy: -6,
-    desc: '手足三阳经交会之要冲。气冲肩井，肩背劲力直达双臂，开合之间已具一代宗师气象。',
-    effectText: '贯通肩臂三阳经脉 · 武将基础攻击力永久提升至 +20%'
+    desc: '三阳经交会要冲，肩背劲力直达双臂，开合间已具宗师气象。'
   },
   {
     lv: 7,
     name: '曲池穴',
     realm: '止水',
     meridian: '手阳明大肠经 · 右肘弯处',
-    x: 310,
-    y: 238,
-    labelDx: 46,
+    x: 319,
+    y: 232,
+    labelDx: 48,
     labelDy: -8,
-    desc: '经气至此如水入池。贯通曲池可令肘腕发劲圆转如意，沙场挽弓挥戈皆心如止水。',
-    effectText: '气贯肘腕收放自如 · 武将基础攻击力永久提升至 +24%'
+    desc: '气贯肘腕收放自如，沙场挽弓挥戈皆如止水明镜。'
   },
   {
     lv: 8,
     name: '劳宫穴',
     realm: '天人',
     meridian: '手厥阴心包经 · 左掌中心',
-    x: 124,
-    y: 256,
-    labelDx: -46,
+    x: 133,
+    y: 250,
+    labelDx: -48,
     labelDy: 0,
-    desc: '心包经之火穴，掌心吐劲之门户。真气透掌而出，与天地五行交感共鸣，臻至天人合一。',
-    effectText: '掌心吐劲五行共鸣 · 武将基础攻击力永久提升至 +28%'
+    desc: '掌心吐劲之门户，真气与天地五行交感共鸣，臻至天人合一。'
   },
   {
     lv: 9,
     name: '玉枕穴',
     realm: '无双',
     meridian: '足太阳膀胱经 · 后脑枕骨',
-    x: 182,
-    y: 144,
-    labelDx: -56,
+    x: 191,
+    y: 138,
+    labelDx: -58,
     labelDy: 0,
-    desc: '督脉与太阳经上脑之天关。冲破玉枕铁壁，神识清明敏锐，纵横疆场国士无双。',
-    effectText: '冲破脑后天关神识无双 · 武将基础攻击力永久提升至 +32%'
+    desc: '冲破脑后天关铁壁，神识清明敏锐，纵横疆场国士无双。'
   },
   {
     lv: 10,
     name: '百会穴',
     realm: '化境',
     meridian: '督脉 · 头顶正中天灵',
-    x: 215,
-    y: 100,
-    labelDx: 56,
+    x: 224,
+    y: 94,
+    labelDx: 58,
     labelDy: 0,
-    desc: '手足三阳与督脉之巅，百脉朝宗之会。贯通百会则三花聚顶、五气朝元，臻至武道十境大圆满！',
-    effectText: '十境大圆满 · 武将基础攻击力达到局外武道上限 +36%！'
+    desc: '百脉朝宗之巅，贯通则五气朝元，臻至武道十境大圆满。'
   }
 ]
 
+const HERO_BEAST_MEDIA: Record<string, { key: string; beastName: string; skillTitle: string }> = {
+  hero_guanyu: { key: 'beast_qinglong', beastName: '东方青龙法相', skillTitle: '《青龙啸天》' },
+  hero_huangzhong: { key: 'beast_zhuque', beastName: '南方朱雀法相', skillTitle: '《九日连珠》' },
+  hero_zhangfei: { key: 'beast_qilin', beastName: '中土玄岳麒麟', skillTitle: '《万夫莫开》' },
+  hero_machao: { key: 'beast_baihu', beastName: '西方白虎法相', skillTitle: '《万骑奔雷》' },
+  hero_zhaoyun: { key: 'beast_xuanwu', beastName: '北方玄武法相', skillTitle: '《龙胆惊鸿》' }
+}
+
+const BIO_TRIALS_MAP: Record<string, { id: string; title: string; desc: string; reward: number }[]> = {
+  hero_guanyu: [
+    {
+      id: 'guanyu_1',
+      title: '传记一 · 温酒斩华雄',
+      desc: '派遣关羽出战并累计触发 10 次【木·毒】侵蚀',
+      reward: 1
+    },
+    {
+      id: 'guanyu_2',
+      title: '传记二 · 水淹七军',
+      desc: '单局内以关羽触发 5 次水生木【滋养·蔓延】藤蔓定身',
+      reward: 1
+    },
+    {
+      id: 'guanyu_3',
+      title: '传记三 · 威震华夏',
+      desc: '单局内触发 8 次木生火【燎原·焚尽】并击败镇守统帅',
+      reward: 2
+    }
+  ],
+  hero_huangzhong: [
+    {
+      id: 'hz_1',
+      title: '传记一 · 百步穿杨',
+      desc: '派遣黄忠出战并在最远射程命中敌军 15 次',
+      reward: 1
+    },
+    {
+      id: 'hz_2',
+      title: '传记二 · 烈弓焚营',
+      desc: '单局内以黄忠引爆 6 次木生火【燎原·焚尽】火海',
+      reward: 1
+    },
+    {
+      id: 'hz_3',
+      title: '传记三 · 定军斩渊',
+      desc: '单局内以黄忠触发 6 次火生土【熔岩·焦土】并破除统帅铁壁',
+      reward: 2
+    }
+  ],
+  hero_zhangfei: [
+    {
+      id: 'zf_1',
+      title: '传记一 · 当阳怒吼',
+      desc: '派遣张飞出战并累计使 15 名敌军陷入【土·重】削韧',
+      reward: 1
+    },
+    {
+      id: 'zf_2',
+      title: '传记二 · 焦土震岳',
+      desc: '单局内触发 5 次火生土【熔岩·焦土】并打出负重内震',
+      reward: 1
+    },
+    {
+      id: 'zf_3',
+      title: '传记三 · 据水断桥',
+      desc: '单局内触发 6 次土生金【淬刃·锋芒】并守护帅营不失',
+      reward: 2
+    }
+  ],
+  hero_machao: [
+    {
+      id: 'mc_1',
+      title: '传记一 · 西凉锦马超',
+      desc: '派遣马超出战并累计触发 15 次【金·裂】破甲流血',
+      reward: 1
+    },
+    {
+      id: 'mc_2',
+      title: '传记二 · 潼关割袍',
+      desc: '单局内以马超触发 6 次土生金【淬刃·锋芒】剑气迸射',
+      reward: 1
+    },
+    {
+      id: 'mc_3',
+      title: '传记三 · 渭水筑冰城',
+      desc: '单局内触发 6 次金生水【寒芒·碎冰】冻结敌军主力',
+      reward: 2
+    }
+  ],
+  hero_zhaoyun: [
+    {
+      id: 'zy_1',
+      title: '传记一 · 白马银枪',
+      desc: '派遣赵云出战并累计触发 15 次【水·湿】迟滞减速',
+      reward: 1
+    },
+    {
+      id: 'zy_2',
+      title: '传记二 · 汉水拒曹',
+      desc: '单局内以赵云触发 6 次金生水【寒芒·碎冰】绝对冰封',
+      reward: 1
+    },
+    {
+      id: 'zy_3',
+      title: '传记三 · 长坂七进七出',
+      desc: '单局内触发 6 次水生木【滋养·蔓延】并满血通关战役',
+      reward: 2
+    }
+  ]
+}
+
 /**
- * 武道十境 · 人体经脉穴位图弹窗
+ * 统一宋明水墨弹窗卷首栏（朱砂/矿物方印 + 书法名号 + 右侧动态胶囊 + ✕ 关闭钮）
+ */
+function renderDialogHeader(
+  scene: Phaser.Scene,
+  parent: Phaser.GameObjects.Container,
+  dialogW: number,
+  opts: {
+    sealChar: string
+    sealColor: number
+    title: string
+    pills?: Array<{ text: string; fill: number; border: number; textColor: string }>
+    onClose: () => void
+  }
+): void {
+  const headY = 28
+  const g = scene.add.graphics()
+  g.fillStyle(opts.sealColor, 0.96)
+  g.fillRoundedRect(22, headY - 13, 26, 26, 4)
+  g.lineStyle(0.9, 0xf8f3e6, 0.65)
+  g.strokeRoundedRect(24.5, headY - 10.5, 21, 21, 2.5)
+  g.lineStyle(1, InkColor.inkFaint, 0.25)
+  g.lineBetween(22, 48, dialogW - 22, 48)
+  parent.add(g)
+
+  parent.add(
+    inkText(scene, 35, headY, opts.sealChar, {
+      size: 14,
+      variant: 'calligraphy',
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+  )
+  parent.add(
+    inkText(scene, 56, headY, opts.title, {
+      size: 18,
+      variant: 'calligraphy',
+      color: '#1f1b16',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+  )
+
+  parent.add(
+    createInkButton(scene, dialogW - 34, headY, 26, 24, '✕', {
+      fill: 0xf1ece0,
+      hoverFill: 0xfcf9f2,
+      textColor: '#1f1b16',
+      fontSize: 13,
+      stroke: InkColor.inkFaint,
+      onClick: opts.onClose
+    })
+  )
+
+  if (opts.pills && opts.pills.length > 0) {
+    let cursorR = dialogW - 56
+    for (let i = opts.pills.length - 1; i >= 0; i--) {
+      const p = opts.pills[i]
+      const pg = scene.add.graphics()
+      const txt = inkText(scene, 0, headY, p.text, {
+        size: 12,
+        color: p.textColor,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      const pw = Math.round(txt.width + 16)
+      txt.setX(Math.round(cursorR - pw / 2))
+      pg.fillStyle(p.fill, 0.96)
+      pg.fillRoundedRect(cursorR - pw, headY - 11, pw, 22, 4)
+      pg.lineStyle(1, p.border, 0.58)
+      pg.strokeRoundedRect(cursorR - pw, headY - 11, pw, 22, 4)
+      parent.add([pg, txt])
+      cursorR -= pw + 8
+    }
+  }
+}
+
+/**
+ * 【武道化境 · 经脉推演台】（V3 结构与交互级重塑）
+ * - 原位响应式重绘（零闪烁关闭重开），实时气脉光路连通 + 可冲穴脉动光环
+ * - 右栏首屏「当前 → 目标」真实攻击力推演卡 + 支持「一键连冲多穴」
+ * - 去除冗余 5×2 重复宫格，升级为「四重武道大境进度带 + 底部十穴珠链」
  */
 export function showLevelDetailDialog(
   ctx: HeroDialogContext,
@@ -201,13 +385,21 @@ export function showLevelDetailDialog(
   initialSelectedLv?: number
 ): void {
   const { scene } = ctx
-  const dialogW = 840
-  const dialogH = 548
+  const dialogW = 880
+  const dialogH = 552
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
     strokeWidth: 2
   })
+
+  const activeTweens: Phaser.Tweens.Tween[] = []
+  const clearTweens = () => {
+    while (activeTweens.length > 0) {
+      activeTweens.pop()?.stop()
+    }
+  }
   const closeAll = () => {
+    clearTweens()
     overlay.destroy()
     panel.destroy()
   }
@@ -216,475 +408,789 @@ export function showLevelDetailDialog(
     initialSelectedLv ?? (hero.level < MAX_HERO_LEVEL ? hero.level + 1 : MAX_HERO_LEVEL)
   let selectedLv = Math.max(1, Math.min(MAX_HERO_LEVEL, defaultLv))
 
-  const learnAcupoint = (targetLv: number) => {
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
+
+  const getCumulativeCost = (fromLv: number, toLv: number): number => {
+    let total = 0
+    for (let lv = fromLv + 1; lv <= toLv; lv++) {
+      total += getExpRequiredForLevel(lv)
+    }
+    return total
+  }
+
+  const getMaxAffordableLevel = (): number => {
+    let lv = hero.level
+    let exp = hero.experience
+    while (lv < MAX_HERO_LEVEL) {
+      const c = getExpRequiredForLevel(lv + 1)
+      if (exp >= c) {
+        exp -= c
+        lv++
+      } else {
+        break
+      }
+    }
+    return lv
+  }
+
+  const spawnBurstRipple = (x: number, y: number) => {
+    const ring = scene.add.circle(x, y, 10, InkColor.cinnabar, 0.28)
+    ring.setStrokeStyle(2.4, 0xd4af37, 0.96)
+    panel.add(ring)
+    const tw = scene.tweens.add({
+      targets: ring,
+      scale: { from: 0.8, to: 3.4 },
+      alpha: { from: 0.95, to: 0 },
+      duration: 460,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy()
+    })
+    activeTweens.push(tw)
+  }
+
+  const breakthroughToLevel = (targetLv: number) => {
     if (hero.level >= MAX_HERO_LEVEL) {
       ctx.showMessage(`${hero.name} 已贯通全部十大要穴，臻至武道十境大圆满！`)
       return
     }
-    const nextLv = hero.level + 1
-    const cost = getExpRequiredForLevel(nextLv)
-    if (hero.experience < cost) {
-      ctx.showMessage(
-        `功勋不足（当前拥有 ${hero.experience}/${cost} 功勋），可通过派遣武将出战通关获取功勋！`
-      )
+    const clampedTarget = Math.min(MAX_HERO_LEVEL, Math.max(hero.level + 1, targetLv))
+    const totalCost = getCumulativeCost(hero.level, clampedTarget)
+    if (hero.experience < totalCost) {
+      ctx.showMessage(`功勋不足（当前 ${hero.experience}/${totalCost}），出战通关可获取功勋`)
       return
     }
-    const pt = ACUPOINTS.find(a => a.lv === nextLv)!
-    hero.experience -= cost
-    hero.level = nextLv
-    selectedLv = nextLv < MAX_HERO_LEVEL ? nextLv + 1 : MAX_HERO_LEVEL
+
+    const oldLv = hero.level
+    hero.experience -= totalCost
+    hero.level = clampedTarget
+    selectedLv = clampedTarget < MAX_HERO_LEVEL ? clampedTarget + 1 : MAX_HERO_LEVEL
 
     SoundFX.thud(0.45)
     ctx.autoSave()
     ctx.onHeroUpdated(hero.id)
 
     const bonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
-    ctx.showMessage(
-      `冲穴成功！${hero.name} 消耗 ${cost} 功勋贯通第 ${nextLv} 穴【${pt.name}】，晋升武道 Lv.${nextLv}（攻击 +${bonusPct}%）`
-    )
-    closeAll()
-    showLevelDetailDialog(ctx, hero, targetLv > nextLv ? targetLv : selectedLv)
-  }
-
-  const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
-
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      26,
-      `【⚡ ${hero.name} · 武道十境人体经脉图（已贯通 ${hero.level}/${MAX_HERO_LEVEL} 穴 · 基础攻击 +${lvBonusPct}%）】`,
-      {
-        size: 18,
-        color: InkText.strong,
-        bold: true,
-        originX: 0.5
-      }
-    )
-  )
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      46,
-      `当前拥有功勋：🎖️ ${hero.experience}   ·   点击穴位或右侧【冲穴学习】按钮消耗功勋依次贯通要穴`,
-      {
-        size: 13,
-        color: InkText.wash,
-        originX: 0.5
-      }
-    )
-  )
-
-  // 左侧：水墨人体经脉穴位图
-  const chartX = 22
-  const chartY = 64
-  const chartW = 386
-  const chartH = 424
-  const cx = 215
-
-  const chartBg = scene.add.graphics()
-  chartBg.fillStyle(InkColor.paperDeep, 0.85)
-  chartBg.fillRoundedRect(chartX, chartY, chartW, chartH, 6)
-  chartBg.lineStyle(1.5, InkColor.ink, 0.65)
-  chartBg.strokeRoundedRect(chartX, chartY, chartW, chartH, 6)
-  chartBg.lineStyle(1, InkColor.inkFaint, 0.28)
-  chartBg.strokeRoundedRect(chartX + 6, chartY + 6, chartW - 12, chartH - 12, 4)
-  drawBaguaWatermark(chartBg, cx, 268, 102, 138)
-  drawInkMeridianBody(chartBg, cx)
-  panel.add(chartBg)
-
-  for (const pt of ACUPOINTS) {
-    const isUnlocked = hero.level >= pt.lv
-    const isNext = hero.level + 1 === pt.lv
-    const isSelected = selectedLv === pt.lv
-
-    const nodeG = scene.add.graphics()
-    if (isSelected) {
-      nodeG.fillStyle(InkColor.cinnabar, 0.18)
-      nodeG.fillCircle(pt.x, pt.y, 17)
-      nodeG.lineStyle(1.8, InkColor.cinnabar, 0.95)
-      nodeG.strokeCircle(pt.x, pt.y, 17)
-    }
-
-    if (isUnlocked) {
-      nodeG.fillStyle(0xa0782f, 0.3)
-      nodeG.fillCircle(pt.x, pt.y, 12)
-      nodeG.fillStyle(InkColor.cinnabar, 1)
-      nodeG.fillCircle(pt.x, pt.y, 8)
-      nodeG.lineStyle(1.5, 0xf6e7c1, 0.95)
-      nodeG.strokeCircle(pt.x, pt.y, 8)
-    } else if (isNext) {
-      nodeG.fillStyle(0xa0782f, 0.25)
-      nodeG.fillCircle(pt.x, pt.y, 13)
-      nodeG.fillStyle(InkColor.paperPanel, 1)
-      nodeG.fillCircle(pt.x, pt.y, 8)
-      nodeG.lineStyle(2, 0xa0782f, 1)
-      nodeG.strokeCircle(pt.x, pt.y, 8)
-      nodeG.fillStyle(InkColor.cinnabar, 0.9)
-      nodeG.fillCircle(pt.x, pt.y, 4)
+    const endPt = ACUPOINTS.find((a) => a.lv === clampedTarget)!
+    if (clampedTarget - oldLv > 1) {
+      ctx.showMessage(
+        `连冲 ${clampedTarget - oldLv} 穴成功！直达【${endPt.name}】Lv.${clampedTarget}（基础攻击 +${bonusPct}%）`
+      )
     } else {
-      nodeG.fillStyle(InkColor.paperPanel, 0.9)
-      nodeG.fillCircle(pt.x, pt.y, 8)
-      nodeG.lineStyle(1.2, InkColor.inkFaint, 0.8)
-      nodeG.strokeCircle(pt.x, pt.y, 8)
+      ctx.showMessage(`冲穴成功！贯通【${endPt.name}】晋升 Lv.${clampedTarget}（基础攻击 +${bonusPct}%）`)
     }
-    panel.add(nodeG)
 
-    const lx = pt.x + pt.labelDx
-    const ly = pt.y + pt.labelDy
-    const leaderG = scene.add.graphics()
-    leaderG.lineStyle(
-      1,
-      isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
-      0.65
-    )
-    leaderG.lineBetween(pt.x, pt.y, lx, ly)
-    panel.add(leaderG)
-
-    const tagW = 72
-    const tagH = 20
-    const tagBg = scene.add.rectangle(
-      lx,
-      ly,
-      tagW,
-      tagH,
-      isSelected ? InkColor.paper : InkColor.paperPanel,
-      0.95
-    )
-    tagBg.setStrokeStyle(
-      isSelected ? 1.5 : 1,
-      isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint
-    )
-    tagBg.setInteractive({ useHandCursor: true })
-    panel.add(tagBg)
-
-    const dotHit = scene.add.circle(pt.x, pt.y, 15, 0x000000, 0.001)
-    dotHit.setInteractive({ useHandCursor: true })
-    panel.add(dotHit)
-
-    panel.add(
-      inkText(scene, lx, ly, `${pt.lv}·${pt.name.replace('穴', '')}`, {
-        size: 12,
-        color: isUnlocked ? InkText.cinnabar : isNext ? InkText.gold : InkText.wash,
-        bold: isUnlocked || isNext || isSelected,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-
-    const onSelectOrLearn = () => {
-      if (pt.lv === hero.level + 1 && selectedLv === pt.lv) {
-        learnAcupoint(pt.lv)
-        return
-      }
-      closeAll()
-      showLevelDetailDialog(ctx, hero, pt.lv)
-    }
-    tagBg.on('pointerdown', onSelectOrLearn)
-    dotHit.on('pointerdown', onSelectOrLearn)
+    renderView()
+    spawnBurstRipple(endPt.x, endPt.y)
   }
 
-  panel.add(
-    inkText(
-      scene,
-      Math.round(chartX + chartW / 2),
-      chartY + chartH - 16,
-      '● 朱砂已贯通    ◎ 金环可冲穴（再次点击直接冲穴）    ○ 未贯通',
-      {
-        size: 12,
-        color: InkText.wash,
-        originX: 0.5
-      }
-    )
-  )
+  const renderView = () => {
+    clearTweens()
+    dynamicGroup.removeAll(true)
 
-  // 右侧：选中穴位详解 + 消耗功勋冲穴 + 十大穴位总览
-  const rightX = 424
-  const rightW = 394
-  const curPt = ACUPOINTS.find(a => a.lv === selectedLv) || ACUPOINTS[0]
-  const isCurUnlocked = hero.level >= curPt.lv
-  const isCurNext = hero.level + 1 === curPt.lv
-  const curCost = getExpRequiredForLevel(curPt.lv)
-  const canAffordCur = hero.experience >= curCost
+    const pal = WUXING_PALETTE[hero.wuXing]
+    const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
+    const curStats = ctx.getEffectiveStats(hero)
 
-  const detailCardH = 226
-  const detailBg = scene.add.rectangle(
-    Math.round(rightX + rightW / 2),
-    Math.round(chartY + detailCardH / 2),
-    rightW,
-    detailCardH,
-    InkColor.paperDeep,
-    0.85
-  )
-  detailBg.setStrokeStyle(1.5, isCurUnlocked ? InkColor.cinnabar : 0xa0782f)
-  panel.add(detailBg)
-
-  const statusBadge = isCurUnlocked
-    ? '✓ 已贯通'
-    : isCurNext
-      ? canAffordCur
-        ? '✨ 当前可冲穴修习'
-        : `⚠️ 功勋不足（需 ${curCost}）`
-      : '🔒 需先贯通前序穴位'
-
-  const curRealmName = curPt.realm.endsWith('境') ? curPt.realm : `${curPt.realm}境`
-  panel.add(
-    inkText(
-      scene,
-      rightX + 16,
-      chartY + 14,
-      `第 ${curPt.lv} 穴 · 【${curPt.name}】（武道${curRealmName} · Lv.${curPt.lv}）`,
-      {
-        size: 16,
-        color: InkText.strong,
-        bold: true
-      }
-    )
-  )
-  panel.add(
-    inkText(scene, rightX + rightW - 16, chartY + 16, statusBadge, {
-      size: 13,
-      color: isCurUnlocked
-        ? InkText.green
-        : isCurNext && canAffordCur
-          ? InkText.cinnabar
-          : InkText.wash,
-      bold: true,
-      originX: 1
-    })
-  )
-
-  panel.add(
-    inkText(
-      scene,
-      rightX + 16,
-      chartY + 42,
-      `经脉部位：${curPt.meridian}   ｜   消耗功勋：🎖️ ${curCost}`,
-      {
-        size: 12,
-        color: InkText.gold,
-        bold: true
-      }
-    )
-  )
-
-  panel.add(
-    inkText(scene, rightX + 16, chartY + 68, curPt.desc, {
-      size: 12,
-      color: InkText.ink,
-      wrapWidth: rightW - 32
-    })
-  )
-
-  const effectBox = scene.add.rectangle(
-    Math.round(rightX + rightW / 2),
-    chartY + 138,
-    rightW - 32,
-    34,
-    InkColor.paperPanel,
-    0.92
-  )
-  effectBox.setStrokeStyle(1, InkColor.inkFaint, 0.5)
-  panel.add(effectBox)
-  panel.add(
-    inkText(scene, rightX + 26, chartY + 138, `⚡ 冲穴效果：${curPt.effectText}`, {
-      size: 13,
-      color: InkText.cinnabar,
-      bold: true,
-      originY: 0.5
-    })
-  )
-
-  if (hero.level >= MAX_HERO_LEVEL) {
-    panel.add(
-      inkText(
-        scene,
-        Math.round(rightX + rightW / 2),
-        chartY + 190,
-        '★ 奇经八脉十大要穴已全部贯通（武道十境大圆满）',
+    renderDialogHeader(scene, dynamicGroup, dialogW, {
+      sealChar: '境',
+      sealColor: pal.color,
+      title: `${hero.name} · 武道化境经脉图`,
+      pills: [
         {
+          text: `已通 ${hero.level}/${MAX_HERO_LEVEL} 穴 · 攻+${lvBonusPct}%`,
+          fill: 0xf6ece8,
+          border: InkColor.cinnabar,
+          textColor: InkText.cinnabar
+        },
+        {
+          text: `当前功勋 ${hero.experience}`,
+          fill: 0xf4ecd8,
+          border: 0xa0782f,
+          textColor: '#78520e'
+        }
+      ],
+      onClose: closeAll
+    })
+
+    // ===== 左侧：任督经脉全息铜人图 + 底部十穴珠链 =====
+    const chartX = 22
+    const chartY = 58
+    const chartW = 404
+    const chartH = 442
+    const cx = 224
+
+    const chartBg = scene.add.graphics()
+    chartBg.fillStyle(0xfcf9f2, 0.98)
+    chartBg.fillRoundedRect(chartX, chartY, chartW, chartH, 6)
+    chartBg.lineStyle(1.3, InkColor.inkFaint, 0.55)
+    chartBg.strokeRoundedRect(chartX, chartY, chartW, chartH, 6)
+    chartBg.lineStyle(0.9, InkColor.inkFaint, 0.22)
+    chartBg.strokeRoundedRect(chartX + 6, chartY + 6, chartW - 12, chartH - 12, 4)
+    drawBaguaWatermark(chartBg, cx, 260, 102, 138)
+    drawInkMeridianBody(chartBg, cx)
+
+    // 经脉连线气路（贯通段金红发光，待冲段赭金导引）
+    for (let i = 0; i < ACUPOINTS.length - 1; i++) {
+      const a = ACUPOINTS[i]
+      const b = ACUPOINTS[i + 1]
+      const bothLit = hero.level >= b.lv
+      const isLeading = hero.level === a.lv && hero.level + 1 === b.lv
+      if (bothLit) {
+        chartBg.lineStyle(4.5, 0xc9a342, 0.22)
+        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+        chartBg.lineStyle(1.8, InkColor.cinnabar, 0.85)
+        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+      } else if (isLeading) {
+        chartBg.lineStyle(1.8, 0xa0782f, 0.75)
+        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+      } else {
+        chartBg.lineStyle(1, InkColor.inkFaint, 0.26)
+        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+      }
+    }
+    dynamicGroup.add(chartBg)
+
+    for (const pt of ACUPOINTS) {
+      const isUnlocked = hero.level >= pt.lv
+      const isNext = hero.level + 1 === pt.lv
+      const isSelected = selectedLv === pt.lv
+
+      if (isNext) {
+        const pulse = scene.add.circle(pt.x, pt.y, 14, 0xc9a342, 0.12)
+        pulse.setStrokeStyle(1.8, 0xa0782f, 0.88)
+        dynamicGroup.add(pulse)
+        const tw = scene.tweens.add({
+          targets: pulse,
+          scale: { from: 0.9, to: 1.38 },
+          alpha: { from: 0.85, to: 0.14 },
+          duration: 950,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut'
+        })
+        activeTweens.push(tw)
+      }
+
+      const nodeG = scene.add.graphics()
+      if (isSelected) {
+        nodeG.fillStyle(InkColor.cinnabar, 0.16)
+        nodeG.fillCircle(pt.x, pt.y, 17)
+        nodeG.lineStyle(1.8, InkColor.cinnabar, 0.96)
+        nodeG.strokeCircle(pt.x, pt.y, 17)
+      }
+
+      if (isUnlocked) {
+        nodeG.fillStyle(0xa0782f, 0.25)
+        nodeG.fillCircle(pt.x, pt.y, 12)
+        nodeG.fillStyle(InkColor.cinnabar, 1)
+        nodeG.fillCircle(pt.x, pt.y, 8)
+        nodeG.lineStyle(1.4, 0xf6e7c1, 0.95)
+        nodeG.strokeCircle(pt.x, pt.y, 8)
+      } else if (isNext) {
+        nodeG.fillStyle(0xfcf9f2, 1)
+        nodeG.fillCircle(pt.x, pt.y, 8.5)
+        nodeG.lineStyle(2, 0xa0782f, 1)
+        nodeG.strokeCircle(pt.x, pt.y, 8.5)
+        nodeG.fillStyle(InkColor.cinnabar, 0.92)
+        nodeG.fillCircle(pt.x, pt.y, 4)
+      } else {
+        nodeG.fillStyle(0xf4efe4, 0.95)
+        nodeG.fillCircle(pt.x, pt.y, 8)
+        nodeG.lineStyle(1.2, InkColor.inkFaint, 0.72)
+        nodeG.strokeCircle(pt.x, pt.y, 8)
+      }
+
+      const lx = pt.x + pt.labelDx
+      const ly = pt.y + pt.labelDy
+      nodeG.lineStyle(
+        1,
+        isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
+        0.58
+      )
+      nodeG.lineBetween(pt.x, pt.y, lx, ly)
+
+      const tagW = 72
+      const tagH = 22
+      nodeG.fillStyle(isSelected ? 0xfffdf8 : 0xf7f2e7, 0.98)
+      nodeG.fillRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
+      nodeG.lineStyle(
+        isSelected ? 1.6 : 1,
+        isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
+        isSelected ? 0.98 : 0.65
+      )
+      nodeG.strokeRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
+      dynamicGroup.add(nodeG)
+
+      dynamicGroup.add(
+        inkText(scene, lx, ly, `${pt.lv}·${pt.name.replace('穴', '')}`, {
+          size: 12,
+          color: isUnlocked ? InkText.cinnabar : isNext ? '#78520e' : '#383228',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      const onSelectOrLearn = () => {
+        SoundFX.bowSnap(0.18)
+        if (isNext && isSelected) {
+          breakthroughToLevel(pt.lv)
+          return
+        }
+        selectedLv = pt.lv
+        renderView()
+      }
+      const tagHit = scene.add.zone(lx, ly, tagW, tagH).setInteractive({ useHandCursor: true })
+      const dotHit = scene.add
+        .circle(pt.x, pt.y, 16, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true })
+      tagHit.on('pointerdown', onSelectOrLearn)
+      dotHit.on('pointerdown', onSelectOrLearn)
+      dynamicGroup.add([tagHit, dotHit])
+    }
+
+    // 左侧底部：10 穴快捷经脉珠链（取代旧版重复 5×2 宫格，一键直跳任意穴位）
+    const beadY = chartY + chartH - 22
+    const beadStartX = chartX + 38
+    const beadStep = 36
+    const railG = scene.add.graphics()
+    railG.lineStyle(1.4, InkColor.inkFaint, 0.32)
+    railG.lineBetween(beadStartX, beadY, beadStartX + beadStep * 9, beadY)
+    if (hero.level > 1) {
+      railG.lineStyle(2.4, InkColor.cinnabar, 0.85)
+      railG.lineBetween(beadStartX, beadY, beadStartX + beadStep * (hero.level - 1), beadY)
+    }
+    dynamicGroup.add(railG)
+
+    ACUPOINTS.forEach((pt, idx) => {
+      const bx = beadStartX + idx * beadStep
+      const unlocked = hero.level >= pt.lv
+      const isNext = hero.level + 1 === pt.lv
+      const isSel = selectedLv === pt.lv
+      const bG = scene.add.graphics()
+      bG.fillStyle(
+        isSel ? InkColor.cinnabar : unlocked ? 0xf6ece8 : isNext ? 0xf4ecd8 : 0xf1ece0,
+        0.98
+      )
+      bG.fillCircle(bx, beadY, isSel ? 12 : 10.5)
+      bG.lineStyle(
+        isSel ? 1.8 : 1.1,
+        unlocked || isSel ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
+        0.92
+      )
+      bG.strokeCircle(bx, beadY, isSel ? 12 : 10.5)
+      dynamicGroup.add(bG)
+      dynamicGroup.add(
+        inkText(scene, bx, beadY, `${pt.lv}`, {
+          size: 12,
+          color: isSel ? '#fbf7ee' : unlocked ? InkText.cinnabar : isNext ? '#78520e' : '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      const hit = scene.add
+        .circle(bx, beadY, 14, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true })
+      hit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        selectedLv = pt.lv
+        renderView()
+      })
+      dynamicGroup.add(hit)
+    })
+
+    // ===== 右侧：三层决断推演工作台 =====
+    const rightX = 440
+    const rightW = 418
+    const curPt = ACUPOINTS.find((a) => a.lv === selectedLv) || ACUPOINTS[0]
+    const isCurUnlocked = hero.level >= curPt.lv
+    const isCurNext = hero.level + 1 === curPt.lv
+    const curCost = getExpRequiredForLevel(curPt.lv)
+    const curRealmName = curPt.realm.endsWith('境') ? curPt.realm : `${curPt.realm}境`
+    const curAtkPct = (curPt.lv - 1) * 4
+
+    // --- 卡片 1：实时冲穴面板推演（Before → After） ---
+    const simY = chartY
+    const simH = 114
+    const targetSimLv =
+      selectedLv > hero.level ? selectedLv : Math.min(MAX_HERO_LEVEL, hero.level + 1)
+    const simSteps = Math.max(0, targetSimLv - hero.level)
+    const simTotalCost = simSteps > 0 ? getCumulativeCost(hero.level, targetSimLv) : 0
+    const simBonusDelta = getLevelStatBonus(targetSimLv) - getLevelStatBonus(hero.level)
+    const maxAllowedAtk = Math.round(hero.baseStats.attack * 1.5)
+    const rawProjectedAtk = curStats.attack + Math.round(hero.baseStats.attack * simBonusDelta)
+    const projectedAtk = Math.min(maxAllowedAtk, rawProjectedAtk)
+    const deltaAtk = Math.max(0, projectedAtk - curStats.attack)
+    const canAffordSim = simSteps > 0 && hero.experience >= simTotalCost
+
+    const simG = scene.add.graphics()
+    simG.fillStyle(0xfcf9f2, 0.98)
+    simG.fillRoundedRect(rightX, simY, rightW, simH, 6)
+    simG.lineStyle(1.3, InkColor.cinnabar, 0.65)
+    simG.strokeRoundedRect(rightX, simY, rightW, simH, 6)
+    simG.fillStyle(InkColor.cinnabar, 0.94)
+    simG.fillRoundedRect(rightX, simY, rightW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+    simG.lineStyle(1, InkColor.inkFaint, 0.22)
+    simG.lineBetween(rightX + 16, simY + 80, rightX + rightW - 16, simY + 80)
+    dynamicGroup.add(simG)
+
+    if (hero.level >= MAX_HERO_LEVEL) {
+      dynamicGroup.add(
+        inkText(scene, rightX + 18, simY + 28, '武道十境已大圆满', {
+          size: 15,
+          variant: 'calligraphy',
+          color: '#2c5929',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 18, simY + 56, `当前实战攻击 ${curStats.attack}（武道提供满额 +36% 增益）`, {
           size: 13,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 18, simY + 96, '◆ 剩余 +14% 局外成长空间可通过本命神兵与五行灵石补满', {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+    } else {
+      // 左：当前攻击
+      dynamicGroup.add(
+        inkText(scene, rightX + 20, simY + 22, `当前实战攻击 (Lv.${hero.level})`, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 20, simY + 52, `${curStats.attack}`, {
+          size: 24,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 86, simY + 54, `武道+${lvBonusPct}%`, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      // 中：跃迁箭头
+      const arrowX = rightX + 194
+      const arrG = scene.add.graphics()
+      arrG.fillStyle(0xf6ece8, 0.96)
+      arrG.fillRoundedRect(arrowX - 30, simY + 34, 60, 24, 4)
+      arrG.lineStyle(1, InkColor.cinnabar, 0.52)
+      arrG.strokeRoundedRect(arrowX - 30, simY + 34, 60, 24, 4)
+      dynamicGroup.add(arrG)
+      dynamicGroup.add(
+        inkText(scene, arrowX, simY + 46, simSteps > 1 ? `连冲${simSteps}穴` : '冲穴 ▸', {
+          size: 12,
           color: InkText.cinnabar,
           bold: true,
           originX: 0.5,
           originY: 0.5
-        }
+        })
       )
-    )
-  } else {
-    const nextPt = ACUPOINTS.find(a => a.lv === hero.level + 1)!
-    const cost = getExpRequiredForLevel(nextPt.lv)
-    const canAfford = hero.experience >= cost
 
-    const btnLabel = canAfford
-      ? `⚡ 消耗 ${cost} 功勋 · 冲开【${nextPt.name}】(晋升 Lv.${nextPt.lv})`
-      : `⚡ 功勋不足（需 ${cost} 功勋 · 当前拥有 ${hero.experience}）`
+      // 右：目标推演攻击
+      const targetX = rightX + 240
+      dynamicGroup.add(
+        inkText(scene, targetX, simY + 22, `推演目标 (Lv.${targetSimLv})`, {
+          size: 12,
+          color: InkText.cinnabar,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, targetX, simY + 52, `${projectedAtk}`, {
+          size: 24,
+          color: InkText.cinnabar,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      const deltaStr =
+        deltaAtk > 0 ? `+${deltaAtk} (+${Math.round(simBonusDelta * 100)}%)` : '已达局外封顶'
+      dynamicGroup.add(
+        inkText(scene, targetX + 68, simY + 54, deltaStr, {
+          size: 12,
+          color: deltaAtk > 0 ? '#2c5929' : '#78520e',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
 
-    const learnBtn = createInkButton(
-      scene,
-      Math.round(rightX + rightW / 2),
-      chartY + 190,
-      rightW - 32,
-      36,
-      btnLabel,
-      {
-        fill: canAfford ? InkColor.cinnabar : InkColor.paperPanel,
-        hoverFill: canAfford ? 0xb2362e : InkColor.paperDeep,
-        textColor: canAfford ? InkText.paper : InkText.faint,
-        fontSize: 13,
-        stroke: canAfford ? 0xa0782f : InkColor.inkFaint,
-        onClick: () => {
-          if (!canAfford) {
-            ctx.showMessage(
-              `功勋不足（当前拥有 ${hero.experience}/${cost} 功勋），可通过派遣武将出战通关获取功勋！`
-            )
-            return
+      // 底部所需功勋一行总结
+      dynamicGroup.add(
+        inkText(
+          scene,
+          rightX + 20,
+          simY + 96,
+          `需耗功勋 ${simTotalCost}  ｜  当前功勋 ${hero.experience}`,
+          { size: 12, color: '#383228', bold: true, originX: 0, originY: 0.5 }
+        )
+      )
+      dynamicGroup.add(
+        inkText(
+          scene,
+          rightX + rightW - 18,
+          simY + 96,
+          canAffordSim ? '✓ 功勋充足' : `尚差 ${simTotalCost - hero.experience} 功勋`,
+          {
+            size: 12,
+            color: canAffordSim ? '#2c5929' : InkText.cinnabar,
+            bold: true,
+            originX: 1,
+            originY: 0.5
           }
-          learnAcupoint(nextPt.lv)
-        }
-      }
+        )
+      )
+    }
+
+    // --- 卡片 2：选中要穴详析 ---
+    const detY = simY + simH + 10
+    const detH = 148
+    const detG = scene.add.graphics()
+    detG.fillStyle(0xfcf9f2, 0.98)
+    detG.fillRoundedRect(rightX, detY, rightW, detH, 6)
+    detG.lineStyle(1.2, isCurUnlocked ? InkColor.cinnabar : 0xa0782f, 0.58)
+    detG.strokeRoundedRect(rightX, detY, rightW, detH, 6)
+    detG.fillStyle(isCurUnlocked ? InkColor.cinnabar : 0xa0782f, 0.94)
+    detG.fillRoundedRect(rightX, detY, 4, detH, { tl: 6, bl: 6, tr: 0, br: 0 })
+    detG.lineStyle(1, InkColor.inkFaint, 0.22)
+    detG.lineBetween(rightX + 16, detY + 90, rightX + rightW - 16, detY + 90)
+    dynamicGroup.add(detG)
+
+    const ptTitle = inkText(scene, rightX + 16, detY + 23, `第 ${curPt.lv} 穴 · ${curPt.name}`, {
+      size: 16,
+      variant: 'calligraphy',
+      color: '#1f1b16',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    dynamicGroup.add(ptTitle)
+
+    const rBadgeG = scene.add.graphics()
+    const rBadgeT = inkText(
+      scene,
+      Math.round(rightX + 16 + ptTitle.width + 14),
+      detY + 23,
+      `${curRealmName} · Lv.${curPt.lv}`,
+      { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 }
     )
-    panel.add(learnBtn)
+    const rbw = Math.round(rBadgeT.width + 14)
+    rBadgeG.fillStyle(0xf4ecd8, 0.96)
+    rBadgeG.fillRoundedRect(Math.round(rightX + 16 + ptTitle.width + 7), detY + 13, rbw, 20, 4)
+    dynamicGroup.add([rBadgeG, rBadgeT])
+
+    const stLabel = isCurUnlocked
+      ? '✓ 已贯通'
+      : isCurNext
+        ? hero.experience >= curCost
+          ? '◆ 可冲穴'
+          : `差 ${curCost - hero.experience}`
+        : `前需 Lv.${curPt.lv - 1}`
+    dynamicGroup.add(
+      inkText(scene, rightX + rightW - 16, detY + 23, stLabel, {
+        size: 12,
+        color: isCurUnlocked ? '#2c5929' : isCurNext && hero.experience >= curCost ? InkText.cinnabar : '#484236',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+    )
+
+    // 3 枚精炼数值芯片
+    const chips = [
+      {
+        label: curPt.lv === 1 ? '武道筑基' : '本穴攻 +4%',
+        fill: 0xf6ece8,
+        border: InkColor.cinnabar,
+        hex: InkText.cinnabar
+      },
+      {
+        label: `累计攻 +${curAtkPct}%`,
+        fill: 0xeaf0e3,
+        border: 0x3b6b38,
+        hex: '#2c5929'
+      },
+      {
+        label: `本穴耗 ${curCost} 功勋`,
+        fill: 0xf4ecd8,
+        border: 0xa0782f,
+        hex: '#78520e'
+      }
+    ]
+    let cX = rightX + 16
+    chips.forEach((ch) => {
+      const cg = scene.add.graphics()
+      const ct = inkText(scene, cX + 8, detY + 52, ch.label, {
+        size: 12,
+        color: ch.hex,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      const cw = Math.round(ct.width + 16)
+      cg.fillStyle(ch.fill, 0.96)
+      cg.fillRoundedRect(cX, detY + 41, cw, 22, 4)
+      cg.lineStyle(0.9, ch.border, 0.5)
+      cg.strokeRoundedRect(cX, detY + 41, cw, 22, 4)
+      dynamicGroup.add([cg, ct])
+      cX += cw + 7
+    })
+
+    dynamicGroup.add(
+      inkText(scene, rightX + 16, detY + 76, `归经定位：${curPt.meridian}`, {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      inkText(scene, rightX + 16, detY + 99, curPt.desc, {
+        size: 13,
+        color: '#1f1b16',
+        wrapWidth: rightW - 32,
+        lineSpacing: 4,
+        originX: 0,
+        originY: 0
+      })
+    )
+
+    // --- 卡片 3：四重武道大境进度带 ---
+    const tierY = detY + detH + 10
+    const tierH = 104
+    const tierG = scene.add.graphics()
+    tierG.fillStyle(0xfcf9f2, 0.98)
+    tierG.fillRoundedRect(rightX, tierY, rightW, tierH, 6)
+    tierG.lineStyle(1.1, InkColor.inkFaint, 0.48)
+    tierG.strokeRoundedRect(rightX, tierY, rightW, tierH, 6)
+    dynamicGroup.add(tierG)
+
+    dynamicGroup.add(
+      inkText(scene, rightX + 14, tierY + 18, '◆ 武道四重境界', {
+        size: 13,
+        color: '#1f1b16',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      inkText(scene, rightX + rightW - 14, tierY + 18, '每穴永久 +4% 攻击 · 满十穴 +36%', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+    )
+
+    const realms = [
+      { name: '筑基境', range: 'Lv.1~3', bonus: '+8%', minLv: 1, maxLv: 3, targetLv: 3 },
+      { name: '破锋境', range: 'Lv.4~6', bonus: '+20%', minLv: 4, maxLv: 6, targetLv: 6 },
+      { name: '宗师境', range: 'Lv.7~9', bonus: '+32%', minLv: 7, maxLv: 9, targetLv: 9 },
+      { name: '化境圆满', range: 'Lv.10', bonus: '+36%', minLv: 10, maxLv: 10, targetLv: 10 }
+    ]
+    const rw = 92
+    const rGap = 7
+    const rStartX = rightX + 14
+    realms.forEach((rm, idx) => {
+      const rx = rStartX + idx * (rw + rGap)
+      const ry = tierY + 34
+      const rh = 58
+      const done = hero.level >= rm.maxLv
+      const active = hero.level >= rm.minLv && hero.level < rm.maxLv
+      const g = scene.add.graphics()
+      g.fillStyle(done ? 0xf6ece8 : active ? 0xf4ecd8 : 0xf4efe4, 0.98)
+      g.fillRoundedRect(rx, ry, rw, rh, 5)
+      g.lineStyle(
+        done || active ? 1.4 : 1,
+        done ? InkColor.cinnabar : active ? 0xa0782f : InkColor.inkFaint,
+        done || active ? 0.85 : 0.4
+      )
+      g.strokeRoundedRect(rx, ry, rw, rh, 5)
+      dynamicGroup.add(g)
+
+      const cxR = Math.round(rx + rw / 2)
+      dynamicGroup.add(
+        inkText(scene, cxR, ry + 15, rm.name, {
+          size: 12,
+          color: done ? InkText.cinnabar : active ? '#78520e' : '#383228',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, cxR, ry + 32, rm.range, {
+          size: 12,
+          color: '#484236',
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, cxR, ry + 48, done ? `✓ ${rm.bonus}` : rm.bonus, {
+          size: 12,
+          color: done ? '#2c5929' : '#78520e',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      const hit = scene.add
+        .zone(cxR, ry + Math.round(rh / 2), rw, rh)
+        .setInteractive({ useHandCursor: true })
+      hit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        selectedLv = rm.targetLv
+        renderView()
+      })
+      dynamicGroup.add(hit)
+    })
+
+    // --- 底部冲穴主行动条（支持单穴冲开 + 一键连冲） ---
+    const ctaY = chartY + chartH - 22
+    if (hero.level >= MAX_HERO_LEVEL) {
+      const doneG = scene.add.graphics()
+      doneG.fillStyle(0xeaf0e3, 0.96)
+      doneG.fillRoundedRect(rightX, ctaY - 19, rightW, 38, 6)
+      doneG.lineStyle(1.2, 0x3b6b38, 0.72)
+      doneG.strokeRoundedRect(rightX, ctaY - 19, rightW, 38, 6)
+      dynamicGroup.add(doneG)
+      dynamicGroup.add(
+        inkText(scene, Math.round(rightX + rightW / 2), ctaY, '★ 十穴贯通 · 武道十境已至大圆满', {
+          size: 13,
+          color: '#2c5929',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+    } else {
+      const nextPt = ACUPOINTS.find((a) => a.lv === hero.level + 1)!
+      const nextCost = getExpRequiredForLevel(nextPt.lv)
+      const canSingle = hero.experience >= nextCost
+      const maxAffLv = getMaxAffordableLevel()
+      const canMulti = maxAffLv >= hero.level + 2
+
+      if (canMulti) {
+        const multiTarget =
+          selectedLv > hero.level + 1 && selectedLv <= maxAffLv ? selectedLv : maxAffLv
+        const multiCost = getCumulativeCost(hero.level, multiTarget)
+        const halfW = 204
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            rightX + Math.round(halfW / 2),
+            ctaY,
+            halfW,
+            38,
+            `冲【${nextPt.name}】(耗${nextCost})`,
+            {
+              fill: InkColor.inkStrong,
+              hoverFill: InkColor.ink,
+              textColor: '#fbf7ee',
+              fontSize: 13,
+              stroke: InkColor.inkStrong,
+              onClick: () => breakthroughToLevel(nextPt.lv)
+            }
+          )
+        )
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            rightX + rightW - Math.round(halfW / 2),
+            ctaY,
+            halfW,
+            38,
+            `◆ 连冲至 Lv.${multiTarget}(耗${multiCost})`,
+            {
+              fill: InkColor.cinnabar,
+              hoverFill: 0xb2362e,
+              textColor: '#fbf7ee',
+              fontSize: 13,
+              stroke: InkColor.cinnabar,
+              onClick: () => breakthroughToLevel(multiTarget)
+            }
+          )
+        )
+      } else {
+        const label = canSingle
+          ? `◆ 消耗 ${nextCost} 功勋 · 冲开【${nextPt.name}】(Lv.${nextPt.lv}) ◆`
+          : `功勋不足（需 ${nextCost} · 当前 ${hero.experience}，出战通关获取）`
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            Math.round(rightX + rightW / 2),
+            ctaY,
+            rightW,
+            38,
+            label,
+            {
+              fill: canSingle ? InkColor.cinnabar : 0xf1ece0,
+              hoverFill: canSingle ? 0xb2362e : 0xe8e0ce,
+              textColor: canSingle ? '#fbf7ee' : '#484236',
+              fontSize: 13,
+              stroke: canSingle ? InkColor.cinnabar : InkColor.inkFaint,
+              onClick: () => breakthroughToLevel(nextPt.lv)
+            }
+          )
+        )
+      }
+    }
+
+    dynamicGroup.add(
+      createInkButton(scene, Math.round(dialogW / 2), dialogH - 24, 128, 30, '关闭经脉图', {
+        fill: 0xf1ece0,
+        hoverFill: 0xfcf9f2,
+        textColor: '#1f1b16',
+        fontSize: 13,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
+      })
+    )
   }
 
-  // 十大要穴快捷总览矩阵（5列 × 2行）
-  const gridTop = chartY + detailCardH + 14
-  const gridH = 184
-  const gridBg = scene.add.rectangle(
-    Math.round(rightX + rightW / 2),
-    Math.round(gridTop + gridH / 2),
-    rightW,
-    gridH,
-    InkColor.paperDeep,
-    0.72
-  )
-  gridBg.setStrokeStyle(1, InkColor.inkFaint, 0.55)
-  panel.add(gridBg)
-
-  panel.add(
-    inkText(
-      scene,
-      rightX + 14,
-      gridTop + 10,
-      '【奇经八脉 · 十大要穴修习进度（点击可切换查看或消耗功勋学习）】',
-      {
-        size: 12,
-        color: InkText.strong,
-        bold: true
-      }
-    )
-  )
-
-  const cellW = 70
-  const cellH = 62
-  const cellGapX = 6
-  const cellGapY = 8
-  const startCellX = rightX + 13
-  const startCellY = gridTop + 36
-
-  ACUPOINTS.forEach((pt, idx) => {
-    const col = idx % 5
-    const row = Math.floor(idx / 5)
-    const cxCell = Math.round(startCellX + col * (cellW + cellGapX) + cellW / 2)
-    const cyCell = Math.round(startCellY + row * (cellH + cellGapY) + cellH / 2)
-    const unlocked = hero.level >= pt.lv
-    const isNext = hero.level + 1 === pt.lv
-    const isSel = selectedLv === pt.lv
-    const cost = getExpRequiredForLevel(pt.lv)
-
-    const cBg = scene.add.rectangle(
-      cxCell,
-      cyCell,
-      cellW,
-      cellH,
-      isSel ? InkColor.paper : unlocked ? InkColor.paperDeep : InkColor.paperPanel,
-      0.95
-    )
-    cBg.setStrokeStyle(
-      isSel ? 2 : 1,
-      unlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint
-    )
-    cBg.setInteractive({ useHandCursor: true })
-    panel.add(cBg)
-
-    panel.add(
-      inkText(scene, cxCell, cyCell - 17, `Lv.${pt.lv} ${pt.realm}`, {
-        size: 12,
-        color: unlocked ? InkText.cinnabar : isNext ? InkText.gold : InkText.faint,
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-    panel.add(
-      inkText(scene, cxCell, cyCell + 1, pt.name, {
-        size: 12,
-        color: unlocked ? InkText.strong : InkText.wash,
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-
-    const subLabel = unlocked
-      ? `✓ +${(pt.lv - 1) * 4}%`
-      : isNext
-        ? hero.experience >= cost
-          ? `可学·${cost}`
-          : `需${cost}`
-        : `+${(pt.lv - 1) * 4}%`
-
-    panel.add(
-      inkText(scene, cxCell, cyCell + 18, subLabel, {
-        size: 12,
-        color: unlocked
-          ? InkText.green
-          : isNext && hero.experience >= cost
-            ? InkText.cinnabar
-            : InkText.faint,
-        bold: unlocked || isNext,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-
-    cBg.on('pointerdown', () => {
-      if (isNext && isSel) {
-        if (hero.experience < cost) {
-          ctx.showMessage(
-            `功勋不足（当前拥有 ${hero.experience}/${cost} 功勋），可通过派遣武将出战通关获取功勋！`
-          )
-          return
-        }
-        learnAcupoint(pt.lv)
-      } else {
-        closeAll()
-        showLevelDetailDialog(ctx, hero, pt.lv)
-      }
-    })
-  })
-
-  const closeBtn = createInkButton(
-    scene,
-    Math.round(dialogW / 2),
-    dialogH - 28,
-    140,
-    30,
-    '关闭经脉图',
-    {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.ink,
-      fontSize: 13,
-      onClick: closeAll
-    }
-  )
-  panel.add(closeBtn)
+  renderView()
 }
 
 /**
- * 北斗将星命盘弹窗（支持点亮命星与传记领将魂）
+ * 【北斗七星命盘 · 星象决断台】（V3 结构与交互级重塑）
+ * - 左屏：深宣星穹真·北斗七星天象盘（斗魁四星+斗柄三星真实星阵 + 底部五阶附着率跃升轴）
+ * - 右屏：原位双模式切换【命星详解 | 开阳列传】（零二次套娃弹窗，领魂→点星一气呵成）
+ * - 原位响应式重绘 + 升星礼赞扩散光环，零关闭重开闪烁
  */
 export function showStarDestinyDetailDialog(
   ctx: HeroDialogContext,
@@ -692,469 +1198,979 @@ export function showStarDestinyDetailDialog(
   inspectedStarIdx?: number
 ): void {
   const { scene } = ctx
-  const dialogW = 880
-  const dialogH = 556
+  const dialogW = 920
+  const dialogH = 568
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
     strokeWidth: 2
   })
+
+  const activeTweens: Phaser.Tweens.Tween[] = []
+  const clearTweens = () => {
+    while (activeTweens.length > 0) {
+      activeTweens.pop()?.stop()
+    }
+  }
   const closeAll = () => {
+    clearTweens()
     overlay.destroy()
     panel.destroy()
   }
 
-  const cfg = getHeroConfig(hero.id)
-  const soulStones = ctx.getSoulStones(hero.id)
-  const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
-  const canUpgrade = hero.star < 5 && soulStones >= required
-  const activeIdx = inspectedStarIdx ?? Math.min(4, Math.max(0, hero.star - 1))
+  let activeIdx =
+    inspectedStarIdx !== undefined
+      ? Math.max(0, Math.min(6, inspectedStarIdx))
+      : Math.min(4, hero.star < 5 ? hero.star : 4)
+  let rightMode: 'star' | 'bio' = activeIdx === 5 ? 'bio' : 'star'
 
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      25,
-      `【⭐ ${hero.name} · 北斗七星命盘（当前 ${hero.star}★ · 专属将魂 ${soulStones}/${hero.star < 5 ? required : '已满'}）】`,
-      {
-        size: 19,
-        color: InkText.strong,
-        bold: true,
-        originX: 0.5
-      }
-    )
-  )
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      45,
-      '斗魁四星掌神兵与特质，斗柄三星定天命与列传 —— 点击任意星辰可查看详解或点亮命星',
-      {
-        size: 13,
-        color: InkText.wash,
-        originX: 0.5
-      }
-    )
-  )
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
 
-  const skyX = 20
-  const skyY = 62
-  const skyW = 840
-  const skyH = 368
-  const skyG = scene.add.graphics()
-  skyG.fillStyle(InkColor.paperDeep, 0.9)
-  skyG.fillRoundedRect(skyX, skyY, skyW, skyH, 6)
-  skyG.lineStyle(1.5, 0xa0782f, 0.65)
-  skyG.strokeRoundedRect(skyX, skyY, skyW, skyH, 6)
-
-  skyG.lineStyle(1, InkColor.inkFaint, 0.2)
-  skyG.strokeCircle(Math.round(dialogW / 2), skyY + 120, 180)
-  skyG.strokeCircle(Math.round(dialogW / 2), skyY + 120, 290)
-  const bgStars = [
-    [60, 88],
-    [150, 102],
-    [270, 92],
-    [380, 86],
-    [500, 94],
-    [620, 84],
-    [740, 96],
-    [820, 110],
-    [118, 220],
-    [488, 218],
-    [615, 206]
-  ]
-  for (const [bx, by] of bgStars) {
-    skyG.fillStyle(0xa0782f, 0.25)
-    skyG.fillCircle(bx, by, 2)
+  const spawnStarBurst = (x: number, y: number) => {
+    const ring = scene.add.circle(x, y, 12, 0xe8c468, 0.35)
+    ring.setStrokeStyle(2.5, InkColor.cinnabar, 0.96)
+    panel.add(ring)
+    const tw = scene.tweens.add({
+      targets: ring,
+      scale: { from: 0.7, to: 3.6 },
+      alpha: { from: 0.98, to: 0 },
+      duration: 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy()
+    })
+    activeTweens.push(tw)
   }
 
-  const BEIDOU_STARS = [
-    {
-      index: 0,
-      starName: '天枢 · 1★',
-      ancientTitle: '贪狼星 · 斗魁首星',
-      starReq: 1,
-      title: '初露锋芒',
-      x: 84,
-      y: 118,
-      unlocked: hero.star >= 1,
-      isCurrent: hero.star === 1,
-      shortLines: ['普攻附着 25%', '解锁原始战法', '可佩本命神兵'],
-      fullDetail:
-        '【天枢 · 1★ 初露锋芒】普攻五行附着率 25%；解锁武将原始主动战法与基础被动，可佩戴凡品兵器与本命神兵。'
-    },
-    {
-      index: 1,
-      starName: '天璇 · 2★',
-      ancientTitle: '巨门星 · 斗魁二星',
-      starReq: 2,
-      title: '威名远播',
-      x: 202,
-      y: 182,
-      unlocked: hero.star >= 2,
-      isCurrent: hero.star === 2,
-      shortLines: ['普攻附着 40%', '解锁2★同源槽', '部署军费 -2'],
-      fullDetail:
-        '【天璇 · 2★ 威名远播】普攻五行附着率提升至 40%；打通神兵【2★同源灵石槽】激活同源共鸣；局内部署军费永久 -2。'
-    },
-    {
-      index: 2,
-      starName: '天玑 · 3★',
-      ancientTitle: '禄存星 · 斗魁三星',
-      starReq: 3,
-      title: '独当一面',
-      x: 320,
-      y: 196,
-      unlocked: hero.star >= 3,
-      isCurrent: hero.star === 3,
-      shortLines: [
-        '普攻附着 50%',
-        '觉醒3★本命特质',
-        (cfg?.star3TraitName || '专属特质').replace(/[【】]/g, '')
+  const renderView = () => {
+    clearTweens()
+    dynamicGroup.removeAll(true)
+
+    const cfg = getHeroConfig(hero.id)
+    const pal = WUXING_PALETTE[hero.wuXing]
+    const soulStones = ctx.getSoulStones(hero.id)
+    const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
+    const canUpgrade = hero.star < 5 && soulStones >= required
+    const curAttachPct = Math.round(getStarAttachmentRate(hero.star) * 100)
+    const baseCost = cfg?.deploymentCost ?? 12
+
+    const trials = BIO_TRIALS_MAP[hero.id] || BIO_TRIALS_MAP.hero_guanyu
+    const claimableSouls = trials
+      .filter((t) => !ctx.claimedBioTrials.has(t.id))
+      .reduce((sum, t) => sum + t.reward, 0)
+
+    const exclusiveArt = artifacts.find(
+      (a: any) => a.exclusiveHero === hero.name || a.exclusiveHeroes?.includes(hero.id)
+    ) as any
+    const traitCleanName = (cfg?.star3TraitName || '专属特质').replace(/[【】]/g, '')
+    const beastMeta = HERO_BEAST_MEDIA[hero.id]
+
+    renderDialogHeader(scene, dynamicGroup, dialogW, {
+      sealChar: '星',
+      sealColor: InkColor.cinnabar,
+      title: `${hero.name} · 北斗七星命盘`,
+      pills: [
+        {
+          text: `当前 ${hero.star}★ · 附着 ${curAttachPct}%`,
+          fill: pal.fill,
+          border: pal.border,
+          textColor: pal.hex
+        },
+        {
+          text: `专属将魂 ${soulStones}/${hero.star < 5 ? required : '已满'}`,
+          fill: canUpgrade ? 0xf6ece8 : 0xf4ecd8,
+          border: canUpgrade ? InkColor.cinnabar : 0xa0782f,
+          textColor: canUpgrade ? InkText.cinnabar : '#78520e'
+        }
       ],
-      fullDetail: `【天玑 · 3★ 独当一面】普攻五行附着率提升至 50%；觉醒本命特质${cfg?.star3TraitName || ''}：${cfg?.star3TraitDesc || '专属元素联动机制'}。`
-    },
-    {
-      index: 3,
-      starName: '天权 · 4★',
-      ancientTitle: '文曲星 · 斗魁四星',
-      starReq: 4,
-      title: '威震华夏',
-      x: 438,
-      y: 136,
-      unlocked: hero.star >= 4,
-      isCurrent: hero.star === 4,
-      shortLines: ['普攻附着 65%', '解锁4★相生槽', '破Boss铁壁×1.5'],
-      fullDetail:
-        '【天权 · 4★ 威震华夏】普攻五行附着率提升至 65%；打通神兵【4★相生灵石槽】实现双槽共鸣；相生反应破除 Boss 五行铁壁效率提升至 1.5 倍。'
-    },
-    {
-      index: 4,
-      starName: '玉衡 · 5★',
-      ancientTitle: '廉贞星 · 斗柄首星',
-      starReq: 5,
-      title: '五虎天命',
-      x: 556,
-      y: 158,
-      unlocked: hero.star >= 5,
-      isCurrent: hero.star === 5,
-      shortLines: ['普攻附着 80%', '解锁5★圣兽大招', '战法充能+8%'],
-      fullDetail:
-        '【玉衡 · 5★ 五虎天命】普攻五行附着率登顶 80%；解锁双 Lv.5 灵石【五行圣兽终极大招】资格；每次释放战法立即为军令台充能 +8%。'
-    },
-    {
-      index: 5,
-      starName: '开阳 · 辅星',
-      ancientTitle: '武曲星 · 斗柄二星',
-      starReq: 1,
-      title: '名将列传',
-      x: 674,
-      y: 126,
-      unlocked: true,
-      isCurrent: false,
-      shortLines: ['名将传记试炼', '免费领专属将魂', '助阵命星晋升'],
-      fullDetail:
-        '【开阳 · 武曲列传】掌管五虎名将生平传记试炼。点击此星或下方【名将传记】按钮可免费领取专属将魂，用于点亮天璇至玉衡命星。'
-    },
-    {
-      index: 6,
-      starName: '瑶光 · 极星',
-      ancientTitle: '破军星 · 斗柄尾星',
-      starReq: 5,
-      title: '圣兽法相',
-      x: 792,
-      y: 174,
-      unlocked: hero.star >= 5,
-      isCurrent: false,
-      shortLines: ['伴随5★玉衡点亮', '圣兽法相降世', '诗号卷轴切入'],
-      fullDetail:
-        '【瑶光 · 破军极意】北斗斗柄所指，破军克敌。当 5★ 玉衡点亮且双槽镶嵌 Lv.5 灵石时，战法释放触发战场聚焦、名将诗号切入与圣兽法相降临！'
+      onClose: closeAll
+    })
+
+    // 真实北斗七星天象坐标（斗魁四星成勺 + 斗柄三星微弧）
+    const BEIDOU_STARS = [
+      {
+        index: 0,
+        code: '1★',
+        starName: '天枢',
+        shortTag: '附着25%',
+        ancientTitle: '贪狼星 · 斗魁首星',
+        starReq: 1,
+        title: '初露锋芒',
+        x: 100,
+        y: 148,
+        labelPos: 'top' as const,
+        unlocked: hero.star >= 1,
+        attachPct: 25,
+        milestones: [
+          { tag: '普攻附着', val: '25% 五行基础附着' },
+          { tag: '战法开启', val: '原始主动战法 + 基础被动' },
+          { tag: '神兵权限', val: `可佩带本命《${exclusiveArt?.name || '专属神兵'}》` }
+        ],
+        summary: '五虎上将开局全员无门槛参战，佩带本命神兵即可令主动战法形态质变。'
+      },
+      {
+        index: 1,
+        code: '2★',
+        starName: '天璇',
+        shortTag: '开同源槽',
+        ancientTitle: '巨门星 · 斗魁二星',
+        starReq: 2,
+        title: '威名远播',
+        x: 118,
+        y: 268,
+        labelPos: 'bottom' as const,
+        unlocked: hero.star >= 2,
+        attachPct: 40,
+        milestones: [
+          { tag: '附着跃升', val: '25% → 40% (+15%)' },
+          { tag: '开窍器眼', val: `打通【2★同源槽】嵌${pal.char}系灵石` },
+          { tag: '轻装急行', val: `部署军费 ${baseCost} → ${Math.max(4, baseCost - 2)} (-2)` }
+        ],
+        summary: '前期最核心质变节点：既可抢先登场布局阵脉，又能镶嵌同源灵石激发首重器灵特效。'
+      },
+      {
+        index: 2,
+        code: '3★',
+        starName: '天玑',
+        shortTag: '本命特质',
+        ancientTitle: '禄存星 · 斗魁三星',
+        starReq: 3,
+        title: '独当一面',
+        x: 232,
+        y: 292,
+        labelPos: 'bottom' as const,
+        unlocked: hero.star >= 3,
+        attachPct: 50,
+        milestones: [
+          { tag: '附着跃升', val: '40% → 50% (+10%)' },
+          { tag: '本命觉醒', val: `解锁《${traitCleanName}》` }
+        ],
+        summary: cfg?.star3TraitDesc || '觉醒武将独有的元素联动核心被动特质，大幅强化战局统治力。'
+      },
+      {
+        index: 3,
+        code: '4★',
+        starName: '天权',
+        shortTag: '开相生槽',
+        ancientTitle: '文曲星 · 斗魁四星',
+        starReq: 4,
+        title: '威震华夏',
+        x: 248,
+        y: 184,
+        labelPos: 'top' as const,
+        unlocked: hero.star >= 4,
+        attachPct: 65,
+        milestones: [
+          { tag: '附着跃升', val: '50% → 65% (+15%)' },
+          { tag: '双槽共鸣', val: '打通【4★相生槽】双灵石共振' },
+          { tag: '破壁先锋', val: '相生破除 Boss 铁壁效率 ×1.5' }
+        ],
+        summary: '双槽三才共鸣成型，对守关统帅的【五行铁壁】破盾效率跃升 50%，决胜高难无尽。'
+      },
+      {
+        index: 4,
+        code: '5★',
+        starName: '玉衡',
+        shortTag: '圣兽资格',
+        ancientTitle: '廉贞星 · 斗柄首星',
+        starReq: 5,
+        title: '五虎天命',
+        x: 344,
+        y: 162,
+        labelPos: 'top' as const,
+        unlocked: hero.star >= 5,
+        attachPct: 80,
+        milestones: [
+          { tag: '附着登顶', val: '65% → 80% (+15%)' },
+          { tag: '圣兽大招', val: `解锁 ${beastMeta?.beastName || '圣兽法相'} 觉醒权限` },
+          { tag: '统帅军威', val: '释放战法立即充能 +8% 军令台' }
+        ],
+        summary: '普攻附着高达八成，配合双槽 Lv.5 神品灵石即可召唤五行圣兽法相横扫疆场。'
+      },
+      {
+        index: 5,
+        code: '传',
+        starName: '开阳',
+        shortTag: claimableSouls > 0 ? `领+${claimableSouls}魂` : '列传已满',
+        ancientTitle: '武曲星 · 名将列传',
+        starReq: 1,
+        title: '名将列传',
+        x: 424,
+        y: 206,
+        labelPos: 'top' as const,
+        unlocked: true,
+        attachPct: curAttachPct,
+        milestones: [
+          { tag: '免费将魂', val: '三幕试炼共赠 4 块专属将魂' },
+          { tag: '保底升星', val: '零氪保底点亮 2★ 同源与 3★ 特质' }
+        ],
+        summary: '点击直接切换右侧【名将列传】领取专属将魂，无须离开命盘。'
+      },
+      {
+        index: 6,
+        code: '极',
+        starName: '瑶光',
+        shortTag: '法相降世',
+        ancientTitle: '破军星 · 圣兽极意',
+        starReq: 5,
+        title: '圣兽法相',
+        x: 484,
+        y: 292,
+        labelPos: 'bottom' as const,
+        unlocked: hero.star >= 5,
+        attachPct: 80,
+        milestones: [
+          { tag: '视效巅峰', val: '0.35s 暗场聚焦 + 名将诗号卷轴' },
+          { tag: '圣兽法相', val: `${beastMeta?.beastName || '五行圣兽'} ${beastMeta?.skillTitle || ''}` }
+        ],
+        summary: '随 5★ 玉衡点亮且双槽镶嵌 Lv.5 灵石激发终极圣兽法相，打出毁天灭地的终结一击。'
+      }
+    ]
+
+    // ===== 左侧：深墨星穹北斗天象盘（524×458） =====
+    const skyX = 22
+    const skyY = 58
+    const skyW = 524
+    const skyH = 458
+    const skyCx = Math.round(skyX + skyW / 2)
+    const skyCy = skyY + 186
+
+    const skyG = scene.add.graphics()
+    skyG.fillStyle(0x1b1713, 0.98)
+    skyG.fillRoundedRect(skyX, skyY, skyW, skyH, 6)
+    skyG.lineStyle(1.5, 0xa0782f, 0.72)
+    skyG.strokeRoundedRect(skyX, skyY, skyW, skyH, 6)
+    skyG.lineStyle(0.9, 0xd4af37, 0.22)
+    skyG.strokeRoundedRect(skyX + 6, skyY + 6, skyW - 12, skyH - 12, 4)
+
+    // 星穹罗盘同心环与星尘
+    skyG.lineStyle(1, 0xd4af37, 0.14)
+    skyG.strokeCircle(skyCx, skyCy, 86)
+    skyG.strokeCircle(skyCx, skyCy, 152)
+    skyG.strokeCircle(skyCx, skyCy, 214)
+    skyG.lineStyle(0.8, 0xd4af37, 0.1)
+    skyG.lineBetween(skyX + 18, skyCy, skyX + skyW - 18, skyCy)
+    skyG.lineBetween(skyCx, skyY + 18, skyCx, skyY + 362)
+
+    const dustPts = [
+      [56, 98], [164, 92], [298, 96], [430, 102], [506, 134],
+      [62, 218], [184, 212], [322, 250], [396, 314], [156, 356], [492, 206], [78, 342]
+    ]
+    for (const [dx, dy] of dustPts) {
+      skyG.fillStyle(0xf5dfa2, 0.28)
+      skyG.fillCircle(dx, dy, 1.8)
     }
-  ]
 
-  skyG.lineStyle(1.2, 0xa0782f, 0.35)
-  skyG.lineBetween(BEIDOU_STARS[3].x, BEIDOU_STARS[3].y, BEIDOU_STARS[0].x, BEIDOU_STARS[0].y)
+    // 斗魁闭环虚线（天权 → 天枢）
+    skyG.lineStyle(1.1, 0xd4af37, 0.28)
+    skyG.lineBetween(BEIDOU_STARS[3].x, BEIDOU_STARS[3].y, BEIDOU_STARS[0].x, BEIDOU_STARS[0].y)
 
-  for (let i = 0; i < BEIDOU_STARS.length - 1; i++) {
-    const s1 = BEIDOU_STARS[i]
-    const s2 = BEIDOU_STARS[i + 1]
-    const lit = s1.unlocked && s2.unlocked
-    if (lit) {
-      skyG.lineStyle(5, 0xa0782f, 0.22)
-      skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
-      skyG.lineStyle(2.4, InkColor.cinnabar, 0.92)
-      skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
-    } else {
-      skyG.lineStyle(1.6, InkColor.inkFaint, 0.55)
-      skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
+    // 北斗七星连脉
+    for (let i = 0; i < BEIDOU_STARS.length - 1; i++) {
+      const s1 = BEIDOU_STARS[i]
+      const s2 = BEIDOU_STARS[i + 1]
+      const bothLit = s1.unlocked && s2.unlocked && !(i === 4 && hero.star < 5)
+      if (bothLit) {
+        skyG.lineStyle(6, 0xd4af37, 0.22)
+        skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
+        skyG.lineStyle(2.2, InkColor.cinnabar, 0.94)
+        skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
+      } else {
+        skyG.lineStyle(1.4, 0xa89b84, 0.42)
+        skyG.lineBetween(s1.x, s1.y, s2.x, s2.y)
+      }
     }
-  }
-  panel.add(skyG)
+    dynamicGroup.add(skyG)
 
-  for (const st of BEIDOU_STARS) {
-    const isSelected = activeIdx === st.index
-    const isNextToLight = st.index < 5 && st.starReq === hero.star + 1
-
-    const starG = scene.add.graphics()
-    const descCardTop = st.y + 28
-    const descCardH = 114
-    const descCardW = 108
-    const descCardCenterY = Math.round(descCardTop + descCardH / 2)
-
-    starG.lineStyle(
-      1.2,
-      st.unlocked ? InkColor.cinnabar : isNextToLight ? 0xa0782f : InkColor.inkFaint,
-      0.65
-    )
-    starG.lineBetween(st.x, st.y + 12, st.x, descCardTop)
-
-    if (isSelected) {
-      starG.fillStyle(InkColor.cinnabar, 0.18)
-      starG.fillCircle(st.x, st.y, 20)
-      starG.lineStyle(1.6, InkColor.cinnabar, 0.95)
-      starG.strokeCircle(st.x, st.y, 20)
-    }
-
-    if (st.unlocked) {
-      starG.fillStyle(0xa0782f, 0.32)
-      starG.fillCircle(st.x, st.y, 14)
-      starG.fillStyle(InkColor.cinnabar, 1)
-      starG.fillCircle(st.x, st.y, 9)
-      starG.fillStyle(0xfff3d1, 1)
-      starG.fillCircle(st.x, st.y, 4)
-      starG.lineStyle(1.6, 0xfff3d1, 0.9)
-      starG.lineBetween(st.x - 13, st.y, st.x + 13, st.y)
-      starG.lineBetween(st.x, st.y - 13, st.x, st.y + 13)
-    } else if (isNextToLight) {
-      starG.fillStyle(0xa0782f, 0.25)
-      starG.fillCircle(st.x, st.y, 13)
-      starG.fillStyle(InkColor.paperPanel, 1)
-      starG.fillCircle(st.x, st.y, 8)
-      starG.lineStyle(2, 0xa0782f, 1)
-      starG.strokeCircle(st.x, st.y, 8)
-    } else {
-      starG.fillStyle(InkColor.paperPanel, 0.9)
-      starG.fillCircle(st.x, st.y, 8)
-      starG.lineStyle(1.2, InkColor.inkFaint, 0.75)
-      starG.strokeCircle(st.x, st.y, 8)
-    }
-    panel.add(starG)
-
-    panel.add(
-      inkText(scene, st.x, st.y - 22, st.starName, {
+    // 星穹左上角提示标
+    dynamicGroup.add(
+      inkText(scene, skyX + 16, skyY + 20, '◆ 北斗七星天象盘（点击星辰查详 / 再点可亮）', {
         size: 12,
-        color: st.unlocked ? InkText.cinnabar : isNextToLight ? InkText.gold : InkText.wash,
+        color: '#e8d5a8',
         bold: true,
-        originX: 0.5,
+        originX: 0,
         originY: 0.5
       })
     )
 
-    const cardBg = scene.add.rectangle(
-      st.x,
-      descCardCenterY,
-      descCardW,
-      descCardH,
-      isSelected ? InkColor.paper : st.unlocked ? InkColor.paperPanel : InkColor.paperDeep,
-      st.unlocked || isSelected ? 0.96 : 0.75
-    )
-    cardBg.setStrokeStyle(
-      isSelected ? 2 : 1,
-      isSelected
-        ? InkColor.cinnabar
-        : st.unlocked
-          ? 0xa0782f
-          : isNextToLight
-            ? InkColor.cinnabar
-            : InkColor.inkFaint
-    )
-    cardBg.setInteractive({ useHandCursor: true })
-    panel.add(cardBg)
+    for (const st of BEIDOU_STARS) {
+      const isSelected = activeIdx === st.index
+      const isNextToLight = st.index < 5 && st.starReq === hero.star + 1
 
-    const starHit = scene.add.circle(st.x, st.y, 18, 0x000000, 0.001)
-    starHit.setInteractive({ useHandCursor: true })
-    panel.add(starHit)
+      if (isNextToLight || (st.index === 5 && claimableSouls > 0)) {
+        const pulse = scene.add.circle(st.x, st.y, 19, 0xd4af37, 0.14)
+        pulse.setStrokeStyle(1.8, isNextToLight ? 0xe8c468 : 0xd96b5c, 0.88)
+        dynamicGroup.add(pulse)
+        const tw = scene.tweens.add({
+          targets: pulse,
+          scale: { from: 0.9, to: 1.42 },
+          alpha: { from: 0.88, to: 0.1 },
+          duration: 1050,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut'
+        })
+        activeTweens.push(tw)
+      }
 
-    const stateIcon = st.unlocked ? '★' : isNextToLight ? '✨' : '🔒'
-    panel.add(
-      inkText(scene, st.x, descCardTop + 14, `${stateIcon}【${st.title}】`, {
-        size: 13,
-        color: st.unlocked ? InkText.strong : isNextToLight ? InkText.cinnabar : InkText.wash,
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
+      const nG = scene.add.graphics()
+      if (isSelected) {
+        nG.fillStyle(InkColor.cinnabar, 0.24)
+        nG.fillCircle(st.x, st.y, 24)
+        nG.lineStyle(2, 0xf5dfa2, 0.98)
+        nG.strokeCircle(st.x, st.y, 24)
+      }
 
-    const sepG = scene.add.graphics()
-    sepG.lineStyle(1, InkColor.inkFaint, 0.35)
-    sepG.lineBetween(st.x - 44, descCardTop + 26, st.x + 44, descCardTop + 26)
-    panel.add(sepG)
+      if (st.unlocked && st.index !== 5) {
+        nG.fillStyle(0xd4af37, 0.3)
+        nG.fillCircle(st.x, st.y, 18)
+        nG.fillStyle(InkColor.cinnabar, 1)
+        nG.fillCircle(st.x, st.y, 13.5)
+        nG.lineStyle(1.4, 0xf5dfa2, 0.95)
+        nG.strokeCircle(st.x, st.y, 13.5)
+      } else if (st.index === 5) {
+        nG.fillStyle(claimableSouls > 0 ? 0x8f6b18 : 0x3b352c, 0.96)
+        nG.fillCircle(st.x, st.y, 14)
+        nG.lineStyle(1.6, 0xf5dfa2, 0.92)
+        nG.strokeCircle(st.x, st.y, 14)
+      } else if (isNextToLight) {
+        nG.fillStyle(0x3a2e1d, 0.98)
+        nG.fillCircle(st.x, st.y, 14)
+        nG.lineStyle(2, 0xe8c468, 1)
+        nG.strokeCircle(st.x, st.y, 14)
+      } else {
+        nG.fillStyle(0x2a241e, 0.96)
+        nG.fillCircle(st.x, st.y, 12.5)
+        nG.lineStyle(1.2, 0x8a7d68, 0.72)
+        nG.strokeCircle(st.x, st.y, 12.5)
+      }
+      dynamicGroup.add(nG)
 
-    st.shortLines.forEach((line, lIdx) => {
-      panel.add(
-        inkText(scene, st.x, descCardTop + 42 + lIdx * 22, line, {
+      dynamicGroup.add(
+        inkText(scene, st.x, st.y, st.code, {
           size: 12,
-          color:
-            lIdx === 0 && st.unlocked
-              ? InkText.cinnabar
-              : st.unlocked
-                ? InkText.ink
-                : InkText.wash,
-          bold: lIdx === 0,
+          color: st.unlocked || isNextToLight || st.index === 5 ? '#fbf7ee' : '#b8ad98',
+          bold: true,
           originX: 0.5,
           originY: 0.5
         })
       )
-    })
 
-    const footText =
-      st.index === 5
-        ? '点击领将魂 ▸'
-        : st.isCurrent
-          ? '● 当前星级'
-          : st.unlocked
-            ? '✓ 已点亮'
-            : isNextToLight
-              ? canUpgrade
-                ? '⚡ 点击点亮!'
-                : `需 ${required} 将魂`
-              : `需 ${st.starReq}★`
-
-    panel.add(
-      inkText(scene, st.x, descCardTop + descCardH - 11, footText, {
+      const dy = st.labelPos === 'top' ? -30 : 30
+      const pillY = st.y + dy
+      const pG = scene.add.graphics()
+      const nameT = inkText(scene, st.x, pillY - 7, st.starName, {
         size: 12,
-        color:
-          st.index === 5 || (isNextToLight && canUpgrade)
-            ? InkText.cinnabar
-            : st.unlocked
-              ? InkText.green
-              : InkText.wash,
+        color: isSelected ? '#fff3c4' : st.unlocked ? '#fbf7ee' : '#d6cab4',
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
+      const tagT = inkText(scene, st.x, pillY + 9, st.shortTag, {
+        size: 12,
+        color:
+          st.index === 5 && claimableSouls > 0
+            ? '#f5a67a'
+            : isNextToLight && canUpgrade
+              ? '#f5dfa2'
+              : '#c9bca4',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      const pw = Math.max(66, Math.round(Math.max(nameT.width, tagT.width) + 14))
+      pG.fillStyle(isSelected ? 0x3b231d : 0x26201a, 0.92)
+      pG.fillRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
+      pG.lineStyle(
+        isSelected ? 1.4 : 0.9,
+        isSelected ? 0xf5dfa2 : st.unlocked ? 0xa0782f : 0x6b604f,
+        0.78
+      )
+      pG.strokeRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
+      dynamicGroup.add([pG, nameT, tagT])
+
+      const onStarClick = () => {
+        SoundFX.bowSnap(0.18)
+        if (st.index === 5) {
+          activeIdx = 5
+          rightMode = 'bio'
+          renderView()
+          return
+        }
+        if (isNextToLight && canUpgrade && isSelected && rightMode === 'star') {
+          ctx.upgradeHeroStar(hero.id, required)
+          activeIdx = Math.min(4, hero.star - 1)
+          renderView()
+          spawnStarBurst(st.x, st.y)
+          return
+        }
+        activeIdx = st.index
+        rightMode = 'star'
+        renderView()
+      }
+
+      const starHit = scene.add
+        .circle(st.x, st.y, 24, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true })
+      const pillHit = scene.add
+        .zone(st.x, pillY, pw, 34)
+        .setInteractive({ useHandCursor: true })
+      starHit.on('pointerdown', onStarClick)
+      pillHit.on('pointerdown', onStarClick)
+      dynamicGroup.add([starHit, pillHit])
+    }
+
+    // 左侧底部：附着率五阶跃升进度轴
+    const axisX = skyX + 14
+    const axisY = skyY + skyH - 84
+    const axisW = skyW - 28
+    const axisH = 70
+    const axG = scene.add.graphics()
+    axG.fillStyle(0x25201a, 0.95)
+    axG.fillRoundedRect(axisX, axisY, axisW, axisH, 5)
+    axG.lineStyle(1, 0xa0782f, 0.45)
+    axG.strokeRoundedRect(axisX, axisY, axisW, axisH, 5)
+
+    const stepStartX = axisX + 52
+    const stepSpan = Math.round((axisW - 104) / 4)
+    const railY = axisY + 42
+    axG.lineStyle(2, 0x5c5244, 0.8)
+    axG.lineBetween(stepStartX, railY, stepStartX + stepSpan * 4, railY)
+    if (hero.star > 1) {
+      axG.lineStyle(3, InkColor.cinnabar, 0.96)
+      axG.lineBetween(stepStartX, railY, stepStartX + stepSpan * (hero.star - 1), railY)
+    }
+    dynamicGroup.add(axG)
+
+    dynamicGroup.add(
+      inkText(scene, axisX + 12, axisY + 14, '普攻五行附着率五阶跃升', {
+        size: 12,
+        color: '#e8d5a8',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      inkText(scene, axisX + axisW - 12, axisY + 14, `当前 ${hero.star}★ · ${curAttachPct}%`, {
+        size: 12,
+        color: '#f5dfa2',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
     )
 
-    const onClickStar = () => {
-      if (st.index === 5) {
-        closeAll()
-        showBiographyTrialDialog(ctx, hero)
-        return
-      }
-      if (isNextToLight && canUpgrade && isSelected) {
-        closeAll()
-        ctx.upgradeHeroStar(hero.id, required)
-        showStarDestinyDetailDialog(ctx, hero, st.index)
-        return
-      }
-      closeAll()
-      showStarDestinyDetailDialog(ctx, hero, st.index)
-    }
-    cardBg.on('pointerdown', onClickStar)
-    starHit.on('pointerdown', onClickStar)
-  }
+    const rates = [25, 40, 50, 65, 80]
+    rates.forEach((pct, i) => {
+      const sx = stepStartX + i * stepSpan
+      const reached = hero.star >= i + 1
+      const isInsp = rightMode === 'star' && activeIdx === i
+      const dotG = scene.add.graphics()
+      dotG.fillStyle(reached ? InkColor.cinnabar : 0x3b332a, 1)
+      dotG.fillCircle(sx, railY, isInsp ? 8 : 6)
+      dotG.lineStyle(isInsp ? 2 : 1.2, isInsp ? 0xf5dfa2 : reached ? 0xe8c468 : 0x8a7d68, 1)
+      dotG.strokeCircle(sx, railY, isInsp ? 8 : 6)
+      dynamicGroup.add(dotG)
 
-  const curStar = BEIDOU_STARS[activeIdx] || BEIDOU_STARS[0]
-  const bannerY = 442
-  const bannerBg = scene.add.rectangle(
-    Math.round(dialogW / 2),
-    bannerY + 24,
-    840,
-    48,
-    InkColor.paperDeep,
-    0.85
-  )
-  bannerBg.setStrokeStyle(1, InkColor.cinnabar, 0.55)
-  panel.add(bannerBg)
-
-  panel.add(
-    inkText(scene, 36, bannerY + 24, `${curStar.ancientTitle}  ｜  ${curStar.fullDetail}`, {
-      size: 13,
-      color: InkText.ink,
-      bold: true,
-      originY: 0.5,
-      wrapWidth: 808
+      dynamicGroup.add(
+        inkText(scene, sx, railY + 16, `${i + 1}★ ${pct}%`, {
+          size: 12,
+          color: isInsp ? '#fff3c4' : reached ? '#fbf7ee' : '#a89c88',
+          bold: isInsp || reached,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      const hit = scene.add.zone(sx, railY + 6, 70, 34).setInteractive({ useHandCursor: true })
+      hit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        activeIdx = i
+        rightMode = 'star'
+        renderView()
+      })
+      dynamicGroup.add(hit)
     })
-  )
 
-  const btnY = dialogH - 28
-  const bioBtn = createInkButton(
-    scene,
-    Math.round(dialogW / 2 - 160),
-    btnY,
-    156,
-    30,
-    '📜 名将传记 (领将魂)',
-    {
-      fill: InkColor.paperDeep,
-      hoverFill: 0xc5b795,
-      textColor: InkText.cinnabar,
-      fontSize: 13,
-      stroke: InkColor.cinnabar,
-      onClick: () => {
-        closeAll()
-        showBiographyTrialDialog(ctx, hero)
-      }
-    }
-  )
-  panel.add(bioBtn)
+    // ===== 右侧：双模式星宿决断台（340×458） =====
+    const rightX = 558
+    const rightY = 58
+    const rightW = 340
+    const rightH = 458
 
-  if (hero.star < 5) {
-    const upBtn = createInkButton(
-      scene,
-      Math.round(dialogW / 2 + 8),
-      btnY,
-      148,
-      30,
-      `✨ 点亮 ${hero.star + 1}★ 命星`,
+    // 顶部双切页（命星详解 | 名将列传）
+    const tabW = 166
+    const tabGap = 8
+    const tabs: Array<{ key: 'star' | 'bio'; label: string }> = [
+      { key: 'star', label: '◆ 命星详解' },
       {
-        fill: canUpgrade ? InkColor.cinnabar : InkColor.paperPanel,
-        hoverFill: canUpgrade ? 0xb2362e : InkColor.paperDeep,
-        textColor: canUpgrade ? InkText.paper : InkText.faint,
-        fontSize: 13,
-        stroke: canUpgrade ? InkColor.cinnabar : InkColor.inkFaint,
-        onClick: () => {
-          if (!canUpgrade) {
-            ctx.showMessage(
-              `专属将魂不足（${soulStones}/${required}），可先点击【名将传记】免费领取`
-            )
-            return
+        key: 'bio',
+        label: claimableSouls > 0 ? `◆ 列传试炼 (+${claimableSouls}魂)` : '◆ 名将列传'
+      }
+    ]
+    tabs.forEach((t, idx) => {
+      const act = rightMode === t.key
+      const bx = rightX + idx * (tabW + tabGap) + Math.round(tabW / 2)
+      dynamicGroup.add(
+        createInkButton(scene, bx, rightY + 16, tabW, 30, t.label, {
+          fill: act ? InkColor.cinnabar : 0xf1ece0,
+          hoverFill: act ? 0xb2362e : 0xfcf9f2,
+          textColor: act ? '#fbf7ee' : '#1f1b16',
+          fontSize: 12,
+          stroke: act ? InkColor.cinnabar : InkColor.inkFaint,
+          onClick: () => {
+            SoundFX.bowSnap(0.18)
+            rightMode = t.key
+            if (t.key === 'bio') activeIdx = 5
+            else if (activeIdx === 5) activeIdx = Math.min(4, hero.star < 5 ? hero.star : 4)
+            renderView()
           }
-          closeAll()
-          ctx.upgradeHeroStar(hero.id, required)
-          showStarDestinyDetailDialog(ctx, hero, hero.star - 1)
+        })
+      )
+    })
+
+    const bodyTop = rightY + 38
+    const bodyH = rightH - 38
+
+    if (rightMode === 'bio') {
+      // ===== 右侧视图 B：内嵌名将列传试炼（零套娃弹窗） =====
+      const bioShell = scene.add.graphics()
+      bioShell.fillStyle(0xfcf9f2, 0.98)
+      bioShell.fillRoundedRect(rightX, bodyTop, rightW, bodyH, 6)
+      bioShell.lineStyle(1.2, 0xa0782f, 0.58)
+      bioShell.strokeRoundedRect(rightX, bodyTop, rightW, bodyH, 6)
+      bioShell.fillStyle(0xa0782f, 0.94)
+      bioShell.fillRoundedRect(rightX, bodyTop, rightW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+      dynamicGroup.add(bioShell)
+
+      dynamicGroup.add(
+        inkText(scene, rightX + 14, bodyTop + 22, '完成三幕列传免费领 4 魂 · 保底升至 3★', {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      const cardH = 100
+      const cardGap = 9
+      trials.forEach((t, idx) => {
+        const ty = bodyTop + 40 + idx * (cardH + cardGap)
+        const claimed = ctx.claimedBioTrials.has(t.id)
+        const cx = rightX + 12
+        const cw = rightW - 24
+
+        const cG = scene.add.graphics()
+        cG.fillStyle(claimed ? 0xf3efe4 : 0xfffaf2, 0.98)
+        cG.fillRoundedRect(cx, ty, cw, cardH, 5)
+        cG.lineStyle(1.1, claimed ? InkColor.inkFaint : InkColor.cinnabar, claimed ? 0.42 : 0.65)
+        cG.strokeRoundedRect(cx, ty, cw, cardH, 5)
+        cG.fillStyle(claimed ? 0x3b6b38 : InkColor.cinnabar, 0.92)
+        cG.fillRoundedRect(cx, ty, 4, cardH, { tl: 5, bl: 5, tr: 0, br: 0 })
+        dynamicGroup.add(cG)
+
+        dynamicGroup.add(
+          inkText(scene, cx + 14, ty + 18, t.title, {
+            size: 13,
+            color: '#1f1b16',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        const rewG = scene.add.graphics()
+        const rewT = inkText(scene, cx + cw - 12, ty + 18, `+${t.reward} 将魂`, {
+          size: 12,
+          color: claimed ? '#2c5929' : InkText.cinnabar,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        const rpw = Math.round(rewT.width + 12)
+        rewG.fillStyle(claimed ? 0xeaf0e3 : 0xf6ece8, 0.96)
+        rewG.fillRoundedRect(cx + cw - 6 - rpw, ty + 9, rpw, 18, 3)
+        dynamicGroup.add([rewG, rewT])
+
+        dynamicGroup.add(
+          inkText(scene, cx + 14, ty + 34, t.desc, {
+            size: 12,
+            color: '#383228',
+            wrapWidth: cw - 24,
+            lineSpacing: 2,
+            originX: 0,
+            originY: 0
+          })
+        )
+
+        if (claimed) {
+          dynamicGroup.add(
+            inkText(scene, cx + cw - 12, ty + cardH - 16, '✓ 将魂已入库', {
+              size: 12,
+              color: '#2c5929',
+              bold: true,
+              originX: 1,
+              originY: 0.5
+            })
+          )
+        } else {
+          dynamicGroup.add(
+            createInkButton(scene, cx + cw - 54, ty + cardH - 18, 86, 24, `领取 +${t.reward} 魂`, {
+              fill: InkColor.cinnabar,
+              hoverFill: 0xb2362e,
+              textColor: '#fbf7ee',
+              fontSize: 12,
+              stroke: InkColor.cinnabar,
+              onClick: () => {
+                SoundFX.stamp(0.35)
+                ctx.claimedBioTrials.add(t.id)
+                ctx.addSoulStones(hero.id, t.reward)
+                ctx.autoSave()
+                ctx.onHeroUpdated(hero.id)
+                ctx.showMessage(`传记达成！获赠【${hero.name}专属将魂 ×${t.reward}】`)
+                renderView()
+              }
+            })
+          )
+        }
+      })
+
+      // 底部：将魂已齐可一键回跳点亮下一星
+      const footY = bodyTop + bodyH - 26
+      if (canUpgrade) {
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            Math.round(rightX + rightW / 2),
+            footY,
+            rightW - 24,
+            34,
+            `◆ 将魂已齐 · 立即点亮 ${hero.star + 1}★ 命星 ◆`,
+            {
+              fill: InkColor.cinnabar,
+              hoverFill: 0xb2362e,
+              textColor: '#fbf7ee',
+              fontSize: 13,
+              stroke: InkColor.cinnabar,
+              onClick: () => {
+                const targetStar = BEIDOU_STARS[hero.star]
+                ctx.upgradeHeroStar(hero.id, required)
+                activeIdx = Math.min(4, hero.star - 1)
+                rightMode = 'star'
+                renderView()
+                if (targetStar) spawnStarBurst(targetStar.x, targetStar.y)
+              }
+            }
+          )
+        )
+      } else {
+        dynamicGroup.add(
+          inkText(
+            scene,
+            Math.round(rightX + rightW / 2),
+            footY,
+            '亦可通关古卷战役与无尽北伐获取更多将魂',
+            { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
+          )
+        )
+      }
+    } else {
+      // ===== 右侧视图 A：选中星辰决断详情 =====
+      const curStar = BEIDOU_STARS[activeIdx] || BEIDOU_STARS[0]
+      const isNextStar = curStar.index < 5 && curStar.starReq === hero.star + 1
+
+      const shell = scene.add.graphics()
+      shell.fillStyle(0xfcf9f2, 0.98)
+      shell.fillRoundedRect(rightX, bodyTop, rightW, bodyH, 6)
+      shell.lineStyle(1.3, curStar.unlocked ? InkColor.cinnabar : 0xa0782f, 0.65)
+      shell.strokeRoundedRect(rightX, bodyTop, rightW, bodyH, 6)
+      shell.fillStyle(curStar.unlocked ? InkColor.cinnabar : 0xa0782f, 0.94)
+      shell.fillRoundedRect(rightX, bodyTop, rightW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+      dynamicGroup.add(shell)
+
+      // 头部星印 + 星号 + 状态
+      const sG = scene.add.graphics()
+      sG.fillStyle(curStar.unlocked ? InkColor.cinnabar : 0x6b604f, 0.96)
+      sG.fillRoundedRect(rightX + 14, bodyTop + 16, 36, 36, 5)
+      sG.lineStyle(1, 0xf8f3e6, 0.6)
+      sG.strokeRoundedRect(rightX + 17, bodyTop + 19, 30, 30, 3)
+      sG.lineStyle(1, InkColor.inkFaint, 0.22)
+      sG.lineBetween(rightX + 14, bodyTop + 62, rightX + rightW - 14, bodyTop + 62)
+      dynamicGroup.add(sG)
+
+      dynamicGroup.add(
+        inkText(scene, rightX + 32, bodyTop + 34, curStar.code, {
+          size: 14,
+          variant: 'calligraphy',
+          color: '#fbf7ee',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 60, bodyTop + 25, `${curStar.starName} · ${curStar.title}`, {
+          size: 16,
+          variant: 'calligraphy',
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 60, bodyTop + 45, curStar.ancientTitle, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(
+          scene,
+          rightX + rightW - 14,
+          bodyTop + 25,
+          curStar.unlocked ? '✓ 已点亮' : isNextStar ? '◆ 下一命星' : `需 ${curStar.starReq}★`,
+          {
+            size: 12,
+            color: curStar.unlocked ? '#2c5929' : isNextStar ? InkText.cinnabar : '#484236',
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          }
+        )
+      )
+
+      // 核心收益里程碑条
+      let cy = bodyTop + 72
+      curStar.milestones.forEach((m) => {
+        const mG = scene.add.graphics()
+        mG.fillStyle(0xf5f0e4, 0.96)
+        mG.fillRoundedRect(rightX + 14, cy, rightW - 28, 30, 4)
+        mG.fillStyle(curStar.unlocked ? InkColor.cinnabar : 0xa0782f, 0.92)
+        mG.fillRoundedRect(rightX + 14, cy, 3.5, 30, { tl: 4, bl: 4, tr: 0, br: 0 })
+        dynamicGroup.add(mG)
+
+        const tg = scene.add.graphics()
+        const tt = inkText(scene, rightX + 28, cy + 15, m.tag, {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        const tw = Math.round(tt.width + 10)
+        tg.fillStyle(0xf4ecd8, 0.96)
+        tg.fillRoundedRect(rightX + 23, cy + 6, tw, 18, 3)
+        dynamicGroup.add([tg, tt])
+
+        dynamicGroup.add(
+          inkText(scene, rightX + 23 + tw + 8, cy + 15, m.val, {
+            size: 12,
+            color: '#1f1b16',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        cy += 36
+      })
+
+      // 5★ 玉衡 / 瑶光嵌入圣兽实景原画卡；其余展示精炼战法说明
+      if ((curStar.index === 4 || curStar.index === 6) && beastMeta) {
+        const artY = cy + 2
+        const artH = 112
+        const aG = scene.add.graphics()
+        aG.fillStyle(0x16120e, 0.98)
+        aG.fillRoundedRect(rightX + 14, artY, rightW - 28, artH, 5)
+        aG.lineStyle(1.2, 0xd4af37, 0.78)
+        aG.strokeRoundedRect(rightX + 14, artY, rightW - 28, artH, 5)
+        dynamicGroup.add(aG)
+
+        if (scene.textures.exists(beastMeta.key)) {
+          const img = scene.add
+            .image(rightX + 66, artY + 56, beastMeta.key)
+            .setDisplaySize(90, 90)
+            .setBlendMode(Phaser.BlendModes.SCREEN)
+          dynamicGroup.add(img)
+        }
+        dynamicGroup.add(
+          inkText(scene, rightX + 116, artY + 22, `${beastMeta.beastName} ${beastMeta.skillTitle}`, {
+            size: 13,
+            color: '#f5dfa2',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        dynamicGroup.add(
+          inkText(scene, rightX + 116, artY + 38, curStar.summary, {
+            size: 12,
+            color: '#e6dcc8',
+            wrapWidth: rightW - 142,
+            lineSpacing: 3,
+            originX: 0,
+            originY: 0
+          })
+        )
+      } else {
+        const descY = cy + 6
+        const dG = scene.add.graphics()
+        dG.fillStyle(0xf7f2e7, 0.96)
+        dG.fillRoundedRect(rightX + 14, descY, rightW - 28, 78, 5)
+        dG.lineStyle(0.9, InkColor.inkFaint, 0.32)
+        dG.strokeRoundedRect(rightX + 14, descY, rightW - 28, 78, 5)
+        dynamicGroup.add(dG)
+        dynamicGroup.add(
+          inkText(scene, rightX + 24, descY + 12, curStar.summary, {
+            size: 12,
+            color: '#26211b',
+            wrapWidth: rightW - 48,
+            lineSpacing: 4,
+            originX: 0,
+            originY: 0
+          })
+        )
+      }
+
+      // 底部：将魂进度条 + 升星主行动钮
+      const footTop = bodyTop + bodyH - 86
+      const fG = scene.add.graphics()
+      fG.lineStyle(1, InkColor.inkFaint, 0.22)
+      fG.lineBetween(rightX + 14, footTop, rightX + rightW - 14, footTop)
+      dynamicGroup.add(fG)
+
+      if (hero.star >= 5) {
+        const fullG = scene.add.graphics()
+        fullG.fillStyle(0xeaf0e3, 0.96)
+        fullG.fillRoundedRect(rightX + 14, footTop + 20, rightW - 28, 44, 6)
+        fullG.lineStyle(1.2, 0x3b6b38, 0.7)
+        fullG.strokeRoundedRect(rightX + 14, footTop + 20, rightW - 28, 44, 6)
+        dynamicGroup.add(fullG)
+        dynamicGroup.add(
+          inkText(
+            scene,
+            Math.round(rightX + rightW / 2),
+            footTop + 42,
+            '★ 五虎天命全亮 · 普攻附着登顶 80%',
+            { size: 13, color: '#2c5929', bold: true, originX: 0.5, originY: 0.5 }
+          )
+        )
+      } else {
+        const ratio = Math.min(1, soulStones / Math.max(1, required))
+        dynamicGroup.add(
+          inkText(scene, rightX + 16, footTop + 16, `升至 ${hero.star + 1}★ 所需专属将魂`, {
+            size: 12,
+            color: '#484236',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        dynamicGroup.add(
+          inkText(scene, rightX + rightW - 16, footTop + 16, `${soulStones} / ${required}`, {
+            size: 12,
+            color: canUpgrade ? '#2c5929' : InkText.cinnabar,
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
+        )
+
+        const barW = rightW - 32
+        const bG = scene.add.graphics()
+        bG.fillStyle(0xe6dfd0, 0.95)
+        bG.fillRoundedRect(rightX + 16, footTop + 28, barW, 7, 3.5)
+        if (ratio > 0) {
+          bG.fillStyle(canUpgrade ? InkColor.cinnabar : 0xa0782f, 0.96)
+          bG.fillRoundedRect(rightX + 16, footTop + 28, Math.max(8, Math.round(barW * ratio)), 7, 3.5)
+        }
+        dynamicGroup.add(bG)
+
+        if (canUpgrade) {
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              Math.round(rightX + rightW / 2),
+              footTop + 60,
+              rightW - 28,
+              36,
+              `◆ 消耗 ${required} 将魂 · 点亮 ${hero.star + 1}★ 命星 ◆`,
+              {
+                fill: InkColor.cinnabar,
+                hoverFill: 0xb2362e,
+                textColor: '#fbf7ee',
+                fontSize: 13,
+                stroke: InkColor.cinnabar,
+                onClick: () => {
+                  const targetStar = BEIDOU_STARS[hero.star]
+                  ctx.upgradeHeroStar(hero.id, required)
+                  activeIdx = Math.min(4, hero.star - 1)
+                  renderView()
+                  if (targetStar) spawnStarBurst(targetStar.x, targetStar.y)
+                }
+              }
+            )
+          )
+        } else {
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              Math.round(rightX + rightW / 2),
+              footTop + 60,
+              rightW - 28,
+              36,
+              claimableSouls > 0
+                ? `差 ${required - soulStones} 魂 · 去开阳列传免费领 (+${claimableSouls}) ▸`
+                : `差 ${required - soulStones} 魂 · 通关战役与无尽获取`,
+              {
+                fill: claimableSouls > 0 ? 0xf4ecd8 : 0xf1ece0,
+                hoverFill: 0xfcf9f2,
+                textColor: claimableSouls > 0 ? InkText.cinnabar : '#484236',
+                fontSize: 12,
+                stroke: claimableSouls > 0 ? InkColor.cinnabar : InkColor.inkFaint,
+                onClick: () => {
+                  SoundFX.bowSnap(0.18)
+                  if (claimableSouls > 0) {
+                    activeIdx = 5
+                    rightMode = 'bio'
+                    renderView()
+                  } else {
+                    ctx.showMessage('通关 15 波战役或无尽北伐每 5 波必得专属将魂')
+                  }
+                }
+              }
+            )
+          )
         }
       }
+    }
+
+    dynamicGroup.add(
+      createInkButton(scene, Math.round(dialogW / 2), dialogH - 24, 118, 30, '关闭命盘', {
+        fill: 0xf1ece0,
+        hoverFill: 0xfcf9f2,
+        textColor: '#1f1b16',
+        fontSize: 13,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
+      })
     )
-    panel.add(upBtn)
   }
 
-  const closeBtn = createInkButton(
-    scene,
-    Math.round(dialogW / 2 + 168),
-    btnY,
-    112,
-    30,
-    '关闭命盘',
-    {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.ink,
-      fontSize: 13,
-      onClick: closeAll
-    }
-  )
-  panel.add(closeBtn)
+  renderView()
 }
 
 /**
- * 五大基础属性来源拆解与“局外 ≤ +50% 保下限”铁律说明弹窗
+ * 【五维属性构成 · 罗盘体检台】（V3 结构与交互级重塑）
+ * - 左屏：宋明五维武学雷达（初始白板 vs 当前实战双层多边形）+ 期望秒伤与成长诊断卡
+ * - 右屏：五维四源堆叠占比条（武道金 / 军备青 / 灵石五行色 + 50% 红线标尺），点击单维联动雷达与快捷培养跳转
  */
 export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): void {
-  const { scene } = ctx
-  const dialogW = 600
-  const dialogH = 400
+  const { scene, equipmentManager } = ctx
+  const dialogW = 860
+  const dialogH = 524
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
     strokeWidth: 2
@@ -1164,9 +2180,15 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     panel.destroy()
   }
 
+  let selectedIdx = 0
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
+
   const stats = ctx.getEffectiveStats(hero)
+  const pal = WUXING_PALETTE[hero.wuXing]
   const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
-  const gemBonuses = ctx.equipmentManager.getHeroGemStatBonuses(hero.id)
+  const gemBonuses = equipmentManager.getHeroGemStatBonuses(hero.id)
+
   const atkOutPct =
     hero.baseStats.attack > 0
       ? Math.round(((stats.attack - hero.baseStats.attack) / hero.baseStats.attack) * 100)
@@ -1184,328 +2206,627 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
         )
       : 0
 
-  panel.add(
-    inkText(scene, Math.round(dialogW / 2), 28, `【📊 ${hero.name} · 五维属性来源拆解】`, {
-      size: 19,
-      color: InkText.strong,
-      bold: true,
-      originX: 0.5
-    })
-  )
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      52,
-      '第一性原理铁律：局外养成总增益上限 ≤ +50%（局外保下限，局内相生与锦囊定上限）',
-      {
-        size: 12,
-        color: InkText.cinnabar,
-        bold: true,
-        originX: 0.5
-      }
-    )
-  )
+  const gemAtkPct = Math.round(gemBonuses.attackPercent * 100)
+  const gemSpdPct = Math.round(gemBonuses.attackSpeedPercent * 100)
+  const equipAtkPct = Math.max(0, atkOutPct - lvBonusPct - gemAtkPct)
+  const equipSpdPct = Math.max(0, spdOutPct - gemSpdPct)
+  const gemRngPct =
+    hero.baseStats.attackRange > 0
+      ? Math.round((gemBonuses.attackRangeFlat / hero.baseStats.attackRange) * 100)
+      : 0
+  const equipRngPct = Math.max(0, rngOutPct - gemRngPct)
 
-  const rows = [
+  const baseCritRate = Math.round((hero.baseStats.critRate ?? 0.1) * 100)
+  const finalCritRate = Math.round(stats.critRate * 100)
+  const gemCritRate = Math.round(gemBonuses.critRateBonus * 100)
+  const equipCritRate = Math.max(0, finalCritRate - baseCritRate - gemCritRate)
+
+  const baseCritDmg = Math.round((hero.baseStats.critDamage ?? 0.5) * 100)
+  const finalCritDmg = Math.round(stats.critDamage * 100)
+  const gemCritDmg = Math.round(gemBonuses.critDamageBonus * 100)
+  const equipCritDmg = Math.max(0, finalCritDmg - baseCritDmg - gemCritDmg)
+
+  const baseDps =
+    hero.baseStats.attack *
+    hero.baseStats.attackSpeed *
+    (1 + (hero.baseStats.critRate ?? 0.1) * (hero.baseStats.critDamage ?? 0.5))
+  const effDps = stats.attack * stats.attackSpeed * (1 + stats.critRate * stats.critDamage)
+  const dpsLiftPct = baseDps > 0 ? Math.round(((effDps - baseDps) / baseDps) * 100) : 0
+
+  const statRows: Array<{
+    name: string
+    shortName: string
+    accent: number
+    hex: string
+    finalVal: string
+    baseVal: string
+    baseNorm: number
+    effNorm: number
+    wudaoPct: number
+    equipPct: number
+    gemPct: number
+    totalPct?: number
+    counterTag?: string
+    sources: string[]
+    advice: string
+    actionLabel: string
+    onAction: () => void
+  }> = [
     {
-      name: '攻击力 (Attack)',
+      name: '攻击力',
+      shortName: '攻击',
+      accent: 0xa33229,
+      hex: '#992b22',
       finalVal: `${stats.attack}`,
-      baseVal: `${hero.baseStats.attack}`,
-      detail: `武道Lv.${hero.level}${getMartialRealmName(hero.level)} (+${lvBonusPct}%) + 灵石 (+${Math.round(gemBonuses.attackPercent * 100)}%) + 军备  →  局外合计 +${atkOutPct}% (上限+50%)`
+      baseVal: `初始 ${hero.baseStats.attack}`,
+      baseNorm: Math.min(1, hero.baseStats.attack / 220),
+      effNorm: Math.min(1, stats.attack / 220),
+      wudaoPct: lvBonusPct,
+      equipPct: equipAtkPct,
+      gemPct: gemAtkPct,
+      totalPct: atkOutPct,
+      sources: [`武道+${lvBonusPct}%`, `军备+${equipAtkPct}%`, `灵石+${gemAtkPct}%`],
+      advice:
+        atkOutPct >= 50
+          ? '攻击局外增益已触达 +50% 上限，局内可借锦囊与相生阵脉继续放大。'
+          : `攻击距 +50% 局外封顶尚余 +${50 - atkOutPct}%，优先冲开经脉要穴或洗练神兵。`,
+      actionLabel: hero.level < MAX_HERO_LEVEL ? '前往经脉冲穴提攻 ▸' : '前往工坊洗练神兵 ▸',
+      onAction: () => {
+        closeAll()
+        if (hero.level < MAX_HERO_LEVEL) {
+          showLevelDetailDialog(ctx, hero)
+        } else {
+          ctx.navigateToEquipment({
+            returnScene: 'HeroListScene',
+            returnHeroId: hero.id,
+            tab: 'artifact',
+            targetHeroId: hero.id
+          })
+        }
+      }
     },
     {
-      name: '攻击速度 (Attack Speed)',
+      name: '攻击速度',
+      shortName: '攻速',
+      accent: 0x295b7a,
+      hex: '#1d4663',
       finalVal: `${stats.attackSpeed.toFixed(2)}/s`,
-      baseVal: `${hero.baseStats.attackSpeed.toFixed(2)}/s`,
-      detail: `灵石 (+${Math.round(gemBonuses.attackSpeedPercent * 100)}%) + 军备加成  →  局外合计 +${spdOutPct}% (上限+50%)`
+      baseVal: `初始 ${hero.baseStats.attackSpeed.toFixed(2)}/s`,
+      baseNorm: Math.min(1, hero.baseStats.attackSpeed / 1.8),
+      effNorm: Math.min(1, stats.attackSpeed / 1.8),
+      wudaoPct: 0,
+      equipPct: equipSpdPct,
+      gemPct: gemSpdPct,
+      totalPct: spdOutPct,
+      sources: [`军备+${equipSpdPct}%`, `灵石+${gemSpdPct}%`],
+      advice: `攻速直接加快五行附着频率，当前局外提速 +${spdOutPct}% / +50%，可洗练神兵或镶嵌攻速灵石。`,
+      actionLabel: '前往工坊配攻速灵石 ▸',
+      onAction: () => {
+        closeAll()
+        ctx.navigateToEquipment({
+          returnScene: 'HeroListScene',
+          returnHeroId: hero.id,
+          tab: 'gem',
+          targetHeroId: hero.id
+        })
+      }
     },
     {
-      name: '攻击范围 (Range)',
+      name: '攻击范围',
+      shortName: '射程',
+      accent: 0x3b6b38,
+      hex: '#2c5929',
       finalVal: `${stats.attackRange}px`,
-      baseVal: `${hero.baseStats.attackRange}px`,
-      detail: `灵石 (+${gemBonuses.attackRangeFlat}px) + 军备加成  →  局外合计 +${rngOutPct}% (上限+50%)`
+      baseVal: `初始 ${hero.baseStats.attackRange}px`,
+      baseNorm: Math.min(1, hero.baseStats.attackRange / 340),
+      effNorm: Math.min(1, stats.attackRange / 340),
+      wudaoPct: 0,
+      equipPct: equipRngPct,
+      gemPct: gemRngPct,
+      totalPct: rngOutPct,
+      sources: [`军备+${equipRngPct}%`, `灵石+${gemBonuses.attackRangeFlat}px`],
+      advice: '射程越大越易与相生搭档形成交叠火力网，触发 160px 阵脉 +35% 相生增幅。',
+      actionLabel: '前往神兵工坊洗射程 ▸',
+      onAction: () => {
+        closeAll()
+        ctx.navigateToEquipment({
+          returnScene: 'HeroListScene',
+          returnHeroId: hero.id,
+          tab: 'artifact',
+          targetHeroId: hero.id
+        })
+      }
     },
     {
-      name: '暴击几率 (Crit Rate)',
-      finalVal: `${Math.round(stats.critRate * 100)}%`,
-      baseVal: `${Math.round((hero.baseStats.critRate ?? 0.1) * 100)}%`,
-      detail: `灵石 (+${(gemBonuses.critRateBonus * 100).toFixed(1)}%) + 军备加成（实战对抗敌军【韧性】）`
+      name: '暴击几率',
+      shortName: '暴率',
+      accent: 0x8f6b18,
+      hex: '#78520e',
+      finalVal: `${finalCritRate}%`,
+      baseVal: `初始 ${baseCritRate}%`,
+      baseNorm: Math.min(1, baseCritRate / 45),
+      effNorm: Math.min(1, finalCritRate / 45),
+      wudaoPct: 0,
+      equipPct: equipCritRate,
+      gemPct: gemCritRate,
+      counterTag: '对抗敌军【韧性】',
+      sources: [`军备+${equipCritRate}%`, `灵石+${gemCritRate}%`],
+      advice: '实战暴击率 = 我方暴击几率 − 敌军韧性；配【土·重】削韧可令暴击稳定命中。',
+      actionLabel: '前往工坊配暴击灵石 ▸',
+      onAction: () => {
+        closeAll()
+        ctx.navigateToEquipment({
+          returnScene: 'HeroListScene',
+          returnHeroId: hero.id,
+          tab: 'gem',
+          targetHeroId: hero.id
+        })
+      }
     },
     {
-      name: '暴击伤害 (Crit Damage)',
-      finalVal: `+${Math.round(stats.critDamage * 100)}%`,
-      baseVal: `+${Math.round((hero.baseStats.critDamage ?? 0.5) * 100)}%`,
-      detail: `灵石 (+${(gemBonuses.critDamageBonus * 100).toFixed(1)}%) + 军备加成（实战对抗敌军【刚毅】）`
+      name: '暴击伤害',
+      shortName: '暴伤',
+      accent: 0x6b4c7a,
+      hex: '#4f3566',
+      finalVal: `+${finalCritDmg}%`,
+      baseVal: `初始 +${baseCritDmg}%`,
+      baseNorm: Math.min(1, baseCritDmg / 125),
+      effNorm: Math.min(1, finalCritDmg / 125),
+      wudaoPct: 0,
+      equipPct: equipCritDmg,
+      gemPct: gemCritDmg,
+      counterTag: '对抗敌军【刚毅】',
+      sources: [`军备+${equipCritDmg}%`, `灵石+${gemCritDmg}%`],
+      advice: '暴击伤害处于独立第四乘区，对抗敌军【刚毅】；高暴率配高暴伤收益呈乘算放大。',
+      actionLabel: '前往工坊洗练暴伤 ▸',
+      onAction: () => {
+        closeAll()
+        ctx.navigateToEquipment({
+          returnScene: 'HeroListScene',
+          returnHeroId: hero.id,
+          tab: 'artifact',
+          targetHeroId: hero.id
+        })
+      }
     }
   ]
 
-  let ry = 80
-  rows.forEach(r => {
-    const box = scene.add.rectangle(
-      Math.round(dialogW / 2),
-      ry + 22,
-      dialogW - 44,
-      44,
-      InkColor.paperDeep,
-      0.7
-    )
-    box.setStrokeStyle(1, InkColor.inkFaint, 0.5)
-    panel.add(box)
+  const renderView = () => {
+    dynamicGroup.removeAll(true)
 
-    panel.add(
-      inkText(scene, 36, ry + 13, `${r.name}：${r.finalVal}`, {
-        size: 14,
-        color: InkText.strong,
-        bold: true
-      })
-    )
-    panel.add(
-      inkText(scene, dialogW - 36, ry + 13, `初始基准：${r.baseVal}`, {
-        size: 13,
-        color: InkText.wash,
-        originX: 1
-      })
-    )
-    panel.add(
-      inkText(scene, 36, ry + 32, r.detail, {
-        size: 13,
-        color: InkText.ink
-      })
-    )
-    ry += 50
-  })
-
-  panel.add(
-    createInkButton(scene, Math.round(dialogW / 2), dialogH - 28, 108, 30, '关闭拆解', {
-      fill: InkColor.paperDeep,
-      hoverFill: InkColor.paper,
-      textColor: InkText.ink,
-      fontSize: 13,
-      onClick: closeAll
+    renderDialogHeader(scene, dynamicGroup, dialogW, {
+      sealChar: '维',
+      sealColor: InkColor.inkStrong,
+      title: `${hero.name} · 五维属性构成与战力体检`,
+      pills: [
+        {
+          text: `${pal.char}系 · Lv.${hero.level} ${hero.star}★`,
+          fill: pal.fill,
+          border: pal.border,
+          textColor: pal.hex
+        },
+        {
+          text: '局外增益硬封顶 ≤ +50%',
+          fill: 0xf6ece8,
+          border: InkColor.cinnabar,
+          textColor: InkText.cinnabar
+        }
+      ],
+      onClose: closeAll
     })
-  )
-}
 
-const BIO_TRIALS_MAP: Record<string, { id: string; title: string; desc: string; reward: number }[]> =
-  {
-    hero_guanyu: [
-      {
-        id: 'guanyu_1',
-        title: '传记一 · 温酒斩华雄',
-        desc: '派遣关羽出战并累计触发 10 次【木·毒】侵蚀',
-        reward: 1
-      },
-      {
-        id: 'guanyu_2',
-        title: '传记二 · 水淹七军',
-        desc: '单局内以关羽触发 5 次水生木【滋养·蔓延】藤蔓定身',
-        reward: 1
-      },
-      {
-        id: 'guanyu_3',
-        title: '传记三 · 威震华夏',
-        desc: '单局内触发 8 次木生火【燎原·焚尽】并击败镇守统帅',
-        reward: 2
-      }
-    ],
-    hero_huangzhong: [
-      {
-        id: 'hz_1',
-        title: '传记一 · 百步穿杨',
-        desc: '派遣黄忠出战并在最远射程命中敌军 15 次',
-        reward: 1
-      },
-      {
-        id: 'hz_2',
-        title: '传记二 · 烈弓焚营',
-        desc: '单局内以黄忠引爆 6 次木生火【燎原·焚尽】火海',
-        reward: 1
-      },
-      {
-        id: 'hz_3',
-        title: '传记三 · 定军斩渊',
-        desc: '单局内以黄忠触发 6 次火生土【熔岩·焦土】并破除统帅铁壁',
-        reward: 2
-      }
-    ],
-    hero_zhangfei: [
-      {
-        id: 'zf_1',
-        title: '传记一 · 当阳怒吼',
-        desc: '派遣张飞出战并累计使 15 名敌军陷入【土·重】削韧',
-        reward: 1
-      },
-      {
-        id: 'zf_2',
-        title: '传记二 · 焦土震岳',
-        desc: '单局内触发 5 次火生土【熔岩·焦土】并打出负重内震',
-        reward: 1
-      },
-      {
-        id: 'zf_3',
-        title: '传记三 · 据水断桥',
-        desc: '单局内触发 6 次土生金【淬刃·锋芒】并守护帅营不失',
-        reward: 2
-      }
-    ],
-    hero_machao: [
-      {
-        id: 'mc_1',
-        title: '传记一 · 西凉锦马超',
-        desc: '派遣马超出战并累计触发 15 次【金·裂】破甲流血',
-        reward: 1
-      },
-      {
-        id: 'mc_2',
-        title: '传记二 · 潼关割袍',
-        desc: '单局内以马超触发 6 次土生金【淬刃·锋芒】剑气迸射',
-        reward: 1
-      },
-      {
-        id: 'mc_3',
-        title: '传记三 · 渭水筑冰城',
-        desc: '单局内触发 6 次金生水【寒芒·碎冰】冻结敌军主力',
-        reward: 2
-      }
-    ],
-    hero_zhaoyun: [
-      {
-        id: 'zy_1',
-        title: '传记一 · 白马银枪',
-        desc: '派遣赵云出战并累计触发 15 次【水·湿】迟滞减速',
-        reward: 1
-      },
-      {
-        id: 'zy_2',
-        title: '传记二 · 汉水拒曹',
-        desc: '单局内以赵云触发 6 次金生水【寒芒·碎冰】绝对冰封',
-        reward: 1
-      },
-      {
-        id: 'zy_3',
-        title: '传记三 · 长坂七进七出',
-        desc: '单局内触发 6 次水生木【滋养·蔓延】并满血通关战役',
-        reward: 2
-      }
-    ]
-  }
+    // ===== 左侧：五维武学雷达 + 期望秒伤诊断卡 =====
+    const leftX = 22
+    const leftY = 58
+    const leftW = 316
+    const leftH = 412
 
-/**
- * 名将传记试炼弹窗
- */
-export function showBiographyTrialDialog(ctx: HeroDialogContext, hero: Hero): void {
-  const { scene } = ctx
-  const dialogW = 580
-  const dialogH = 360
-  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
-    stroke: InkColor.cinnabar,
-    strokeWidth: 2
-  })
-  const closeAll = () => {
-    overlay.destroy()
-    panel.destroy()
-  }
+    const leftShell = scene.add.graphics()
+    leftShell.fillStyle(0xfcf9f2, 0.98)
+    leftShell.fillRoundedRect(leftX, leftY, leftW, leftH, 6)
+    leftShell.lineStyle(1.2, InkColor.inkFaint, 0.5)
+    leftShell.strokeRoundedRect(leftX, leftY, leftW, leftH, 6)
+    leftShell.fillStyle(pal.color, 0.94)
+    leftShell.fillRoundedRect(leftX, leftY, leftW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+    dynamicGroup.add(leftShell)
 
-  panel.add(
-    inkText(scene, Math.round(dialogW / 2), 26, `【📜 ${hero.name} · 名将传记试炼】`, {
-      size: 20,
-      color: InkText.cinnabar,
-      bold: true,
-      originX: 0.5
+    // 五维雷达绘图区
+    const rCx = leftX + Math.round(leftW / 2)
+    const rCy = leftY + 124
+    const rMax = 76
+    const radarG = scene.add.graphics()
+
+    const getPentagonPt = (idx: number, ratio: number) => {
+      const ang = -Math.PI / 2 + (idx * Math.PI * 2) / 5
+      return {
+        x: Math.round(rCx + Math.cos(ang) * rMax * ratio),
+        y: Math.round(rCy + Math.sin(ang) * rMax * ratio)
+      }
+    }
+
+    // 三层同心五边形网格
+    ;[0.33, 0.66, 1].forEach((ring) => {
+      radarG.lineStyle(ring === 1 ? 1.2 : 0.8, InkColor.inkFaint, ring === 1 ? 0.42 : 0.22)
+      radarG.beginPath()
+      for (let i = 0; i < 5; i++) {
+        const p = getPentagonPt(i, ring)
+        if (i === 0) radarG.moveTo(p.x, p.y)
+        else radarG.lineTo(p.x, p.y)
+      }
+      radarG.closePath()
+      radarG.strokePath()
     })
-  )
-  panel.add(
-    inkText(
-      scene,
-      Math.round(dialogW / 2),
-      50,
-      '达成名将实战传记壮举即可领取专属将魂（共 4 块，保底点亮 2★【同源槽】与 3★【本命特质】）',
-      {
-        size: 12,
-        color: InkText.wash,
-        originX: 0.5
-      }
-    )
-  )
 
-  const trials = BIO_TRIALS_MAP[hero.id] || BIO_TRIALS_MAP.hero_guanyu
-  let rowY = 98
-  for (const t of trials) {
-    const claimed = ctx.claimedBioTrials.has(t.id)
-    const currentRowY = rowY
-    const rowBg = scene.add.rectangle(
-      Math.round(dialogW / 2),
-      currentRowY,
-      dialogW - 44,
-      58,
-      InkColor.paperDeep,
-      0.75
-    )
-    rowBg.setStrokeStyle(1, claimed ? 0x5f7a4a : InkColor.cinnabar)
-    panel.add(rowBg)
+    // 5 条坐标轴线
+    for (let i = 0; i < 5; i++) {
+      const p = getPentagonPt(i, 1)
+      const isSel = i === selectedIdx
+      radarG.lineStyle(isSel ? 1.8 : 0.8, isSel ? InkColor.cinnabar : InkColor.inkFaint, isSel ? 0.88 : 0.28)
+      radarG.lineBetween(rCx, rCy, p.x, p.y)
+    }
 
-    panel.add(
-      inkText(scene, 36, currentRowY - 11, `${t.title}  （奖励: 💎 ${hero.name}将魂 ×${t.reward}）`, {
-        size: 14,
-        color: InkText.strong,
-        bold: true
-      })
-    )
-    panel.add(
-      inkText(scene, 36, currentRowY + 11, t.desc, {
-        size: 12,
-        color: InkText.wash
-      })
-    )
+    // 初始白板多边形
+    const basePts = statRows.map((r, i) => getPentagonPt(i, Math.max(0.18, r.baseNorm)))
+    radarG.fillStyle(0x7c7466, 0.2)
+    radarG.fillPoints(basePts.map((p) => new Phaser.Geom.Point(p.x, p.y)), true)
+    radarG.lineStyle(1.1, 0x7c7466, 0.55)
+    radarG.strokePoints(basePts.map((p) => new Phaser.Geom.Point(p.x, p.y)), true)
 
-    if (claimed) {
-      panel.add(
-        inkText(scene, dialogW - 88, currentRowY, '✓ 已领取', {
-          size: 13,
-          color: InkText.green,
+    // 当前实战多边形
+    const effPts = statRows.map((r, i) => getPentagonPt(i, Math.max(0.22, r.effNorm)))
+    radarG.fillStyle(pal.color, 0.24)
+    radarG.fillPoints(effPts.map((p) => new Phaser.Geom.Point(p.x, p.y)), true)
+    radarG.lineStyle(2, pal.color, 0.94)
+    radarG.strokePoints(effPts.map((p) => new Phaser.Geom.Point(p.x, p.y)), true)
+
+    // 选中轴发光顶点
+    const selPt = effPts[selectedIdx]
+    radarG.fillStyle(InkColor.cinnabar, 0.25)
+    radarG.fillCircle(selPt.x, selPt.y, 10)
+    radarG.fillStyle(InkColor.cinnabar, 1)
+    radarG.fillCircle(selPt.x, selPt.y, 5)
+    dynamicGroup.add(radarG)
+
+    // 5 轴可点击标签
+    statRows.forEach((r, i) => {
+      const lp = getPentagonPt(i, 1.27)
+      const isSel = i === selectedIdx
+      dynamicGroup.add(
+        inkText(scene, lp.x, lp.y, r.shortName, {
+          size: 12,
+          color: isSel ? InkText.cinnabar : '#1f1b16',
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
       )
-    } else {
-      const claimBtn = createInkButton(scene, dialogW - 88, currentRowY, 100, 30, '领取将魂', {
-        fill: InkColor.cinnabar,
-        hoverFill: 0xb53a32,
-        textColor: '#ffffff',
-        fontSize: 12,
-        onClick: () => {
-          ctx.claimedBioTrials.add(t.id)
-          ctx.addSoulStones(hero.id, t.reward)
-          ctx.autoSave()
-          inkToast(scene, `完成【${t.title}】，获得 ${hero.name}将魂 ×${t.reward}！`)
-          claimBtn.destroy()
-          rowBg.setStrokeStyle(1, 0x5f7a4a)
-          panel.add(
-            inkText(scene, dialogW - 88, currentRowY, '✓ 已领取', {
-              size: 13,
-              color: InkText.green,
-              bold: true,
-              originX: 0.5,
-              originY: 0.5
-            })
-          )
-          ctx.onHeroUpdated(hero.id)
-        }
+      const hit = scene.add.zone(lp.x, lp.y, 44, 24).setInteractive({ useHandCursor: true })
+      hit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        selectedIdx = i
+        renderView()
       })
-      panel.add(claimBtn)
-    }
+      dynamicGroup.add(hit)
+    })
 
-    rowY += 68
+    // 雷达图例
+    const legY = leftY + 232
+    const legG = scene.add.graphics()
+    legG.fillStyle(0x7c7466, 0.6)
+    legG.fillRoundedRect(leftX + 68, legY - 4, 9, 9, 2)
+    legG.fillStyle(pal.color, 0.92)
+    legG.fillRoundedRect(leftX + 166, legY - 4, 9, 9, 2)
+    dynamicGroup.add(legG)
+    dynamicGroup.add(
+      inkText(scene, leftX + 82, legY, '初始面板', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      inkText(scene, leftX + 180, legY, '当前实战', {
+        size: 12,
+        color: pal.hex,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+
+    // 期望秒伤与培养诊断卡
+    const diagY = leftY + 250
+    const diagH = 148
+    const activeRow = statRows[selectedIdx]
+    const dG = scene.add.graphics()
+    dG.fillStyle(0xf6f2e8, 0.98)
+    dG.fillRoundedRect(leftX + 12, diagY, leftW - 24, diagH, 5)
+    dG.lineStyle(1.1, activeRow.accent, 0.5)
+    dG.strokeRoundedRect(leftX + 12, diagY, leftW - 24, diagH, 5)
+    dG.lineStyle(1, InkColor.inkFaint, 0.22)
+    dG.lineBetween(leftX + 24, diagY + 46, leftX + leftW - 24, diagY + 46)
+    dynamicGroup.add(dG)
+
+    dynamicGroup.add(
+      inkText(scene, leftX + 24, diagY + 23, '预期平A秒伤', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    const dpsVal = inkText(scene, leftX + 110, diagY + 23, `${Math.round(effDps)}`, {
+      size: 20,
+      color: InkText.cinnabar,
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    dynamicGroup.add(dpsVal)
+
+    const liftG = scene.add.graphics()
+    const liftT = inkText(
+      scene,
+      leftX + leftW - 24,
+      diagY + 23,
+      dpsLiftPct > 0 ? `+${dpsLiftPct}%` : '白板基准',
+      {
+        size: 12,
+        color: dpsLiftPct > 0 ? '#2c5929' : '#484236',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      }
+    )
+    const lw = Math.round(liftT.width + 12)
+    liftG.fillStyle(dpsLiftPct > 0 ? 0xeaf0e3 : 0xeee8da, 0.96)
+    liftG.fillRoundedRect(leftX + leftW - 18 - lw, diagY + 13, lw, 20, 4)
+    dynamicGroup.add([liftG, liftT])
+
+    dynamicGroup.add(
+      inkText(scene, leftX + 24, diagY + 56, activeRow.advice, {
+        size: 12,
+        color: '#26211b',
+        wrapWidth: leftW - 48,
+        lineSpacing: 3,
+        originX: 0,
+        originY: 0
+      })
+    )
+
+    dynamicGroup.add(
+      createInkButton(
+        scene,
+        Math.round(leftX + leftW / 2),
+        diagY + diagH - 22,
+        leftW - 44,
+        30,
+        activeRow.actionLabel,
+        {
+          fill: InkColor.cinnabar,
+          hoverFill: 0xb2362e,
+          textColor: '#fbf7ee',
+          fontSize: 12,
+          stroke: InkColor.cinnabar,
+          onClick: activeRow.onAction
+        }
+      )
+    )
+
+    // ===== 右侧：五维四源堆叠拆解账本 =====
+    const rightX = 350
+    const rightW = 488
+
+    // 顶部色标图例带
+    const legendBarG = scene.add.graphics()
+    legendBarG.fillStyle(0xf6f2e8, 0.96)
+    legendBarG.fillRoundedRect(rightX, leftY, rightW, 28, 5)
+    legendBarG.lineStyle(1, InkColor.inkFaint, 0.35)
+    legendBarG.strokeRoundedRect(rightX, leftY, rightW, 28, 5)
+    legendBarG.fillStyle(0xa0782f, 0.95)
+    legendBarG.fillRoundedRect(rightX + 12, leftY + 9, 10, 10, 2)
+    legendBarG.fillStyle(0x295b7a, 0.95)
+    legendBarG.fillRoundedRect(rightX + 82, leftY + 9, 10, 10, 2)
+    legendBarG.fillStyle(pal.color, 0.95)
+    legendBarG.fillRoundedRect(rightX + 152, leftY + 9, 10, 10, 2)
+    dynamicGroup.add(legendBarG)
+
+    dynamicGroup.add(
+      inkText(scene, rightX + 26, leftY + 14, '武道化境', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 })
+    )
+    dynamicGroup.add(
+      inkText(scene, rightX + 96, leftY + 14, '兵械神兵', { size: 12, color: '#1d4663', bold: true, originX: 0, originY: 0.5 })
+    )
+    dynamicGroup.add(
+      inkText(scene, rightX + 166, leftY + 14, '五行灵石', { size: 12, color: pal.hex, bold: true, originX: 0, originY: 0.5 })
+    )
+    dynamicGroup.add(
+      inkText(scene, rightX + rightW - 12, leftY + 14, '点击单维联动诊断', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+    )
+
+    const startY = leftY + 36
+    const rowH = 68
+    const rowGap = 8
+
+    statRows.forEach((r, idx) => {
+      const ry = startY + idx * (rowH + rowGap)
+      const isSel = idx === selectedIdx
+
+      const rG = scene.add.graphics()
+      rG.fillStyle(isSel ? 0xfffaf2 : 0xfcf9f2, 0.98)
+      rG.fillRoundedRect(rightX, ry, rightW, rowH, 6)
+      rG.lineStyle(isSel ? 1.6 : 1, isSel ? InkColor.cinnabar : r.accent, isSel ? 0.92 : 0.44)
+      rG.strokeRoundedRect(rightX, ry, rightW, rowH, 6)
+      rG.fillStyle(isSel ? InkColor.cinnabar : r.accent, 0.94)
+      rG.fillRoundedRect(rightX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      dynamicGroup.add(rG)
+
+      // Row 1: 维度名 + 大字终值 + 初始基准 ｜ 右侧上限或对抗标签
+      dynamicGroup.add(
+        inkText(scene, rightX + 16, ry + 21, r.name, {
+          size: 14,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 92, ry + 21, r.finalVal, {
+          size: 17,
+          color: r.hex,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, rightX + 174, ry + 21, r.baseVal, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      if (r.totalPct !== undefined) {
+        const capped = r.totalPct >= 50
+        dynamicGroup.add(
+          inkText(
+            scene,
+            rightX + rightW - 14,
+            ry + 21,
+            capped ? `已封顶 +${r.totalPct}% / +50%` : `局外 +${r.totalPct}% / +50%`,
+            {
+              size: 12,
+              color: capped ? InkText.cinnabar : r.hex,
+              bold: true,
+              originX: 1,
+              originY: 0.5
+            }
+          )
+        )
+      } else if (r.counterTag) {
+        const tg = scene.add.graphics()
+        const tt = inkText(scene, rightX + rightW - 20, ry + 21, r.counterTag, {
+          size: 12,
+          color: r.hex,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        const tw = Math.round(tt.width + 14)
+        tg.fillStyle(0xf4eee4, 0.96)
+        tg.fillRoundedRect(rightX + rightW - 13 - tw, ry + 11, tw, 20, 4)
+        dynamicGroup.add([tg, tt])
+      }
+
+      // Row 2: 左侧堆叠贡献条 + 右侧精炼来源胶囊
+      const barX = rightX + 16
+      const barY = ry + 45
+      const barW = 194
+      const barH = 9
+      const barG = scene.add.graphics()
+      barG.fillStyle(0xe6dfd0, 0.95)
+      barG.fillRoundedRect(barX, barY, barW, barH, 4)
+
+      const scaleDenom = r.totalPct !== undefined ? 50 : Math.max(30, r.equipPct + r.gemPct + 10)
+      let segCur = barX
+      const segments = [
+        { val: r.wudaoPct, color: 0xa0782f },
+        { val: r.equipPct, color: 0x295b7a },
+        { val: r.gemPct, color: pal.color }
+      ]
+      segments.forEach((seg) => {
+        if (seg.val <= 0) return
+        const remain = barX + barW - segCur
+        if (remain <= 0) return
+        const sw = Math.min(remain, Math.max(5, Math.round((seg.val / scaleDenom) * barW)))
+        barG.fillStyle(seg.color, 0.95)
+        barG.fillRoundedRect(segCur, barY, sw, barH, segCur === barX ? 4 : 2)
+        segCur += sw
+      })
+
+      if (r.totalPct !== undefined) {
+        // 50% 封顶红线刻标
+        barG.lineStyle(1.6, InkColor.cinnabar, 0.85)
+        barG.lineBetween(barX + barW - 1, barY - 2, barX + barW - 1, barY + barH + 2)
+      }
+      dynamicGroup.add(barG)
+
+      // 右侧来源胶囊
+      let chipX = barX + barW + 14
+      r.sources.forEach((src) => {
+        const isZero = src.endsWith('+0%') || src.endsWith('+0px')
+        const cg = scene.add.graphics()
+        const ct = inkText(scene, chipX + 6, barY + 4, src, {
+          size: 12,
+          color: isZero ? '#484236' : '#1f1b16',
+          bold: !isZero,
+          originX: 0,
+          originY: 0.5
+        })
+        const cw = Math.round(ct.width + 12)
+        if (chipX + cw > rightX + rightW - 8) {
+          ct.destroy()
+          cg.destroy()
+          return
+        }
+        cg.fillStyle(isZero ? 0xf2ede2 : 0xf4ecd8, 0.96)
+        cg.fillRoundedRect(chipX, barY - 5, cw, 18, 3)
+        dynamicGroup.add([cg, ct])
+        chipX += cw + 5
+      })
+
+      const hit = scene.add
+        .zone(Math.round(rightX + rightW / 2), Math.round(ry + rowH / 2), rightW, rowH)
+        .setInteractive({ useHandCursor: true })
+      hit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        selectedIdx = idx
+        renderView()
+      })
+      dynamicGroup.add(hit)
+    })
+
+    // 底部四乘区公式铁律 + 关闭钮
+    dynamicGroup.add(
+      inkText(
+        scene,
+        22,
+        dialogH - 24,
+        '◆ 四独立乘区铁律：最终伤害 = 基础 × (1+攻击区) × (1+增伤区) × (1+易伤区) × (1+暴伤区)',
+        { size: 12, color: '#484236', bold: true, originX: 0, originY: 0.5 }
+      )
+    )
+    dynamicGroup.add(
+      createInkButton(scene, dialogW - 78, dialogH - 24, 112, 30, '关闭体检', {
+        fill: 0xf1ece0,
+        hoverFill: 0xfcf9f2,
+        textColor: '#1f1b16',
+        fontSize: 13,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
+      })
+    )
   }
 
-  const closeBtn = createInkButton(scene, Math.round(dialogW / 2), dialogH - 26, 100, 30, '关闭卷轴', {
-    fill: InkColor.paperDeep,
-    hoverFill: InkColor.paper,
-    textColor: InkText.ink,
-    fontSize: 13,
-    onClick: closeAll
-  })
-  panel.add(closeBtn)
+  renderView()
+}
+
+/**
+ * 名将传记试炼独立入口（向后兼容：直接打开北斗命盘并切至开阳列传视图）
+ */
+export function showBiographyTrialDialog(ctx: HeroDialogContext, hero: Hero): void {
+  showStarDestinyDetailDialog(ctx, hero, 5)
 }

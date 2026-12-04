@@ -5,18 +5,15 @@ import {
   InkText,
   inkText,
   createInkButton,
-  InkDepth
+  InkDepth,
+  pushInkModal,
+  popInkModal
 } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
-import {
-  ensureWuxingDiagramTexture
-} from '@/rendering/WuxingDiagramRenderer'
 import {
   MechanicsTab,
   MECHANICS_TABS,
   ELEMENT_STATUS_LIST,
-  DAMAGE_FORMULA_GUIDE,
-  DAMAGE_FORMULA_STEPS,
   DAMAGE_PIPELINE_CARDS,
   WUXING_PALETTE,
   getElementMechanicsDetail,
@@ -27,9 +24,7 @@ import { InteractiveWuxingDiagram } from '@/ui/InteractiveWuxingDiagram'
 /**
  * 【乾坤经纬】底层机制速查弹窗
  * 可在战斗中直接呼出（自动拦截交互，查阅后一键闭卷返回），也可在独立场景复用。
- * 包含双主翼选项卡：
- * 1. 【五行相生】(wuxing)：纯粹五行状态与双向相生连锁体系（左矢量图 + 右综合/聚焦卡片）
- * 2. 【乾坤算法】(damage)：四乘区端到端总公式 + 7 步细化结算与面板映射 + 属性对冲机制 + 底层铁律
+ * 全量严格遵循 >= 12px 整数字号、高对比焦墨色板、自动折行与防碰撞约束。
  */
 export class MechanicsModal extends Phaser.GameObjects.Container {
   private currentTab: MechanicsTab = 'wuxing'
@@ -39,10 +34,12 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   private tabButtons: Phaser.GameObjects.Container[] = []
   private contentContainer!: Phaser.GameObjects.Container
   private escKey?: Phaser.Input.Keyboard.Key
+  private isClosing: boolean = false
+  private modalTracked: boolean = false
 
-  private readonly panelW = 960
-  private readonly panelH = 620
-  private readonly contentW = 908
+  private readonly panelW = 1060
+  private readonly panelH = 656
+  private readonly contentW = 1012
 
   constructor(
     scene: Phaser.Scene,
@@ -54,17 +51,24 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
     const height = scene.cameras.main.height
 
     super(scene, 0, 0)
-    ensureWuxingDiagramTexture(scene)
     this.currentTab = initialTab === 'damage' ? 'damage' : 'wuxing'
     this.onCloseCallback = onClose
     this.onOpenSceneCallback = onOpenScene
-    this.setDepth(InkDepth.popup + 10)
+    pushInkModal()
+    this.modalTracked = true
+    this.setDepth(InkDepth.popup + 14)
 
-    // 1. 半透明水墨宣纸遮罩
+    // 1. 半透明水墨宣纸遮罩（拦截点击透传）
     const overlay = scene.add.rectangle(0, 0, width, height, 0x141210, 0.78)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
-    overlay.on('pointerdown', () => this.close())
+    overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+      this.close()
+    })
+    overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
     this.add(overlay)
 
     // 2. 卷轴面板底衬
@@ -141,8 +145,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
    * 卷首标题
    */
   private createHeader(x: number, y: number): void {
-    const seal = this.scene.add.rectangle(x - 140, y, 24, 24, InkColor.cinnabar)
-    const sealTxt = inkText(this.scene, x - 140, y, '理', {
+    const seal = this.scene.add.rectangle(x - 230, y, 24, 24, InkColor.cinnabar)
+    const sealTxt = inkText(this.scene, x - 230, y, '理', {
       size: 13,
       color: '#fdfbf7',
       bold: true,
@@ -150,7 +154,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       originY: 0.5
     })
 
-    const titleTxt = inkText(this.scene, x - 118, y, '乾坤经纬 · 战法真诠', {
+    const titleTxt = inkText(this.scene, x - 208, y, '乾坤经纬 · 战法真诠', {
       size: 21,
       color: InkText.strong,
       bold: true,
@@ -158,9 +162,10 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       originY: 0.5
     })
 
-    const subTxt = inkText(this.scene, x + 100, y + 1, '相生连锁 · 四乘区算法 · 7步结算面板映射', {
-      size: 11,
+    const subTxt = inkText(this.scene, Math.round(x - 208 + titleTxt.width + 16), y + 1, '相生连锁 · 四乘区算法 · 面板映射', {
+      size: 12,
       color: InkText.faint,
+      bold: true,
       originX: 0,
       originY: 0.5
     })
@@ -172,8 +177,8 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
    * 水墨 Tab 切换器（【五行相生】与【乾坤算法】）
    */
   private createTabs(x: number, y: number): void {
-    const tabW = 260
-    const gap = 20
+    const tabW = 360
+    const gap = 24
     const totalW = tabW * MECHANICS_TABS.length + gap * (MECHANICS_TABS.length - 1)
     const startX = x - totalW / 2 + tabW / 2
 
@@ -198,31 +203,33 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
         // 徽标小方印
         bg.fillStyle(isSelected ? InkColor.cinnabar : InkColor.ink, isSelected ? 0.95 : 0.35)
-        bg.fillRoundedRect(-tabW / 2 + 8, -8, 16, 16, 2)
+        bg.fillRoundedRect(-tabW / 2 + 8, -9, 18, 18, 2)
       }
 
       renderTab()
 
-      const sealChar = inkText(this.scene, -tabW / 2 + 16, 0, tabDef.seal, {
-        size: 10,
+      const sealChar = inkText(this.scene, -tabW / 2 + 17, 0, tabDef.seal, {
+        size: 12,
         color: '#ffffff',
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
 
-      const titleTxt = inkText(this.scene, -tabW / 2 + 32, -1, tabDef.title, {
-        size: 13,
+      const titleTxt = inkText(this.scene, -tabW / 2 + 34, 0, tabDef.title, {
+        size: 14,
         color: this.currentTab === tabDef.key ? InkText.cinnabar : InkText.strong,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      const subTxt = inkText(this.scene, -tabW / 2 + 96, 0, tabDef.subtitle, {
-        size: 9,
+      const shortSub = tabDef.key === 'wuxing' ? '五大状态 · 双向相生' : '四独立乘区 · 抗暴护甲'
+      const subTxt = inkText(this.scene, tabW / 2 - 12, 0, shortSub, {
+        size: 12,
         color: InkText.faint,
-        originX: 0,
+        bold: true,
+        originX: 1,
         originY: 0.5
       })
 
@@ -230,7 +237,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
 
       // 交互
       const hitArea = new Phaser.Geom.Rectangle(-tabW / 2, -16, tabW, 32)
-      bg.setInteractive(hitArea, Phaser.Geom.Rectangle.Contains)
+      bg.setInteractive({ hitArea, hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true })
       bg.on('pointerover', () => {
         if (this.currentTab !== tabDef.key) {
           bg.lineStyle(1.4, InkColor.cinnabar, 0.7)
@@ -257,7 +264,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
   }
 
   private refreshTabs(): void {
-    const tabW = 260
+    const tabW = 360
     this.tabButtons.forEach((btn, index) => {
       const tabDef = MECHANICS_TABS[index]
       if (!tabDef) return
@@ -276,7 +283,7 @@ export class MechanicsModal extends Phaser.GameObjects.Container {
       bg.strokeRoundedRect(-tabW / 2, -16, tabW, 32, 4)
 
       bg.fillStyle(isSelected ? InkColor.cinnabar : InkColor.ink, isSelected ? 0.95 : 0.35)
-      bg.fillRoundedRect(-tabW / 2 + 8, -8, 16, 16, 2)
+      bg.fillRoundedRect(-tabW / 2 + 8, -9, 18, 18, 2)
 
       titleTxt.setColor(isSelected ? InkText.cinnabar : InkText.strong)
     })

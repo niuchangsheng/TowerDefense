@@ -1,71 +1,112 @@
 import Phaser from 'phaser'
 import { HeroBattleStatEntry, WuXing } from '@/types'
-import { InkColor, InkText, INK_WUXING, inkText } from './InkTheme'
+import { WUXING_PALETTE } from '@/data/mechanics'
+import { InkColor, InkText, inkText } from './InkTheme'
 
 /**
- * 局内右上角可折叠微型【战功榜】（实时透视直伤 vs 五行相生反应伤害占比与协同次数）
+ * 局内可折叠微型【战功录】（V3 宋明水墨版 · 与结算页战功榜色系/双色条完全同构）
+ * 实时透视直伤（深墨）vs 五行相生反应伤害（矿物五行色）占比与协同次数
  */
 export class BattleDamageStatsPanel {
   private scene: Phaser.Scene
   private rootContainer: Phaser.GameObjects.Container
   private bodyContainer: Phaser.GameObjects.Container
-  private toggleBtnBg: Phaser.GameObjects.Rectangle
+  private toggleBtnGfx: Phaser.GameObjects.Graphics
   private toggleBtnText: Phaser.GameObjects.Text
   private isExpanded: boolean = false
+  private isHovered: boolean = false
   private lastRefreshMs: number = 0
-  private lastSignature: string = ''
+  private lastSignature: string = '__init__'
+  private lastStats: HeroBattleStatEntry[] = []
 
-  private static readonly PANEL_W = 236
+  private readonly btnX: number
+  private static readonly BTN_W = 98
+  private static readonly BTN_H = 28
+  private static readonly PANEL_W = 248
   private static readonly ROW_H = 38
 
   constructor(scene: Phaser.Scene, x: number, y: number, align: 'left' | 'right' = 'left') {
     this.scene = scene
     this.rootContainer = scene.add.container(Math.round(x), Math.round(y))
-    this.rootContainer.setDepth(28)
+    this.rootContainer.setDepth(42)
 
-    // 顶部折叠切换按钮（支持左对齐或右对齐于 x, y）
-    const btnW = 96
-    const btnH = 26
-    const btnCenterX = align === 'left' ? btnW / 2 : -btnW / 2
-    this.toggleBtnBg = scene.add.rectangle(btnCenterX, btnH / 2, btnW, btnH, InkColor.paperPanel, 0.92)
-    this.toggleBtnBg.setStrokeStyle(1.2, InkColor.ink, 0.7)
-    this.toggleBtnBg.setInteractive({ useHandCursor: true })
+    const btnW = BattleDamageStatsPanel.BTN_W
+    const btnH = BattleDamageStatsPanel.BTN_H
+    this.btnX = align === 'left' ? 0 : -btnW
+    const btnCenterX = Math.round(this.btnX + btnW / 2)
 
-    this.toggleBtnText = inkText(scene, btnCenterX, btnH / 2, '战功录 ▸', {
+    this.toggleBtnGfx = scene.add.graphics()
+    this.redrawToggleButton()
+
+    this.toggleBtnText = inkText(scene, btnCenterX + 2, Math.round(btnH / 2), '战功录 ▸', {
       size: 12,
-      color: InkText.strong,
+      color: '#1f1b16',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
 
-    this.toggleBtnBg.on('pointerover', () => {
-      this.toggleBtnBg.setFillStyle(InkColor.paperDeep, 0.98)
-    })
-    this.toggleBtnBg.on('pointerout', () => {
-      this.toggleBtnBg.setFillStyle(InkColor.paperPanel, 0.94)
-    })
-    this.toggleBtnBg.on('pointerdown', (
-      _p: Phaser.Input.Pointer,
-      _lx: number,
-      _ly: number,
-      event: Phaser.Types.Input.EventData
-    ) => {
-      event.stopPropagation()
-      this.toggle()
-    })
+    const hit = scene.add
+      .zone(btnCenterX, Math.round(btnH / 2), btnW, btnH)
+      .setInteractive({ useHandCursor: true })
 
-    this.bodyContainer = scene.add.container(align === 'left' ? 0 : -BattleDamageStatsPanel.PANEL_W, btnH + 6)
+    hit.on('pointerover', () => {
+      this.isHovered = true
+      this.redrawToggleButton()
+    })
+    hit.on('pointerout', () => {
+      this.isHovered = false
+      this.redrawToggleButton()
+    })
+    hit.on(
+      'pointerdown',
+      (
+        _p: Phaser.Input.Pointer,
+        _lx: number,
+        _ly: number,
+        event: Phaser.Types.Input.EventData
+      ) => {
+        event.stopPropagation()
+        this.toggle()
+      }
+    )
+
+    this.bodyContainer = scene.add.container(
+      align === 'left' ? 0 : -BattleDamageStatsPanel.PANEL_W,
+      btnH + 6
+    )
     this.bodyContainer.setVisible(false)
 
-    this.rootContainer.add([this.toggleBtnBg, this.toggleBtnText, this.bodyContainer])
+    this.rootContainer.add([this.toggleBtnGfx, this.toggleBtnText, hit, this.bodyContainer])
+  }
+
+  private redrawToggleButton(): void {
+    const g = this.toggleBtnGfx
+    const w = BattleDamageStatsPanel.BTN_W
+    const h = BattleDamageStatsPanel.BTN_H
+    g.clear()
+    g.fillStyle(this.isHovered ? 0xf3ece0 : 0xfcf9f2, 0.97)
+    g.fillRoundedRect(this.btnX, 0, w, h, 5)
+    g.lineStyle(
+      1.2,
+      this.isExpanded || this.isHovered ? InkColor.cinnabar : InkColor.inkFaint,
+      this.isExpanded || this.isHovered ? 0.85 : 0.65
+    )
+    g.strokeRoundedRect(this.btnX, 0, w, h, 5)
+    g.fillStyle(this.isExpanded ? InkColor.cinnabar : InkColor.inkStrong, 0.94)
+    g.fillRoundedRect(this.btnX, 0, 3.5, h, { tl: 5, bl: 5, tr: 0, br: 0 })
   }
 
   public toggle(): void {
     this.isExpanded = !this.isExpanded
     this.toggleBtnText.setText(this.isExpanded ? '战功录 ▾' : '战功录 ▸')
+    this.toggleBtnText.setColor(this.isExpanded ? InkText.cinnabar : '#1f1b16')
+    this.redrawToggleButton()
     this.bodyContainer.setVisible(this.isExpanded)
-    this.lastSignature = ''
+    this.lastSignature = '__dirty__'
+    if (this.isExpanded) {
+      this.renderBody(this.lastStats)
+    }
   }
 
   public setExpanded(expanded: boolean): void {
@@ -83,15 +124,22 @@ export class BattleDamageStatsPanel {
    * 随帧轻量更新（内部自带 350ms 节流与脏检查）
    */
   public update(stats: HeroBattleStatEntry[], force: boolean = false): void {
+    this.lastStats = stats
     if (!this.isExpanded && !force) return
 
     const now = this.scene.time?.now ?? Date.now()
     if (!force && now - this.lastRefreshMs < 350) return
     this.lastRefreshMs = now
 
-    const sig = stats
-      .map(s => `${s.heroId}:${s.directDamage}:${s.reactionDamage}:${s.reactionCount}:${s.aegisBrokenGrids}`)
-      .join('|')
+    const sig =
+      stats.length === 0
+        ? '__empty__'
+        : stats
+            .map(
+              (s) =>
+                `${s.heroId}:${s.directDamage}:${s.reactionDamage}:${s.reactionCount}:${s.aegisBrokenGrids}`
+            )
+            .join('|')
     if (!force && sig === this.lastSignature) return
     this.lastSignature = sig
 
@@ -103,29 +151,64 @@ export class BattleDamageStatsPanel {
 
     const W = BattleDamageStatsPanel.PANEL_W
     const rowCount = Math.max(1, stats.length)
-    const H = 34 + rowCount * BattleDamageStatsPanel.ROW_H + 8
+    const H = 36 + rowCount * BattleDamageStatsPanel.ROW_H + 8
+
+    // 拦截点击透传，防止误触战功录背后的武将或格子
+    const blocker = this.scene.add
+      .rectangle(W / 2, H / 2, W, H, 0x000000, 0.001)
+      .setInteractive()
+    blocker.on(
+      'pointerdown',
+      (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+        ev?.stopPropagation?.()
+      }
+    )
+    blocker.on(
+      'pointerup',
+      (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+        ev?.stopPropagation?.()
+      }
+    )
+    this.bodyContainer.add(blocker)
 
     const bg = this.scene.add.graphics()
-    bg.fillStyle(InkColor.paperPanel, 0.94)
+    bg.fillStyle(0xfcf9f2, 0.94)
     bg.fillRoundedRect(0, 0, W, H, 6)
-    bg.lineStyle(1.2, InkColor.ink, 0.7)
+    bg.lineStyle(1.2, InkColor.inkFaint, 0.62)
     bg.strokeRoundedRect(0, 0, W, H, 6)
+    bg.fillStyle(InkColor.cinnabar, 0.94)
+    bg.fillRoundedRect(0, 0, W, 3, { tl: 6, tr: 6, bl: 0, br: 0 })
+
+    // 顶部双色图例（与结算页一致）
+    bg.fillStyle(InkColor.inkStrong, 0.92)
+    bg.fillRoundedRect(12, 12, 9, 9, 2)
+    bg.fillStyle(InkColor.cinnabar, 0.92)
+    bg.fillRoundedRect(64, 12, 9, 9, 2)
+    bg.lineStyle(1, InkColor.inkFaint, 0.22)
+    bg.lineBetween(10, 30, W - 10, 30)
     this.bodyContainer.add(bg)
 
-    // 顶部图例说明：墨=直伤 / 彩=相生 (80/20共鸣拆算)
-    const header = inkText(this.scene, 10, 14, '直伤(墨) + 相生共鸣(五行色)', {
+    const legDirect = inkText(this.scene, 25, 16, '直伤', {
       size: 12,
-      color: InkText.faint,
+      color: '#484236',
       bold: true,
       originX: 0,
       originY: 0.5
     })
-    this.bodyContainer.add(header)
+    const legRx = inkText(this.scene, 77, 16, '相生共鸣', {
+      size: 12,
+      color: '#484236',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    this.bodyContainer.add([legDirect, legRx])
 
     if (stats.length === 0) {
-      const emptyTxt = inkText(this.scene, W / 2, 46, '尚未派遣武将出阵', {
+      const emptyTxt = inkText(this.scene, Math.round(W / 2), 52, '尚未派遣武将出阵', {
         size: 12,
-        color: InkText.faint,
+        color: '#484236',
+        bold: true,
         originX: 0.5,
         originY: 0.5
       })
@@ -136,71 +219,119 @@ export class BattleDamageStatsPanel {
     const teamTotal = Math.max(1, stats.reduce((sum, s) => sum + s.totalDamage, 0))
 
     stats.forEach((entry, idx) => {
-      const ry = 30 + idx * BattleDamageStatsPanel.ROW_H
-      const wxStyle = INK_WUXING[(entry.wuXing as WuXing) || 'wood'] || INK_WUXING.wood
-      const sharePct = entry.totalDamage > 0 ? Math.round((entry.totalDamage / teamTotal) * 100) : 0
+      const ry = 36 + idx * BattleDamageStatsPanel.ROW_H
+      const pal = WUXING_PALETTE[(entry.wuXing as WuXing) || 'wood'] || WUXING_PALETTE.wood
+      const sharePct =
+        entry.totalDamage > 0 ? Math.round((entry.totalDamage / teamTotal) * 100) : 0
       const isMvp = idx === 0 && entry.totalDamage > 0
 
       // 1. 魁首朱砂小印或序号
-      const prefix = isMvp ? '【魁】' : `${idx + 1}.`
-      const nameTxt = inkText(
-        this.scene,
-        10,
-        ry + 8,
-        `${prefix}${entry.heroName}  相生×${entry.reactionCount}`,
-        {
+      const rowG = this.scene.add.graphics()
+      this.bodyContainer.add(rowG)
+
+      let nameX = 12
+      if (isMvp) {
+        rowG.fillStyle(InkColor.cinnabar, 0.96)
+        rowG.fillRoundedRect(12, ry + 1, 18, 18, 3)
+        const mvpChar = inkText(this.scene, 21, ry + 10, '魁', {
           size: 12,
-          color: isMvp ? InkText.cinnabar : InkText.strong,
+          color: '#fbf7ee',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        this.bodyContainer.add(mvpChar)
+        nameX = 35
+      } else {
+        const rankTxt = inkText(this.scene, 12, ry + 10, `${idx + 1}.`, {
+          size: 12,
+          color: '#484236',
           bold: true,
           originX: 0,
           originY: 0.5
-        }
-      )
+        })
+        this.bodyContainer.add(rankTxt)
+        nameX = 28
+      }
+
+      const nameTxt = inkText(this.scene, nameX, ry + 10, entry.heroName, {
+        size: 12,
+        color: isMvp ? InkText.cinnabar : '#1f1b16',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      this.bodyContainer.add(nameTxt)
+
+      if (entry.reactionCount > 0) {
+        const rxTxt = inkText(
+          this.scene,
+          Math.round(nameX + nameTxt.width + 6),
+          ry + 10,
+          `×${entry.reactionCount}`,
+          {
+            size: 12,
+            color: pal.hex,
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          }
+        )
+        this.bodyContainer.add(rxTxt)
+      }
 
       const valTxt = inkText(
         this.scene,
-        W - 10,
-        ry + 8,
+        W - 12,
+        ry + 10,
         `${this.formatNum(entry.totalDamage)} (${sharePct}%)`,
         {
           size: 12,
-          color: InkText.ink,
+          color: '#1f1b16',
           bold: true,
           originX: 1,
           originY: 0.5
         }
       )
-      this.bodyContainer.add([nameTxt, valTxt])
+      this.bodyContainer.add(valTxt)
 
-      // 2. 双色进度条（左段浓墨 = 直伤，右段本命五行色 = 相生反应伤害）
-      const barX = 10
-      const barY = ry + 20
-      const barW = W - 20
+      // 2. 圆角双色进度条（左段浓墨 = 直伤，右段本命五行矿物色 = 相生反应伤害）
+      const barX = 12
+      const barY = ry + 24
+      const barW = W - 24
       const barH = 7
 
-      const barGfx = this.scene.add.graphics()
-      barGfx.fillStyle(InkColor.paperDeep, 0.9)
-      barGfx.fillRoundedRect(barX, barY, barW, barH, 3)
+      rowG.fillStyle(0xe7e0d0, 0.95)
+      rowG.fillRoundedRect(barX, barY, barW, barH, 3.5)
 
       if (entry.totalDamage > 0) {
         const totalRatio = Math.min(1, entry.totalDamage / teamTotal)
-        const fillW = Math.max(6, Math.round(barW * totalRatio))
+        const fillW = Math.max(7, Math.round(barW * totalRatio))
         const directRatio = entry.directDamage / entry.totalDamage
         const directW = Math.round(fillW * directRatio)
         const rxW = Math.max(0, fillW - directW)
 
         if (directW > 0) {
-          barGfx.fillStyle(InkColor.ink, 0.85)
-          barGfx.fillRect(barX, barY, directW, barH)
+          rowG.fillStyle(InkColor.inkStrong, 0.88)
+          rowG.fillRoundedRect(
+            barX,
+            barY,
+            directW,
+            barH,
+            rxW > 0 ? { tl: 3.5, bl: 3.5, tr: 0, br: 0 } : 3.5
+          )
         }
         if (rxW > 0) {
-          barGfx.fillStyle(wxStyle.border, 0.95)
-          barGfx.fillRect(barX + directW, barY, rxW, barH)
+          rowG.fillStyle(pal.color, 0.96)
+          rowG.fillRoundedRect(
+            barX + directW,
+            barY,
+            rxW,
+            barH,
+            directW > 0 ? { tl: 0, bl: 0, tr: 3.5, br: 3.5 } : 3.5
+          )
         }
       }
-      barGfx.lineStyle(0.8, InkColor.inkFaint, 0.5)
-      barGfx.strokeRoundedRect(barX, barY, barW, barH, 3)
-      this.bodyContainer.add(barGfx)
     })
   }
 

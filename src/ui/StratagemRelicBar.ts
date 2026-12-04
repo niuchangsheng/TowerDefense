@@ -96,7 +96,7 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
     }
     scene.input.on('wheel', this.wheelHandler)
 
-    this.setDepth(35)
+    this.setDepth(41)
     scene.add.existing(this)
     this.drawFrame()
     this.refresh(false)
@@ -171,7 +171,7 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
 
     const critDmgPct = Math.round(mgr.getCritDamageBonus() * 100)
     if (critDmgPct !== 0) {
-      items.push({ shortLabel: '伤', fullLabel: '暴击伤害', valueText: `+${critDmgPct}%`, color: '#a06b1e' })
+      items.push({ shortLabel: '伤', fullLabel: '暴击伤害', valueText: `+${critDmgPct}%`, color: InkText.goldDark })
     }
 
     const spdPct = Math.round(mgr.getAttackSpeedBonus() * 100)
@@ -186,7 +186,7 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
 
     const costPct = Math.round((mgr.getCostGainMultiplier() - 1) * 100)
     if (costPct !== 0) {
-      items.push({ shortLabel: '粮', fullLabel: '军费获取', valueText: `+${costPct}%`, color: '#5f7a4a' })
+      items.push({ shortLabel: '粮', fullLabel: '军费获取', valueText: `+${costPct}%`, color: InkText.greenDark })
     }
 
     const baseHpBonus = mgr
@@ -198,11 +198,12 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
 
     const oxStacks = mgr.getWoodenOxRerollStacks()
     if (oxStacks > 0) {
+      // 攻击/攻速加成已汇入上述两项；此处仅提示已触发换牌层数，避免重复计入与文字重叠
       items.push({
         shortLabel: '牛',
-        fullLabel: '木牛流马换牌增伤',
-        valueText: `+${oxStacks * 3}%`,
-        color: '#875714'
+        fullLabel: '木牛换牌层数',
+        valueText: `${oxStacks}层`,
+        color: InkText.goldDark
       })
     }
 
@@ -523,12 +524,17 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
     const children: Phaser.GameObjects.GameObject[] = [bg, glyph]
 
     if (count > 1) {
+      const countStr = `${count}`
+      const badgeW = countStr.length >= 2 ? Math.max(18, countStr.length * 7 + 5) : 14
+      const badgeH = 14
+      const bx = 14 - badgeW
+      const by = 1
       const stackBg = this.scene.add.graphics()
-      stackBg.fillStyle(0x241e18, 0.94)
-      stackBg.fillRoundedRect(1, 1, 13, 13, 3)
+      stackBg.fillStyle(0x241e18, 0.96)
+      stackBg.fillRoundedRect(bx, by, badgeW, badgeH, 3)
       stackBg.lineStyle(0.8, 0xd4af37, 0.9)
-      stackBg.strokeRoundedRect(1, 1, 13, 13, 3)
-      const stackTxt = inkText(this.scene, 7.5, 7.5, `${count}`, {
+      stackBg.strokeRoundedRect(bx, by, badgeW, badgeH, 3)
+      const stackTxt = inkText(this.scene, bx + badgeW / 2, by + badgeH / 2, countStr, {
         size: 12,
         color: '#fdfbf7',
         bold: true,
@@ -585,7 +591,7 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
     const cardX = Math.max(12, Math.min(viewW - cardW - 12, Math.round(anchorX - cardW / 2)))
 
     const tip = this.scene.add.container(cardX, 0)
-    tip.setDepth(46)
+    tip.setDepth(52)
 
     const bgGfx = this.scene.add.graphics()
     tip.add(bgGfx)
@@ -743,7 +749,7 @@ export class StratagemRelicBar extends Phaser.GameObjects.Container {
     const cardX = Math.max(12, Math.min(viewW - cardW - 12, Math.round(anchorX - 42)))
 
     const tip = this.scene.add.container(cardX, 0)
-    tip.setDepth(46)
+    tip.setDepth(52)
 
     const bgGfx = this.scene.add.graphics()
     tip.add(bgGfx)

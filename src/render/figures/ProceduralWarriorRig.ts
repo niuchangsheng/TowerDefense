@@ -57,6 +57,8 @@ export class ProceduralWarriorRig {
   private elapsedSec = 0
   private attackProgress = 0
   private hitFlashSec = 0
+  private hitRecoilSec = 0
+  private opacity = 1
   private facing = 1
   private style: ArchetypeStyle
 
@@ -98,12 +100,18 @@ export class ProceduralWarriorRig {
 
   public triggerHitFlash(durationSec = 0.14): void {
     this.hitFlashSec = durationSec
+    this.hitRecoilSec = 0.12
+  }
+
+  public setOpacity(alpha: number): void {
+    this.opacity = Math.max(0.25, Math.min(1, alpha))
   }
 
   public update(deltaMs: number): void {
     const dt = deltaMs * 0.001
     this.elapsedSec += dt
     if (this.hitFlashSec > 0) this.hitFlashSec = Math.max(0, this.hitFlashSec - dt)
+    if (this.hitRecoilSec > 0) this.hitRecoilSec = Math.max(0, this.hitRecoilSec - dt)
     if (this.state === 'attack') {
       this.attackProgress += dt / 0.42
       if (this.attackProgress >= 1) {
@@ -122,10 +130,15 @@ export class ProceduralWarriorRig {
     const s = this.scale * this.style.baseScale
     const f = this.facing
     const t = this.elapsedSec
+    const a = this.opacity
     const breath = Math.sin(t * 3.2) * 2.2
     const walkCycle = this.state === 'walk' ? t * 8.5 : 0
     const walkBob = this.state === 'walk' ? Math.abs(Math.sin(walkCycle)) * 5 : 0
     const isFlash = this.hitFlashSec > 0
+    const recoilT = this.hitRecoilSec > 0 ? this.hitRecoilSec / 0.12 : 0
+    const recoilShift = recoilT > 0 ? -Math.sin(recoilT * Math.PI) * 9 : 0
+    const squashX = 1 + recoilT * 0.14
+    const squashY = 1 - recoilT * 0.10
 
     let atkLunge = 0
     let armLift = 0
@@ -142,113 +155,185 @@ export class ProceduralWarriorRig {
       }
     }
 
-    const ox = Math.round(this.x + atkLunge * s * f)
+    const ox = Math.round(this.x + (atkLunge + recoilShift) * s * f)
     const oy = Math.round(this.y - walkBob * s)
-    const px = (lx: number): number => ox + lx * s * f
-    const py = (ly: number): number => oy + ly * s
+    const px = (lx: number): number => ox + lx * s * squashX * f
+    const py = (ly: number): number => oy + ly * s * squashY
 
     // 地面淡墨投影
-    g.fillStyle(0x26201a, 0.2)
+    g.fillStyle(0x26201a, 0.22 * a)
     g.fillEllipse(ox, this.y + 4 * s, 74 * s, 20 * s)
 
     // Layer 1: 飘动披风
     if (this.style.cape !== null) {
       const wave = Math.sin(t * 4.2) * 8
-      g.fillStyle(this.style.cape, 0.96)
-      g.fillTriangle(px(-12), py(-92 + breath), px(-52 + wave), py(-10), px(-8), py(-14))
-      g.lineStyle(Math.max(1.1, 2.0 * s), 0x1a1714, 0.85)
-      g.lineBetween(px(-12), py(-92 + breath), px(-52 + wave), py(-10))
-      g.lineStyle(Math.max(1, 1.8 * s), this.style.trim, 0.9)
-      g.lineBetween(px(-50 + wave), py(-11), px(-10), py(-14))
+      g.fillStyle(isFlash ? 0xfaf6ee : this.style.cape, 0.96 * a)
+      g.fillTriangle(px(-12), py(-92 + breath), px(-54 + wave), py(-10), px(-8), py(-14))
+      g.lineStyle(Math.max(1.1, 2.0 * s), 0x1a1714, 0.85 * a)
+      g.lineBetween(px(-12), py(-92 + breath), px(-54 + wave), py(-10))
+      g.lineStyle(Math.max(1, 1.8 * s), this.style.trim, 0.9 * a)
+      g.lineBetween(px(-52 + wave), py(-11), px(-10), py(-14))
     }
 
     // Layer 2: 双腿迈步与战靴
     const legSwing = this.state === 'walk' ? Math.sin(walkCycle) * 13 : 0
-    g.lineStyle(Math.max(2, 10 * s), 0x1e1a17, 1)
+    g.lineStyle(Math.max(2.2, 10.5 * s), 0x1e1a17, a)
     g.lineBetween(px(-10), py(-42), px(-10 - legSwing), py(-6))
     g.lineBetween(px(10), py(-42), px(10 + legSwing), py(-6))
 
     // Layer 3: 分层甲胄躯干（战裙 + 胸甲 + 鎏金束带 + 护心镜 + 兽面肩甲）
-    g.fillStyle(isFlash ? 0xffffff : this.style.armor, 1)
+    g.fillStyle(isFlash ? 0xffffff : this.style.armor, a)
     g.fillRoundedRect(
       Math.min(px(-22), px(22)),
       py(-98 + breath),
-      Math.abs(44 * s),
-      Math.abs(68 * s),
+      Math.abs(44 * s * squashX),
+      Math.abs(68 * s * squashY),
       Math.max(2, 6 * s)
     )
-    g.lineStyle(Math.max(1, 1.8 * s), 0x1a1714, 0.9)
+    g.lineStyle(Math.max(1.1, 2.0 * s), 0x1a1714, 0.92 * a)
     g.strokeRoundedRect(
       Math.min(px(-22), px(22)),
       py(-98 + breath),
-      Math.abs(44 * s),
-      Math.abs(68 * s),
+      Math.abs(44 * s * squashX),
+      Math.abs(68 * s * squashY),
       Math.max(2, 6 * s)
     )
     // 鎏金腰带 & 护心镜 & 左右肩甲（焦墨提边增强工笔清晰度）
-    g.fillStyle(this.style.trim, 1)
-    g.fillRect(Math.min(px(-21), px(21)), py(-60 + breath), Math.abs(42 * s), Math.max(2, 6 * s))
-    g.fillCircle(px(0), py(-78 + breath), Math.max(2, 8.5 * s))
-    g.fillEllipse(px(-23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
-    g.fillEllipse(px(23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
-    g.lineStyle(Math.max(1.1, 2.2 * s), 0x1a1714, 0.88)
-    g.strokeEllipse(px(-23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
-    g.strokeEllipse(px(23), py(-92 + breath), Math.max(3, 18 * s), Math.max(2, 13 * s))
+    g.fillStyle(isFlash ? 0xffffff : this.style.trim, a)
+    g.fillRect(Math.min(px(-21), px(21)), py(-60 + breath), Math.abs(42 * s * squashX), Math.max(2, 6 * s))
+    g.fillCircle(px(0), py(-78 + breath), Math.max(2.2, 8.5 * s))
+    g.fillEllipse(px(-23), py(-92 + breath), Math.max(3, 19 * s), Math.max(2, 14 * s))
+    g.fillEllipse(px(23), py(-92 + breath), Math.max(3, 19 * s), Math.max(2, 14 * s))
+    g.lineStyle(Math.max(1.1, 2.2 * s), 0x1a1714, 0.88 * a)
+    g.strokeEllipse(px(-23), py(-92 + breath), Math.max(3, 19 * s), Math.max(2, 14 * s))
+    g.strokeEllipse(px(23), py(-92 + breath), Math.max(3, 19 * s), Math.max(2, 14 * s))
 
-    // Layer 4: 特征头部（冠冕 / 长髯 / 吕布双长雉鸡翎）
+    // Layer 4: 特征头部（五虎各自专属冠冕/长髯/翎羽 + 吕布双长雉鸡翎）
     const hy = -116 + breath
-    g.fillStyle(isFlash ? 0xffffff : this.style.skin, 1)
+    g.fillStyle(isFlash ? 0xffffff : this.style.skin, a)
     g.fillCircle(px(0), py(hy), Math.max(3, 16 * s))
-    g.lineStyle(Math.max(1, 1.8 * s), 0x1a1714, 0.9)
+    g.lineStyle(Math.max(1.1, 1.9 * s), 0x1a1714, 0.92 * a)
     g.strokeCircle(px(0), py(hy), Math.max(3, 16 * s))
 
     if (this.archetype === 'guanyu') {
-      g.fillStyle(0x1f4d32, 1)
+      // 绿缎武圣巾 + 飘逸长美髯
+      g.fillStyle(0x1f4d32, a)
       g.fillRoundedRect(Math.min(px(-17), px(17)), py(hy - 18), Math.abs(34 * s), Math.abs(12 * s), Math.max(1, 4 * s))
-      g.lineStyle(Math.max(1.2, 3 * s), 0x141210, 0.95)
+      g.lineStyle(Math.max(1.2, 3.2 * s), 0x141210, 0.96 * a)
       const bw = Math.sin(t * 3.5) * 3
-      g.lineBetween(px(-3), py(hy + 10), px(-2 + bw), py(hy + 42))
-      g.lineBetween(px(4), py(hy + 10), px(6 + bw), py(hy + 44))
+      g.lineBetween(px(-3), py(hy + 10), px(-2 + bw), py(hy + 44))
+      g.lineBetween(px(4), py(hy + 10), px(6 + bw), py(hy + 46))
+    } else if (this.archetype === 'zhangfei') {
+      // 燕颔虎须 + 鎏金赤红战盔顶缨
+      g.fillStyle(0x2c241f, a)
+      g.fillCircle(px(0), py(hy - 9), Math.max(2.5, 15 * s))
+      g.fillStyle(0xb52b22, a)
+      g.fillTriangle(px(-6), py(hy - 20), px(0), py(hy - 36), px(7), py(hy - 20))
+      g.lineStyle(Math.max(1.4, 3.6 * s), 0x141210, 0.96 * a)
+      g.lineBetween(px(-9), py(hy + 6), px(-13), py(hy + 22))
+      g.lineBetween(px(0), py(hy + 9), px(0), py(hy + 26))
+      g.lineBetween(px(9), py(hy + 6), px(13), py(hy + 22))
+    } else if (this.archetype === 'machao') {
+      // 狮盔兽面银甲 + 锦马鎏金额饰与白翎
+      g.fillStyle(0xc9d4de, a)
+      g.fillCircle(px(0), py(hy - 9), Math.max(2.5, 15 * s))
+      g.fillStyle(0xd9b24c, a)
+      g.fillTriangle(px(-8), py(hy - 14), px(0), py(hy - 27), px(8), py(hy - 14))
+      g.lineStyle(Math.max(1.2, 2.8 * s), 0xf8fafc, 0.96 * a)
+      g.lineBetween(px(0), py(hy - 25), px(-24 + Math.sin(t * 5.2) * 5), py(hy - 32))
     } else if (this.archetype === 'lvbu') {
       // 束发紫金冠 + 两条随风大摆长雉鸡翎
-      g.fillStyle(0xd9a438, 1)
-      g.fillRoundedRect(Math.min(px(-10), px(10)), py(hy - 28), Math.abs(20 * s), Math.abs(14 * s), Math.max(1, 3 * s))
-      const fw = Math.sin(t * 4.5) * 10
-      g.lineStyle(Math.max(1.2, 2.8 * s), 0xa8241e, 0.95)
-      g.lineBetween(px(-2), py(hy - 26), px(-58 + fw), py(hy - 56))
-      g.lineBetween(px(-58 + fw), py(hy - 56), px(-78 + fw), py(hy - 18))
-      g.lineBetween(px(3), py(hy - 26), px(-40 + fw), py(hy - 72))
+      g.fillStyle(0xd9a438, a)
+      g.fillRoundedRect(Math.min(px(-11), px(11)), py(hy - 30), Math.abs(22 * s), Math.abs(15 * s), Math.max(1, 3 * s))
+      const fw = Math.sin(t * 4.5) * 11
+      g.lineStyle(Math.max(1.4, 3.2 * s), 0xa8241e, 0.96 * a)
+      g.lineBetween(px(-2), py(hy - 28), px(-62 + fw), py(hy - 58))
+      g.lineBetween(px(-62 + fw), py(hy - 58), px(-84 + fw), py(hy - 16))
+      g.lineBetween(px(3), py(hy - 28), px(-44 + fw), py(hy - 76))
     } else if (this.archetype === 'zhaoyun') {
-      g.fillStyle(0xcbd5e1, 1)
+      // 亮银战盔 + 飞扬白缨
+      g.fillStyle(0xcbd5e1, a)
       g.fillCircle(px(0), py(hy - 8), Math.max(2, 14 * s))
-      g.lineStyle(Math.max(1.2, 3.2 * s), 0xffffff, 0.95)
-      g.lineBetween(px(0), py(hy - 20), px(-26 + Math.sin(t * 5) * 4), py(hy - 22))
+      g.lineStyle(Math.max(1.2, 3.2 * s), 0xffffff, 0.96 * a)
+      g.lineBetween(px(0), py(hy - 20), px(-28 + Math.sin(t * 5) * 4), py(hy - 22))
     } else if (this.archetype === 'huangzhong') {
-      g.fillStyle(0xc99732, 1)
+      // 鎏金老将盔 + 银白长须
+      g.fillStyle(0xc99732, a)
       g.fillCircle(px(0), py(hy - 8), Math.max(2, 14 * s))
-      g.lineStyle(Math.max(1.2, 2.6 * s), 0xf0ece2, 0.95)
-      g.lineBetween(px(-2), py(hy + 10), px(0), py(hy + 32))
+      g.lineStyle(Math.max(1.2, 2.8 * s), 0xf0ece2, 0.96 * a)
+      g.lineBetween(px(-3), py(hy + 10), px(-1), py(hy + 34))
+      g.lineBetween(px(3), py(hy + 10), px(5), py(hy + 32))
+    } else if (this.archetype === 'elite') {
+      // 渠帅角盔
+      g.fillStyle(0x3a2e26, a)
+      g.fillCircle(px(0), py(hy - 8), Math.max(2, 14 * s))
+      g.lineStyle(Math.max(1.2, 2.6 * s), 0xc89b3c, 0.95 * a)
+      g.lineBetween(px(-10), py(hy - 14), px(-18), py(hy - 28))
+      g.lineBetween(px(10), py(hy - 14), px(18), py(hy - 28))
     } else {
-      g.fillStyle(this.style.trim, 1)
-      g.fillRect(Math.min(px(-16), px(16)), py(hy - 12), Math.abs(32 * s), Math.max(2, 5 * s))
+      // 黄巾抹额
+      g.fillStyle(this.style.trim, a)
+      g.fillRect(Math.min(px(-16), px(16)), py(hy - 12), Math.abs(32 * s), Math.max(2, 5.5 * s))
     }
 
-    // Layer 5: 持械前臂与兵器
+    // Layer 5: 特征持械前臂与专属名将兵器剪影
     const handX = px(28 + atkLunge * 0.4)
     const handY = py(-72 + breath + armLift)
-    g.lineStyle(Math.max(1.5, 6 * s), 0x1a1714, 1)
+    g.lineStyle(Math.max(1.5, 6 * s), 0x1a1714, a)
     g.lineBetween(px(14), py(-82 + breath), handX, handY)
 
     if (this.style.weapon === 'bow') {
-      g.lineStyle(Math.max(1.2, 3.2 * s), 0x6e441e, 1)
-      g.strokeEllipse(handX + 8 * s * f, handY, Math.max(4, 22 * s), Math.max(8, 66 * s))
+      // 宝雕反曲长弓 + 搭弦赤羽箭
+      g.lineStyle(Math.max(1.4, 3.4 * s), 0x6e441e, a)
+      g.strokeEllipse(handX + 8 * s * f, handY, Math.max(4, 24 * s), Math.max(8, 70 * s))
+      g.lineStyle(Math.max(1, 1.8 * s), 0xe69530, 0.9 * a)
+      g.lineBetween(handX - 6 * s * f, handY, handX + 34 * s * f, handY - 6 * s)
+    } else if (this.style.weapon === 'guandao') {
+      // 青龙偃月大刀（弯月厚背阔刃）
+      const tipX = handX + 42 * s * f
+      const tipY = handY - 58 * s + armLift * s * 0.6
+      g.lineStyle(Math.max(1.4, 3.6 * s), 0x3a2a1a, a)
+      g.lineBetween(handX - 20 * s * f, handY + 30 * s, tipX, tipY)
+      g.fillStyle(0xd9e6e0, 0.98 * a)
+      g.fillTriangle(tipX + 20 * s * f, tipY - 22 * s, tipX - 6 * s * f, tipY - 8 * s, tipX + 12 * s * f, tipY + 14 * s)
+      g.lineStyle(Math.max(1, 2.0 * s), 0x1f4d32, 0.9 * a)
+      g.lineBetween(tipX - 5 * s * f, tipY - 8 * s, tipX + 20 * s * f, tipY - 22 * s)
+    } else if (this.style.weapon === 'halberd') {
+      // 方天画戟（双月牙戟刃 + 红缨）
+      const tipX = handX + 44 * s * f
+      const tipY = handY - 64 * s + armLift * s * 0.6
+      g.lineStyle(Math.max(1.4, 3.6 * s), 0x2b201a, a)
+      g.lineBetween(handX - 22 * s * f, handY + 32 * s, tipX, tipY)
+      g.fillStyle(0xeef2f6, 0.98 * a)
+      g.fillTriangle(tipX + 16 * s * f, tipY - 24 * s, tipX - 5 * s * f, tipY - 4 * s, tipX + 7 * s * f, tipY + 6 * s)
+      g.fillTriangle(tipX - 10 * s * f, tipY - 12 * s, tipX - 20 * s * f, tipY + 4 * s, tipX - 2 * s * f, tipY + 6 * s)
+      g.fillStyle(0xa8241e, 0.95 * a)
+      g.fillCircle(tipX - 4 * s * f, tipY + 4 * s, Math.max(2, 6 * s))
+    } else if (this.style.weapon === 'snake') {
+      // 丈八蛇矛（曲折蛇形矛锋）
+      const tipX = handX + 42 * s * f
+      const tipY = handY - 58 * s + armLift * s * 0.6
+      g.lineStyle(Math.max(1.4, 3.4 * s), 0x3b281c, a)
+      g.lineBetween(handX - 20 * s * f, handY + 30 * s, tipX, tipY)
+      g.lineStyle(Math.max(1.6, 3.8 * s), 0xe6edf2, 0.98 * a)
+      g.lineBetween(tipX, tipY, tipX + 10 * s * f, tipY - 10 * s)
+      g.lineBetween(tipX + 10 * s * f, tipY - 10 * s, tipX + 4 * s * f, tipY - 20 * s)
+      g.lineBetween(tipX + 4 * s * f, tipY - 20 * s, tipX + 16 * s * f, tipY - 30 * s)
+    } else if (this.style.weapon === 'axe') {
+      // 渠帅重战斧
+      const tipX = handX + 34 * s * f
+      const tipY = handY - 46 * s + armLift * s * 0.6
+      g.lineStyle(Math.max(1.4, 3.6 * s), 0x463020, a)
+      g.lineBetween(handX - 16 * s * f, handY + 24 * s, tipX, tipY)
+      g.fillStyle(0xd8dfe6, 0.96 * a)
+      g.fillRoundedRect(tipX - 10 * s, tipY - 12 * s, 20 * s, 18 * s, 3)
     } else {
       const tipX = handX + 38 * s * f
       const tipY = handY - 56 * s + armLift * s * 0.6
-      g.lineStyle(Math.max(1.2, 3.2 * s), 0x4a3220, 1)
+      g.lineStyle(Math.max(1.2, 3.2 * s), 0x4a3220, a)
       g.lineBetween(handX - 18 * s * f, handY + 28 * s, tipX, tipY)
-      g.fillStyle(0xe8eef2, 0.96)
-      g.fillTriangle(tipX + 12 * s * f, tipY - 16 * s, tipX - 6 * s * f, tipY - 4 * s, tipX + 6 * s * f, tipY + 6 * s)
+      g.fillStyle(0xe8eef2, 0.96 * a)
+      g.fillTriangle(tipX + 13 * s * f, tipY - 18 * s, tipX - 6 * s * f, tipY - 4 * s, tipX + 6 * s * f, tipY + 6 * s)
     }
   }
 

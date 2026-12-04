@@ -5,7 +5,9 @@ import {
   InkText,
   inkText,
   createInkButton,
-  InkDepth
+  InkDepth,
+  pushInkModal,
+  popInkModal
 } from './InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
@@ -15,6 +17,9 @@ import { SoundFX } from '@/effects/SoundFX'
  */
 export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
   private onCloseCallback?: () => void
+  private isClosing: boolean = false
+  private modalTracked: boolean = false
+  private escKey?: Phaser.Input.Keyboard.Key
 
   constructor(
     scene: Phaser.Scene,
@@ -27,13 +32,21 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
 
     super(scene, 0, 0)
     this.onCloseCallback = onClose
+    pushInkModal()
+    this.modalTracked = true
     this.setDepth(InkDepth.popup + 6)
 
     // 1. 半透明水墨遮罩（拦截底层交互并支持点击关闭）
     const overlay = scene.add.rectangle(0, 0, width, height, 0x111111, 0.75)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
-    overlay.on('pointerdown', () => this.close())
+    overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+      this.close()
+    })
+    overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
     this.add(overlay)
 
     // 2. 宣纸卷轴底板 (宽 680, 高 460)
@@ -71,6 +84,11 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
       onClick: () => this.close()
     })
     this.add(closeBtn)
+
+    if (scene.input.keyboard) {
+      this.escKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
+      this.escKey.once('down', () => this.close())
+    }
 
     scene.add.existing(this)
 
@@ -133,33 +151,35 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
       clear: '长空无云（辎重暴露）'
     }
 
-    const weatherTitle = inkText(this.scene, x - contentW / 2 + 18, y - 122, `【当前战局 · ${situation.name}】`, {
+    const weatherTitle = inkText(this.scene, x - contentW / 2 + 18, y - 124, `【当前战局 · ${situation.name}】`, {
       size: 16,
       color: InkText.cinnabar,
-      bold: true
+      bold: true,
+      originY: 0
     })
     const weatherDesc = inkText(
       this.scene,
       x - contentW / 2 + 18,
-      y - 95,
+      y - 100,
       `天时天候：${weatherNames[situation.weather] || '晴朗'}\n军情急报：${situation.reportText}`,
       {
         size: 13,
         color: InkText.wash,
-        wrapWidth: contentW - 36
+        wrapWidth: contentW - 36,
+        originY: 0,
+        lineSpacing: 4
       }
     )
-    weatherDesc.setLineSpacing(5)
     this.add([weatherTitle, weatherDesc])
 
     // 采纳军策展示框
-    const tacticBox = this.scene.add.rectangle(x, y + 55, contentW, 130, isUpper ? 0xfbf1ef : 0xeff5fa, 0.95)
+    const tacticBox = this.scene.add.rectangle(x, y + 60, contentW, 144, isUpper ? 0xfbf1ef : 0xeff5fa, 0.95)
     tacticBox.setStrokeStyle(1.5, isUpper ? InkColor.cinnabar : 0x2e5c8a, 0.8)
     this.add(tacticBox)
 
     // 策令印章
-    const sealBg = this.scene.add.rectangle(x - contentW / 2 + 55, y + 16, 76, 24, isUpper ? InkColor.cinnabar : 0x2e5c8a)
-    const sealTxt = inkText(this.scene, x - contentW / 2 + 55, y + 16, isUpper ? '钦定上策' : '顺势下策', {
+    const sealBg = this.scene.add.rectangle(x - contentW / 2 + 55, y + 12, 76, 24, isUpper ? InkColor.cinnabar : 0x2e5c8a)
+    const sealTxt = inkText(this.scene, x - contentW / 2 + 55, y + 12, isUpper ? '钦定上策' : '顺势下策', {
       size: 12,
       color: '#ffffff',
       bold: true,
@@ -168,7 +188,7 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
     })
     this.add([sealBg, sealTxt])
 
-    const tacticTitle = inkText(this.scene, x - contentW / 2 + 105, y + 16, `《${tactic.name}》`, {
+    const tacticTitle = inkText(this.scene, x - contentW / 2 + 105, y + 12, `《${tactic.name}》`, {
       size: 18,
       color: InkText.strong,
       bold: true,
@@ -176,21 +196,25 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
     })
     this.add(tacticTitle)
 
-    const tacticDesc = inkText(this.scene, x - contentW / 2 + 20, y + 42, tactic.description, {
+    const tacticDesc = inkText(this.scene, x - contentW / 2 + 20, y + 32, tactic.description, {
       size: 13,
       color: InkText.strong,
-      wrapWidth: contentW - 40
+      wrapWidth: contentW - 40,
+      originY: 0,
+      lineSpacing: 5
     })
-    tacticDesc.setLineSpacing(6)
     this.add(tacticDesc)
 
     // 增益状态总结
     const bonusSummary = this.formatTacticBonuses(tactic)
     if (bonusSummary) {
-      const summaryText = inkText(this.scene, x - contentW / 2 + 20, y + 92, `当前已生效特权：${bonusSummary}`, {
+      const summaryY = Math.min(y + 106, Math.round(y + 32 + tacticDesc.height + 8))
+      const summaryText = inkText(this.scene, x - contentW / 2 + 20, summaryY, `当前已生效特权：${bonusSummary}`, {
         size: 12,
         color: isUpper ? '#9e2b25' : '#1b4570',
-        bold: true
+        bold: true,
+        wrapWidth: contentW - 40,
+        originY: 0
       })
       this.add(summaryText)
     }
@@ -245,6 +269,8 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
   }
 
   private close(): void {
+    if (this.isClosing) return
+    this.isClosing = true
     SoundFX.thud(0.2)
     if (this.onCloseCallback) {
       this.onCloseCallback()
@@ -258,5 +284,17 @@ export class MilitarySituationDetailModal extends Phaser.GameObjects.Container {
         this.destroy()
       }
     })
+  }
+
+  destroy(fromScene?: boolean): void {
+    if (this.modalTracked) {
+      this.modalTracked = false
+      popInkModal()
+    }
+    if (this.escKey) {
+      this.escKey.removeAllListeners()
+      this.escKey = undefined
+    }
+    super.destroy(fromScene)
   }
 }

@@ -109,7 +109,7 @@ export class GemAttackEffectManager {
       stroke: '#141210',
       strokeThickness: 2.5,
       fontStyle: 'bold'
-    }).setOrigin(0.5).setDepth(45)
+    }).setOrigin(0.5).setDepth(35)
 
     this.scene.tweens.add({
       targets: txt,
@@ -126,7 +126,7 @@ export class GemAttackEffectManager {
   // ==========================================
 
   private playMetalShatterFX(at: Point): void {
-    const g = this.scene.add.graphics().setDepth(42)
+    const g = this.scene.add.graphics().setDepth(33)
     // 十字破甲斩击线
     g.lineStyle(2, 0xffeb3b, 0.9)
     g.lineBetween(at.x - 16, at.y - 16, at.x + 16, at.y + 16)
@@ -142,7 +142,7 @@ export class GemAttackEffectManager {
 
     // 金色碎屑火星
     for (let i = 0; i < 6; i++) {
-      const p = this.scene.add.circle(at.x, at.y, 2, 0xffd54f, 0.9).setDepth(42)
+      const p = this.scene.add.circle(at.x, at.y, 2, 0xffd54f, 0.9).setDepth(33)
       const angle = Phaser.Math.FloatBetween(0, Math.PI * 2)
       const dist = Phaser.Math.Between(15, 30)
       this.scene.tweens.add({
@@ -168,7 +168,7 @@ export class GemAttackEffectManager {
         Phaser.Math.Between(2, 4),
         0x4caf50,
         0.8
-      ).setDepth(42)
+      ).setDepth(33)
 
       this.scene.tweens.add({
         targets: p,
@@ -186,7 +186,7 @@ export class GemAttackEffectManager {
   // ==========================================
 
   private playWaterFreezeFX(at: Point): void {
-    const g = this.scene.add.graphics().setDepth(42)
+    const g = this.scene.add.graphics().setDepth(33)
     g.lineStyle(1.8, 0x80d8ff, 0.9)
     // 六芒冰晶
     for (let i = 0; i < 3; i++) {
@@ -217,7 +217,7 @@ export class GemAttackEffectManager {
         3,
         0xff5722,
         0.85
-      ).setDepth(42)
+      ).setDepth(33)
 
       this.scene.tweens.add({
         targets: flame,
@@ -238,7 +238,7 @@ export class GemAttackEffectManager {
     const radius = 80
 
     // 1. 播放红莲业火爆炸光环
-    const lotus = this.scene.add.graphics().setDepth(44)
+    const lotus = this.scene.add.graphics().setDepth(34)
     lotus.fillStyle(0xd50000, 0.4)
     lotus.fillCircle(pos.x, pos.y, 16)
     lotus.lineStyle(2.5, 0xff7043, 0.9)

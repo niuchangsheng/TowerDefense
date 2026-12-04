@@ -490,8 +490,9 @@ export class HeroBattleManager {
     const heroData = hero.getHeroData()
     const stats = hero.getEffectiveStats()
 
-    // 计算攻击间隔（考虑锦囊攻速加成 + 马超 3★ 特质射程内流血敌军攻速加成 + 军情加成 + 《空城抚琴》普攻攻速 -20%）
-    let speedBonus = this.augmentManager ? this.augmentManager.getAttackSpeedBonus() : 0
+    // 计算攻击间隔（考虑锦囊攻速加成 + 局内临阵晋升攻速 + 马超 3★ 特质射程内流血敌军攻速加成 + 军情加成 + 《空城抚琴》普攻攻速 -20%）
+    let speedBonus = (this.augmentManager ? this.augmentManager.getAttackSpeedBonus() : 0) +
+      (typeof hero.getFieldRankSpeedBonus === 'function' ? hero.getFieldRankSpeedBonus() : 0)
     if (this.augmentManager?.hasSpecialAugment('aug_empty_city')) {
       speedBonus -= 0.20
     }
@@ -554,7 +555,8 @@ export class HeroBattleManager {
 
   /**
    * 选择攻击目标
-   * 策略：优先攻击最近的敌人（考虑锦囊射程加成 + 黄忠 3★ 特质 +25% 射程）
+   * 策略：默认【先登 (first)】优先锁路径进度最靠前敌军（防止漏快怪/Boss 且保证 160px 阵脉搭档同体集火），
+   * 支持单将自由切换【擒王 (boss)】/【强敌 (strongest)】/【最近 (closest)】四档优先级。
    */
   private selectTarget(hero: HeroEntity): EnemyEntity | null {
     const deployedData = hero.getDeployedData()
@@ -570,7 +572,50 @@ export class HeroBattleManager {
       effectiveRange *= this.militarySituationManager.getRangedRangeMultiplier()
     }
 
-    return this.enemyManager.getNearestEnemy(deployedData.position, effectiveRange)
+    const mode = typeof hero.getTargetPriority === 'function' ? hero.getTargetPriority() : 'first'
+    if (mode === 'closest') {
+      return this.enemyManager.getNearestEnemy(deployedData.position, effectiveRange)
+    }
+
+    const candidates: EnemyEntity[] | undefined = this.enemyManager.getEnemiesInRange?.(
+      deployedData.position,
+      effectiveRange
+    )
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      return this.enemyManager.getNearestEnemy(deployedData.position, effectiveRange)
+    }
+
+    let best = candidates[0]
+    const tierWeight = (type: string): number => (type === 'boss' ? 3 : type === 'elite' ? 2 : 1)
+
+    for (let i = 1; i < candidates.length; i++) {
+      const cand = candidates[i]
+      const cData = cand.getEnemyData()
+      const bData = best.getEnemyData()
+      const cProg = cData.pathProgress ?? 0
+      const bProg = bData.pathProgress ?? 0
+
+      if (mode === 'boss') {
+        const ct = tierWeight(cData.type)
+        const bt = tierWeight(bData.type)
+        if (ct > bt || (ct === bt && cProg > bProg)) {
+          best = cand
+        }
+      } else if (mode === 'strongest') {
+        const ch = cData.currentHealth ?? 0
+        const bh = bData.currentHealth ?? 0
+        if (ch > bh || (ch === bh && cProg > bProg)) {
+          best = cand
+        }
+      } else {
+        // 默认先登 (first)：优先路径进度最靠前敌军
+        if (cProg > bProg) {
+          best = cand
+        }
+      }
+    }
+
+    return best
   }
 
   /**
@@ -583,8 +628,9 @@ export class HeroBattleManager {
     const deployedData = hero.getDeployedData()
     const reactionMgr = ElementalReactionManager.getInstance(this.scene, this.enemyManager)
 
-    // 1. 攻击加成区 (Attack Bonus Bucket)
-    let attackPercentBonus = this.augmentManager ? this.augmentManager.getAttackPercentBonus() : 0
+    // 1. 攻击加成区 (Attack Bonus Bucket：锦囊攻击加成 + 局内临阵晋升阶位加成)
+    let attackPercentBonus = (this.augmentManager ? this.augmentManager.getAttackPercentBonus() : 0) +
+      (typeof hero.getFieldRankAttackBonus === 'function' ? hero.getFieldRankAttackBonus() : 0)
 
     // 《空城抚琴》：每少部署 1 名武将（以满编 5 人计），额外 +10% 攻击与 +8% 暴击
     const missingHeroes = Math.max(0, 5 - this.deployedHeroes.size)

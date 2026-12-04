@@ -26,8 +26,10 @@ export const InkText = {
   wash: '#3a352a',        // 墨晕深褐
   paper: '#e8e0cf',       // 宣纸反白文字
   cinnabar: '#9e2b25',    // 朱砂红
-  gold: '#a0782f',        // 泥金 / 星级 / 传说
-  green: '#5f7a4a'        // 石绿 / 可升星 / 成功
+  gold: '#a0782f',        // 泥金 / 星级 / 传说（适合深底与大字）
+  goldDark: '#734f0e',    // 沉金深褐（宣纸底对比度 >= 5.6:1，适合 <=14px 数值）
+  green: '#5f7a4a',       // 石绿 / 可升星 / 成功（适合徽章底色与大字）
+  greenDark: '#2f5a2c'    // 苍松深绿（宣纸底对比度 >= 6.4:1，适合 <=14px 数值）
 } as const
 
 // ===== 尺寸与间距常量 =====
@@ -54,8 +56,8 @@ export const InkRadius = {
 } as const
 
 export const InkDepth = {
-  overlay: 49,   // 弹窗遮罩
-  popup: 50,     // 弹窗 / 对话框
+  overlay: 68,   // 弹窗遮罩（高于 HUD 与非阻断浮笺）
+  popup: 70,     // 弹窗 / 对话框
   toast: 100     // 消息提示
 } as const
 

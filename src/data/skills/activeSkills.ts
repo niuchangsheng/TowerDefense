@@ -9,7 +9,7 @@ export const activeSkills: SkillConfig[] = [
   {
     id: 'skill_active_guanyu',
     name: '青龙偃月斩',
-    description: '向前方挥出浩瀚青龙刀气，造成 260% 木系范围伤害，并为命中目标附着【木·寄生】4秒；若目标带有【潮湿】，瞬时触发【水生木·滋养】大范围定身藤蔓！',
+    description: '向前方挥出青龙刀气，造成 260% 木系范围伤害并挂【木·毒】；命中【水·湿】目标立即引爆【水生木·滋养】藤蔓定身。',
     type: 'active',
     effect: {
       type: 'damageArea',
@@ -27,7 +27,7 @@ export const activeSkills: SkillConfig[] = [
   {
     id: 'skill_active_zhangfei',
     name: '当阳断桥喝',
-    description: '张飞震天怒吼撼动地脉，对周围敌军造成 220% 土系范围伤害、击退 40 像素并附加 1.5 秒硬直眩晕与【土·破衡】4秒；若命中带有【灼烧】的敌人，触发【火生土·熔岩】焦土！',
+    description: '震天怒吼造成 220% 土系范围伤害、击退并挂【土·重】削减反暴；命中【火·灼】目标立即引爆【火生土·熔岩】焦土。',
     type: 'active',
     effect: {
       type: 'damageArea',
@@ -47,7 +47,7 @@ export const activeSkills: SkillConfig[] = [
   {
     id: 'skill_active_zhaoyun',
     name: '惊鸿穿云',
-    description: '银龙化影穿梭全场，至多突刺 5 名敌军，各造成 180% 水系伤害，并附带【水·潮湿】与 35% 减速 4 秒；若目标已有金属性，立即引动【金生水·碎冰】！',
+    description: '银龙穿梭突刺至多 5 名敌军，各造成 180% 水系伤害并挂【水·湿】强减速；命中【金·裂】目标立即引爆【金生水·碎冰】。',
     type: 'active',
     effect: {
       type: 'damage',
@@ -67,7 +67,7 @@ export const activeSkills: SkillConfig[] = [
   {
     id: 'skill_active_huangzhong',
     name: '赤焰落日箭',
-    description: '引弓贯日倾泻漫天火雨，对目标区域造成 240% 火系范围伤害并附着【火·灼烧】4秒；若命中带有【木·寄生】的敌军，立刻引爆【木生火·燎原】连环大爆炸！',
+    description: '倾泻漫天火雨造成 240% 火系范围伤害并挂【火·灼】；命中【木·毒】敌军立即引爆【木生火·燎原】连环火海。',
     type: 'active',
     effect: {
       type: 'damageArea',
@@ -85,7 +85,7 @@ export const activeSkills: SkillConfig[] = [
   {
     id: 'skill_active_machao',
     name: '神威破军突',
-    description: '西凉铁骑铁蹄如雷，向前贯穿全场造成 280% 金系穿透伤害并对沿途所有敌军施加【金·割裂】真实破甲；若命中带有【土·破衡】的敌军，触发【土生金·淬刃】散射漫天飞刃！',
+    description: '铁骑贯穿全场造成 280% 金系穿透伤害并挂【金·裂】破甲；命中【土·重】目标立即迸射【土生金·淬刃】三道飞刃。',
     type: 'active',
     effect: {
       type: 'damageArea',

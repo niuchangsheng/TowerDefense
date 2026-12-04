@@ -34,7 +34,9 @@ export class WeaponFX {
 
   /** 是否正处于命中顿帧（防止短时间多次命中重复暂停） */
   private hitStopping = false
-  /** 两次顿帧的最小间隔（战斗中多英雄同时攻击时用来节流，0=不节流） */
+  /** 普攻默认关闭整屏 sys.pause() 顿帧，避免高倍速与多将同攻卡顿；顿帧仅用于 Boss 破壁/圣兽大招 */
+  private normalHitStopEnabled = false
+  /** 两次顿帧的最小间隔（毫秒） */
   private hitStopGap = 0
   private lastHitStopAt = -1e9
 
@@ -46,22 +48,35 @@ export class WeaponFX {
 
   /**
    * 设置顿帧节流间隔（毫秒）。
-   * 战斗里多个英雄高频攻击，若每次命中都顿帧会一直卡顿，
-   * 设一个间隔（如 600）让顿帧只在"少数几次命中"上出现。传 0 关闭节流。
    */
   setHitStopGap(ms: number): void {
     this.hitStopGap = ms
   }
 
+  /**
+   * 开关普攻顿帧（演武沙盒可开，实战默认关闭确保 1X~5X 丝滑流畅）
+   */
+  setNormalHitStopEnabled(enabled: boolean): void {
+    this.normalHitStopEnabled = enabled
+  }
+
+  /**
+   * 重大节点冲击顿帧（用于 Boss 铁壁击穿 / 圣兽终极大招等高潮节拍）
+   */
+  public triggerImpactHitStop(ms = 55): void {
+    this.performHitStop(ms)
+  }
+
   /* ==================================================================== *
-   * 命中顿帧（打击感的最后一步）
-   *   命中瞬间把整个场景暂停 ~90ms：暂停只停"更新"、不停"渲染"，
-   *   画面会定格在命中那一帧，形成格斗游戏式的打击停顿。
-   *   用真实时间 setTimeout 恢复，避免恢复逻辑本身也被冻结。
+   * 命中顿帧（仅在显式开启或重大冲击节点时执行）
    * ==================================================================== */
-  private hitStop(ms = 90): void {
+  private hitStop(ms = 65): void {
+    if (!this.normalHitStopEnabled) return
+    this.performHitStop(ms)
+  }
+
+  private performHitStop(ms = 65): void {
     if (this.hitStopping) return
-    // 节流：距上次顿帧不足 gap 就跳过（战斗场景用）
     const now = performance.now()
     if (this.hitStopGap > 0 && now - this.lastHitStopAt < this.hitStopGap) return
 
@@ -70,9 +85,8 @@ export class WeaponFX {
     const sys = this.scene.sys
     sys.pause()
     window.setTimeout(() => {
-      // 场景可能已切换/销毁：仅在仍处于暂停态时恢复，避免"复活"已关场的场景
       try {
-        if (sys.getStatus() === 6) sys.resume() // 6 === Phaser Scene PAUSED
+        if (sys.getStatus() === 6) sys.resume()
       } catch {
         /* 场景已销毁，忽略 */
       }

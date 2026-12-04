@@ -651,6 +651,9 @@ export class InteractiveWuxingDiagram extends Phaser.GameObjects.Container {
   }
 
   public destroy(fromScene?: boolean): void {
+    if (this.scene?.input) {
+      this.scene.input.setDefaultCursor('default')
+    }
     if (this.pulseTween) {
       this.pulseTween.stop()
       this.pulseTween = undefined

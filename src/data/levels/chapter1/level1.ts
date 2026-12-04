@@ -35,9 +35,11 @@ export const level1Config: LevelConfig = {
     ],
     terrainAreas: [
       { type: 'grass', area: { x: 0, y: 0, width: 1280, height: 720 } },
-      { type: 'mountain', area: { x: 240, y: 70, width: 330, height: 100 } },
-      { type: 'river', area: { x: 850, y: 150, width: 95, height: 390 } },
-      { type: 'forest', area: { x: 40, y: 460, width: 220, height: 130 } }
+      // 避开上方路径(y=180 顶部沿 y=162)，山麓落于 y=148 留出 14px 呼吸留白
+      { type: 'mountain', area: { x: 255, y: 46, width: 300, height: 102 } },
+      // 河流贯穿南北画幅全高（0~720），呈现真正的古舆图江川之势
+      { type: 'river', area: { x: 850, y: 0, width: 98, height: 720 } },
+      { type: 'forest', area: { x: 46, y: 458, width: 225, height: 138 } }
     ],
     defaultTerrain: 'grass'
   },

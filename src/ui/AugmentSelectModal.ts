@@ -8,7 +8,8 @@ import {
   createInkButton,
   InkRadius,
   InkDepth,
-  INK_FONT
+  pushInkModal,
+  popInkModal
 } from './InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
@@ -73,6 +74,47 @@ export function getStratagemStyle(aug: Augment): StratagemStyleInfo {
   return STRATAGEM_STYLE_MAP['奇谋战法策']
 }
 
+/** 30 卷锦囊极简一句核心卖点（左栏名录与局内三选一共享，一扫即懂、绝不截断省略） */
+export const AUGMENT_ONE_LINER: Record<string, string> = {
+  aug_nourish_spread: '滋养扩圈+35% · 留毒直爆火',
+  aug_wind_fire: '燎原炸后留火 · 无缝接熔岩',
+  aug_molten_core: '熔岩定时挂土 · 无缝接淬刃',
+  aug_sharp_edge: '淬刃+2飞刃 · 挂金接碎冰',
+  aug_ice_shatter: '碎冰扩散水湿 · 瞬间接滋养',
+  aug_iron_chain: '水湿敌军连索 · 暴击反应共伤',
+  aug_bowang_fire: '火灼叠至8层 · 4层高温融甲',
+  aug_five_cycle: '每类状态+15%易伤 · 至高+75%',
+  aug_bagua_miracle: '破盾削夺三抗40% · 全面瓦解',
+  aug_guanyu_yanyu: '3层毒爆真伤 · 回血100%反噬',
+  aug_zhangfei_roar: '土重效率+50% · 破刚暴伤+35%',
+  aug_zhaoyun_dragon: '敌越快越脆 · 我方攻速转攻击',
+  aug_huangzhong_bow: '超距转穿甲暴伤 · 专克重甲',
+  aug_machao_cavalry: '静止照样满额流血 · 斩杀加速',
+  aug_seven_captures: '敌韧性刚毅100%反转我方暴击',
+  aug_longzhong_plan: '放招60%邀相生搭档免费合击',
+  aug_grass_boats: '引爆相生全军减CD 1.2s + 充能',
+  aug_empty_city: '微降攻速 · 战法+55% & 附着+45%',
+  aug_wooden_ox: '易策令+2 · 换牌叠加攻速攻击',
+  aug_wuzhangyuan_star: '免疫天时负面 · 顺天红利+50%',
+  aug_celestial_tome: '当前+预告双天时红利同存',
+  aug_endless_wuxing_harmony: '天时轮转充能60% · 20s必附着',
+  aug_endless_ink_rain: '攻速+30% 射程+40 · 阵脉+15%',
+  aug_endless_sword_burst: '攻+30% 暴伤+35% · 裂重易伤+25%',
+  aug_endless_iron_fortress: '城防上限+15回血 · 军费赏银+50%',
+  aug_repeat_attack: '全军攻击力永久 +12%（可叠加）',
+  aug_repeat_speed: '全军攻速永久 +15%（可叠加）',
+  aug_repeat_heal: '恢复城防 +4 · 上限永久 +5',
+  aug_repeat_cost: '击杀军费赏银 +25%（可叠加）',
+  aug_repeat_reaction: '五行相生伤害 +35%（可叠加）'
+}
+
+export function getAugmentOneLiner(aug: Augment): string {
+  return (
+    AUGMENT_ONE_LINER[aug.id] ||
+    (aug.mechanismTitle || aug.subtitle || '专属奇谋质变').replace(/[【】]/g, '')
+  )
+}
+
 /**
  * 军师锦囊三选一弹窗（无品质平权 · 三国典故五大策系 · 四大独立乘区归集）
  * 严格遵循 docs/Wuxing_System_Design.md 第七章设计规范：
@@ -88,6 +130,8 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   private onSelectCallback: (selected: Augment) => void
   private onCloseCallback?: () => void
   private escKey?: Phaser.Input.Keyboard.Key
+  private isClosing: boolean = false
+  private modalTracked: boolean = false
 
   private deployedHeroIds: string[]
   private deployedWuXing: any[]
@@ -111,12 +155,20 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     this.onSelectCallback = onSelect
     this.onCloseCallback = onClose
 
+    pushInkModal()
+    this.modalTracked = true
     this.setDepth(InkDepth.popup)
 
-    // 1. 半透明水墨遮罩（战局内默认 0.38 便于观测局势；图鉴等浅底场景可加深至 0.62 聚焦卡牌）
-    const overlay = scene.add.rectangle(0, 0, width, height, 0x1a1815, options?.backdropAlpha ?? 0.38)
+    // 1. 半透明水墨遮罩（战局内默认 0.52 兼顾观战与聚焦，并阻断点击透传）
+    const overlay = scene.add.rectangle(0, 0, width, height, 0x1a1815, options?.backdropAlpha ?? 0.52)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
+    overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
+    overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
     this.add(overlay)
 
     // 2. 顶部标题长卷与右上角返回按钮
@@ -156,7 +208,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
 
   private createHeader(width: number): void {
     const cx = Math.round(width / 2)
-    const headerY = 92
+    const headerY = 76
 
     // 宋墨鎏金题额牌，确保在深色战场或浅色宣纸图鉴上均清晰醒目且不与底层标题重叠
     const plaqueW = 348
@@ -309,7 +361,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const spacing = 32
     const totalW = this.currentOptions.length * cardW + (this.currentOptions.length - 1) * spacing
     const startX = (width - totalW) / 2 + cardW / 2
-    const cardY = height / 2 - 6
+    const cardY = Math.round(height / 2 - 42)
 
     this.currentOptions.forEach((aug, index) => {
       const cx = startX + index * (cardW + spacing)
@@ -341,20 +393,20 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const c = scene.add.container(Math.round(x), Math.round(y))
     const style = getStratagemStyle(aug)
 
-    // 1. 宣纸立轴底板与双线古墨边框（极简三层结构，点击整卡即选）
+    // 1. 宣纸立轴底板与双线古墨边框（完全不透明 1.0，杜绝底层图鉴透字）
     const bg = scene.add.graphics()
     const drawCardFrame = (hover: boolean) => {
       bg.clear()
-      bg.fillStyle(hover ? 0xfbf8f1 : style.tint, 0.98)
+      bg.fillStyle(hover ? 0xfdfaf3 : style.tint, 1.0)
       bg.fillRoundedRect(-w / 2, -h / 2, w, h, InkRadius.md)
-      bg.lineStyle(hover ? 2.5 : 1.8, hover ? 0xd4af37 : style.stroke, 0.95)
+      bg.lineStyle(hover ? 2.5 : 1.8, hover ? 0xd4af37 : style.stroke, 1.0)
       bg.strokeRoundedRect(-w / 2, -h / 2, w, h, InkRadius.md)
 
-      bg.lineStyle(1, style.stroke, hover ? 0.45 : 0.25)
+      bg.lineStyle(1, style.stroke, hover ? 0.45 : 0.28)
       bg.strokeRoundedRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 4)
 
       // 顶部朱砂天杆细饰
-      bg.fillStyle(style.badgeBg, 0.92)
+      bg.fillStyle(style.badgeBg, 1.0)
       bg.fillRoundedRect(-w / 2 + 16, -h / 2 + 16, w - 32, 26, 3)
     }
     drawCardFrame(false)
@@ -405,12 +457,30 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     }
     c.add([catLabel, nameText, mechText])
 
-    // 第二层：中央留白画心（动态字号与高度保护，杜绝长文案上下溢出撞到标题或底栏）
+    // 第二层：中央留白画心（顶部一句核心卖点高显横幅 + 清晰分界 + 精简规则正文，局内 1 秒秒读）
     const ruleY = 24
     const ruleH = 172
-    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, ruleH, 0xfcf9f2, 0.96)
-    ruleBox.setStrokeStyle(1, style.stroke, 0.42)
+    const ruleBox = scene.add.rectangle(0, ruleY, w - 32, ruleH, 0xfcf9f2, 1.0)
+    ruleBox.setStrokeStyle(1, style.stroke, 0.45)
     c.add(ruleBox)
+
+    const pitchTop = ruleY - ruleH / 2
+    const pitchBand = scene.add.graphics()
+    pitchBand.fillStyle(style.tint, 1.0)
+    pitchBand.fillRect(-w / 2 + 17, pitchTop + 1, w - 34, 30)
+    pitchBand.lineStyle(1, style.stroke, 0.25)
+    pitchBand.lineBetween(-w / 2 + 24, pitchTop + 31, w / 2 - 24, pitchTop + 31)
+    const pitchText = inkText(scene, 0, pitchTop + 16, getAugmentOneLiner(aug), {
+      size: 13,
+      color: style.text,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    if (pitchText.width > w - 48) {
+      pitchText.setScale((w - 48) / pitchText.width)
+    }
+    c.add([pitchBand, pitchText])
 
     const conciseEffect = (aug.ruleAfter || aug.description || '')
       .replace(/^改写后：\s*/, '')
@@ -419,18 +489,19 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
       .trim()
 
     const descWrapW = w - 54
-    const maxDescH = ruleH - 18
-    const descText = inkText(scene, -w / 2 + 27, ruleY, conciseEffect, {
-      size: 14,
+    const descCenterY = pitchTop + 32 + (ruleH - 32) / 2
+    const maxDescH = ruleH - 44
+    const descText = inkText(scene, -w / 2 + 27, descCenterY, conciseEffect, {
+      size: 13,
       bold: false,
       color: '#1f1b16',
       wrapWidth: descWrapW,
-      lineSpacing: 5,
+      lineSpacing: 4,
       originX: 0,
       originY: 0.5
     })
     if (descText.height > maxDescH) {
-      descText.setFontSize(13)
+      descText.setFontSize(12)
       descText.setLineSpacing(3)
       descText.setWordWrapWidth(descWrapW, true)
       if (descText.height > maxDescH) {
@@ -527,19 +598,21 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
     const hasWoodenOx = this.augmentManager.hasSpecialAugment('aug_wooden_ox')
     const oxBonusNote = hasWoodenOx ? ' · 木牛+3%' : ''
 
+    // 置于卡牌正下方 (y = 556)，与底部五虎手卷 Dock (y >= 640) 保持 84px 安全净空，杜绝重叠
     const rerollBtn = createInkButton(
       this.scene,
       width / 2,
-      height - 44,
-      hasWoodenOx ? 256 : 216,
-      36,
+      Math.round(height / 2 + 196),
+      hasWoodenOx ? 268 : 224,
+      38,
       `◆ 易策换牌（余 ${count}）${oxBonusNote} ◆`,
       {
-        fill: canReroll ? InkColor.paperDeep : 0x666666,
-        hoverFill: canReroll ? InkColor.paper : 0x666666,
-        textColor: canReroll ? InkText.strong : '#cccccc',
+        fill: canReroll ? InkColor.paperDeep : 0xd8d1c2,
+        hoverFill: canReroll ? InkColor.paper : 0xd8d1c2,
+        textColor: canReroll ? InkText.strong : '#484236',
         fontSize: 13,
-        stroke: canReroll ? 0xa0782f : 0x444444,
+        stroke: canReroll ? 0xa0782f : 0x7c7464,
+        disabled: !canReroll,
         onClick: () => this.handleReroll()
       }
     )
@@ -548,6 +621,7 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   private handleReroll(): void {
+    if (this.isClosing) return
     if (this.augmentManager.getRerollCount() <= 0) return
 
     const newOptions = this.augmentManager.reroll(this.deployedHeroIds, this.deployedWuXing)
@@ -564,6 +638,12 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   private handlePickAugment(aug: Augment): void {
+    if (this.isClosing) return
+    this.isClosing = true
+    for (const c of this.cardContainers) {
+      c.disableInteractive()
+    }
+
     this.augmentManager.selectAugment(aug)
     SoundFX.bowSnap(0.6)
 
@@ -581,6 +661,12 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   public closeModal(): void {
+    if (this.isClosing) return
+    this.isClosing = true
+    for (const c of this.cardContainers) {
+      c.disableInteractive()
+    }
+
     SoundFX.thud(0.3)
     this.scene.tweens.add({
       targets: this,
@@ -598,6 +684,10 @@ export class AugmentSelectModal extends Phaser.GameObjects.Container {
   }
 
   destroy(fromScene?: boolean): void {
+    if (this.modalTracked) {
+      this.modalTracked = false
+      popInkModal()
+    }
     if (this.escKey) {
       this.escKey.removeAllListeners()
     }

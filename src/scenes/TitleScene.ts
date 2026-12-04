@@ -5,7 +5,9 @@ import {
   InkText,
   drawPaperBackground,
   ShanshuiShaderHandle,
-  inkText
+  inkText,
+  createInkButton,
+  inkToast
 } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
@@ -79,8 +81,29 @@ export default class TitleScene extends Phaser.Scene {
     // 5. 四枢宣纸名刺（专属水墨矢量图标：聚贤武将 / 神兵灵石 / 天命锦囊 / 乾坤经纬）
     this.createFeatureCards(width)
 
-    // 6. 底部极简水墨落款
+    // 6. 底部极简水墨落款与右上角静雅音效开关
     this.createFooterInscription(width, height)
+    this.createAudioToggle(width)
+  }
+
+  private createAudioToggle(width: number): void {
+    const getLabel = () => (SoundFX.isMuted() ? '静音中' : '音效 开')
+    const btn = createInkButton(this, width - 64, 34, 88, 30, getLabel(), {
+      fill: InkColor.paperPanel,
+      hoverFill: InkColor.paperDeep,
+      textColor: SoundFX.isMuted() ? InkText.cinnabar : InkText.ink,
+      fontSize: 12,
+      stroke: InkColor.inkFaint,
+      onClick: () => {
+        const muted = SoundFX.toggleMuted()
+        const labelTxt = btn.getAt(1) as Phaser.GameObjects.Text
+        labelTxt?.setText(getLabel())
+        labelTxt?.setColor(muted ? InkText.cinnabar : InkText.ink)
+        if (!muted) SoundFX.bowSnap(0.22)
+        inkToast(this, muted ? '已静音' : '已开启音效', 648)
+      }
+    })
+    btn.setDepth(12)
   }
 
   // ==================== 1. 宋画动态山水氛围 ====================

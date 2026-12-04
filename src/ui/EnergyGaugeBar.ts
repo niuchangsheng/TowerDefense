@@ -227,16 +227,21 @@ export class EnergyGaugeBar extends Phaser.GameObjects.Container {
     this.badgeBg.clear()
 
     if (readyCount > 0) {
-      // 就绪态：朱砂鎏金长五边形令牌 + 脉动 + 右上墨金待选数角标
+      // 就绪态：朱砂鎏金长五边形令牌 + 脉动 + 右上墨金待选数自适应胶囊角标（兼容两位数）
       this.drawTokenIcon(true, 1)
 
-      this.badgeBg.fillStyle(0x26211c, 0.94)
-      this.badgeBg.fillCircle(9, -10, 6.2)
+      const countStr = `${readyCount}`
+      const pillW = countStr.length >= 2 ? Math.max(18, countStr.length * 8 + 6) : 14
+      const pillH = 14
+      const bx = 9
+      const by = -10
+      this.badgeBg.fillStyle(0x26211c, 0.96)
+      this.badgeBg.fillRoundedRect(bx - pillW / 2, by - pillH / 2, pillW, pillH, 7)
       this.badgeBg.lineStyle(1, 0xe3b84c, 0.96)
-      this.badgeBg.strokeCircle(9, -10, 6.2)
-      this.badgeText.setPosition(9, -10)
+      this.badgeBg.strokeRoundedRect(bx - pillW / 2, by - pillH / 2, pillW, pillH, 7)
+      this.badgeText.setPosition(bx, by)
       this.badgeText.setColor('#fdfbf7')
-      this.badgeText.setText(`${readyCount}`)
+      this.badgeText.setText(countStr)
       this.badgeText.setVisible(true)
 
       if (!this.pulseTween) {

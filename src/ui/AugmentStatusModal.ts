@@ -6,9 +6,11 @@ import {
   InkText,
   inkText,
   createInkButton,
-  InkDepth
+  InkDepth,
+  pushInkModal,
+  popInkModal
 } from './InkTheme'
-import { getStratagemStyle } from './AugmentSelectModal'
+import { getStratagemStyle, getAugmentOneLiner } from './AugmentSelectModal'
 import { SoundFX } from '@/effects/SoundFX'
 
 interface AggregatedAugment {
@@ -27,9 +29,13 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
   private onResetCallback?: () => void
   private listContainer!: Phaser.GameObjects.Container
   private pageInfoText?: Phaser.GameObjects.Text
+  private prevBtn?: Phaser.GameObjects.Container
+  private nextBtn?: Phaser.GameObjects.Container
   private aggregated: AggregatedAugment[] = []
   private startIndex: number = 0
   private readonly pageSize: number = 5
+  private isClosing: boolean = false
+  private modalTracked: boolean = false
   private wheelHandler?: (
     pointer: Phaser.Input.Pointer,
     gameObjects: Phaser.GameObjects.GameObject[],
@@ -56,6 +62,8 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     this.augmentManager = augmentManager
     this.onCloseCallback = onClose
     this.onResetCallback = onReset
+    pushInkModal()
+    this.modalTracked = true
     this.setDepth(InkDepth.popup + 6)
 
     this.aggregated = this.getAggregatedAugments()
@@ -64,7 +72,13 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     const overlay = scene.add.rectangle(0, 0, width, height, 0x111111, 0.76)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
-    overlay.on('pointerdown', () => this.close())
+    overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+      this.close()
+    })
+    overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
     this.add(overlay)
 
     // 2. 宣纸卷轴底板
@@ -152,7 +166,7 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
       y,
       `已选 ${totalCount} 策  |  易策令 ${rerolls} 枚`,
       {
-        size: 12.5,
+        size: 12,
         color: InkText.strong,
         bold: true,
         originX: 0.5,
@@ -173,6 +187,7 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
           fill: InkColor.paperPanel,
           hoverFill: InkColor.cinnabar,
           textColor: InkText.cinnabar,
+          hoverTextColor: '#fbf7ee',
           fontSize: 12,
           stroke: InkColor.cinnabar,
           onClick: () => {
@@ -201,18 +216,18 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     const costPct = Math.round((this.augmentManager.getCostGainMultiplier() - 1) * 100)
 
     const statItems = [
-      { label: '⚔️ 攻击力提升', val: `+${atkPct}%`, color: InkText.cinnabar },
-      { label: '🔥 全军 / 相生增伤', val: `+${dmgIncPct}% / +${reactPct}%`, color: '#235739' },
-      { label: '🩸 敌军易伤加深', val: `+${vulnPct}%`, color: '#563082' },
-      { label: '💥 暴击率 / 暴伤', val: `+${critRatePct}% / +${critDmgPct}%`, color: '#875714' },
-      { label: '⚡ 攻速 / 军费加成', val: `+${spdPct}% / +${costPct}%`, color: '#1c496e' }
+      { label: '攻击力提升', val: `+${atkPct}%`, color: InkText.cinnabar },
+      { label: '全军 / 相生增伤', val: `+${dmgIncPct}% / +${reactPct}%`, color: '#2c5929' },
+      { label: '敌军易伤加深', val: `+${vulnPct}%`, color: '#4f3566' },
+      { label: '暴击率 / 暴伤', val: `+${critRatePct}% / +${critDmgPct}%`, color: '#78520e' },
+      { label: '攻速 / 军费加成', val: `+${spdPct}% / +${costPct}%`, color: '#1d4663' }
     ]
 
     const itemW = w / statItems.length
     const startX = x - w / 2 + itemW / 2
 
     statItems.forEach((item, idx) => {
-      const ix = startX + idx * itemW
+      const ix = Math.round(startX + idx * itemW)
       const valTxt = inkText(this.scene, ix, y - 9, item.val, {
         size: 15,
         color: item.color,
@@ -221,8 +236,8 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
         originY: 0.5
       })
       const lblTxt = inkText(this.scene, ix, y + 13, item.label, {
-        size: 11.5,
-        color: InkText.wash,
+        size: 12,
+        color: '#484236',
         bold: true,
         originX: 0.5,
         originY: 0.5
@@ -278,11 +293,14 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
     this.listContainer.removeAll(true)
 
     if (this.aggregated.length === 0) {
+      const emptyMsg = this.onResetCallback
+        ? '当前尚未拆阅任何天命锦囊。\n在 Wave 1 开局与 Wave 4 / 7 / 10 / 13 清波（或点击右上角“模拟三选一”）即可选策！'
+        : '当前尚未拆阅任何天命锦囊。\n在 Wave 1 开局与 Wave 4 / 7 / 10 / 13 清波后，点击右上角「令」牌即可选策！'
       const emptyTxt = inkText(
         this.scene,
         w / 2,
         h / 2,
-        '当前尚未拆阅任何天命锦囊。\n在 Wave 1 开局与 Wave 4 / 7 / 10 / 13 清波（或点击右上角“模拟三选一”）即可选策！',
+        emptyMsg,
         {
           size: 15,
           color: InkText.faint,
@@ -368,35 +386,55 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
 
     const nameTxt = inkText(
       this.scene,
-      38 + catBadge.width + 6,
+      Math.round(38 + catBadge.width + 6),
       row1Y,
       `《${augment.name}》`,
       {
-        size: 15.5,
-        color: InkText.strong,
+        size: 15,
+        color: '#1f1b16',
         bold: true,
         originY: 0.5
       }
     )
     container.add(nameTxt)
 
-    let cursorX = 38 + catBadge.width + 6 + nameTxt.width + 8
+    // 右上角：直观属性加成标签（先测宽，防止与左侧机制头衔碰撞）
+    const statSummary = this.formatPlayerFriendlyStats(augment, count)
+    let rightLimit = w - 20
+    if (statSummary) {
+      const statPillTxt = inkText(this.scene, w - 20, row1Y, statSummary, {
+        size: 12,
+        color: count > 1 ? InkText.cinnabar : InkText.goldDark,
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+      container.add(statPillTxt)
+      rightLimit = Math.round(w - 20 - statPillTxt.width - 14)
+    }
+
+    let cursorX = Math.round(38 + catBadge.width + 6 + nameTxt.width + 8)
+    const badgeSpace = count > 1 ? 52 : 0
     const mechTitle = augment.mechanismTitle || ''
-    if (mechTitle) {
+    if (mechTitle && cursorX + 48 < rightLimit - badgeSpace) {
       const mechTxt = inkText(this.scene, cursorX, row1Y, mechTitle, {
-        size: 12.5,
+        size: 12,
         color: InkText.cinnabar,
         bold: true,
         originY: 0.5
       })
+      const availMechW = Math.max(40, rightLimit - badgeSpace - cursorX)
+      if (mechTxt.width > availMechW) {
+        mechTxt.setScale(availMechW / mechTxt.width)
+      }
       container.add(mechTxt)
-      cursorX += mechTxt.width + 10
+      cursorX += Math.round(mechTxt.displayWidth + 10)
     }
 
     if (count > 1) {
       const badgeW = 42
       const badgeH = 20
-      const badgeX = cursorX + badgeW / 2
+      const badgeX = Math.min(cursorX + badgeW / 2, rightLimit - badgeW / 2)
       const stackSeal = this.scene.add.rectangle(badgeX, row1Y, badgeW, badgeH, InkColor.cinnabar, 1)
       stackSeal.setStrokeStyle(1, 0x6e1b15)
       const stackTxt = inkText(this.scene, badgeX, row1Y, `×${count}`, {
@@ -409,28 +447,16 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
       container.add([stackSeal, stackTxt])
     }
 
-    // 右上角：直观属性加成标签（无任何“乘区”字眼）
-    const statSummary = this.formatPlayerFriendlyStats(augment, count)
-    if (statSummary) {
-      const statPillTxt = inkText(this.scene, w - 20, row1Y, statSummary, {
-        size: 12,
-        color: count > 1 ? InkText.cinnabar : '#8a5a14',
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-      container.add(statPillTxt)
-    }
-
     // 行间极细墨线
     const divider = this.scene.add.line(0, 0, 20, 35, w - 20, 35, style.stroke, 0.16).setOrigin(0, 0)
     container.add(divider)
 
-    // ==================== 第二行 (y = 50)：单行精炼效果说明 ====================
-    const conciseRule = this.getCleanEffectText(augment)
-    const subTxt = inkText(this.scene, 22, 50, conciseRule, {
-      size: 12,
-      color: InkText.ink,
+    // ==================== 第二行 (y = 50)：完整一句核心卖点（零省略号截断） ====================
+    const oneLiner = getAugmentOneLiner(augment)
+    const subTxt = inkText(this.scene, 22, 50, `◆ ${oneLiner}`, {
+      size: 13,
+      color: '#1f1b16',
+      bold: true,
       originY: 0.5
     })
     container.add(subTxt)
@@ -439,60 +465,47 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 提炼玩家易读的一句话核心效果（去除“改写后：”前缀与括号内公式术语，控制单行长度）
-   */
-  private getCleanEffectText(aug: Augment): string {
-    const raw = (aug.ruleAfter || aug.description || '')
-      .replace(/^改写后：\s*/, '')
-      .replace(/^【[^】]+】：\s*/, '')
-      .replace(/（[^）]*(?:乘区|加成区|易伤区|增伤区|加算|保底)[^）]*）/g, '')
-      .trim()
-
-    return raw.length > 58 ? `${raw.slice(0, 58)}…` : raw
-  }
-
-  /**
-   * 生成直观易懂的数值加成汇总（去除所有“乘区”字样）
+   * 生成直观易懂的数值加成汇总（零 Emoji、精炼纯中文）
    */
   private formatPlayerFriendlyStats(aug: Augment, count: number): string {
     const eff = aug.effects
     const parts: string[] = []
 
     if (eff.attackPercentBonus) {
-      parts.push(`⚔️ 攻击 +${Math.round(eff.attackPercentBonus * 100) * count}%`)
+      parts.push(`攻击 +${Math.round(eff.attackPercentBonus * 100) * count}%`)
     }
     if (eff.damageIncreaseBonus) {
-      parts.push(`🔥 全军增伤 +${Math.round(eff.damageIncreaseBonus * 100) * count}%`)
+      parts.push(`增伤 +${Math.round(eff.damageIncreaseBonus * 100) * count}%`)
     }
     if (eff.reactionDamageMultiplier) {
-      parts.push(`🔗 相生伤害 +${Math.round(eff.reactionDamageMultiplier * 100) * count}%`)
+      parts.push(`相生 +${Math.round(eff.reactionDamageMultiplier * 100) * count}%`)
     }
     if (eff.vulnerabilityBonus) {
-      parts.push(`🩸 敌军易伤 +${Math.round(eff.vulnerabilityBonus * 100) * count}%`)
+      parts.push(`易伤 +${Math.round(eff.vulnerabilityBonus * 100) * count}%`)
     }
     if (eff.critRateBonus) {
-      parts.push(`🎯 暴击率 +${Math.round(eff.critRateBonus * 100) * count}%`)
+      parts.push(`暴率 +${Math.round(eff.critRateBonus * 100) * count}%`)
     }
     if (eff.critDamageBonus) {
-      parts.push(`💥 暴伤 +${Math.round(eff.critDamageBonus * 100) * count}%`)
+      parts.push(`暴伤 +${Math.round(eff.critDamageBonus * 100) * count}%`)
     }
     if (eff.attackSpeedBonus) {
-      parts.push(`⚡ 攻速 +${Math.round(eff.attackSpeedBonus * 100) * count}%`)
+      parts.push(`攻速 +${Math.round(eff.attackSpeedBonus * 100) * count}%`)
     }
     if (eff.attackRangeBonus) {
-      parts.push(`🎯 射程 +${eff.attackRangeBonus * count}px`)
+      parts.push(`射程 +${eff.attackRangeBonus * count}px`)
     }
     if (eff.costGainBonus) {
-      parts.push(`🪙 军费 +${Math.round(eff.costGainBonus * 100) * count}%`)
+      parts.push(`军费 +${Math.round(eff.costGainBonus * 100) * count}%`)
     }
     if (eff.baseMaxHealthBonus) {
-      parts.push(`🏯 帅营上限 +${eff.baseMaxHealthBonus * count}`)
+      parts.push(`帅营 +${eff.baseMaxHealthBonus * count}`)
     }
     if (aug.id === 'aug_wooden_ox') {
-      parts.push(`🎲 易策令 +${2 * count}`)
+      parts.push(`易策令 +${2 * count}`)
     }
 
-    return parts.join('   ')
+    return parts.join('  ·  ')
   }
 
   private createFooter(centerX: number, y: number): void {
@@ -544,7 +557,10 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
         }
       )
 
+      this.prevBtn = prevBtn
+      this.nextBtn = nextBtn
       this.add([prevBtn, nextBtn, this.pageInfoText])
+      this.updatePageInfo()
     }
 
     const closeBtn = createInkButton(this.scene, centerX, y, 140, 36, '合卷归位', {
@@ -558,6 +574,15 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
   }
 
   private updatePageInfo(): void {
+    const maxStart = Math.max(0, this.aggregated.length - this.pageSize)
+    if (this.prevBtn) {
+      const canPrev = this.startIndex > 0
+      this.prevBtn.setAlpha(canPrev ? 1 : 0.42)
+    }
+    if (this.nextBtn) {
+      const canNext = this.startIndex < maxStart
+      this.nextBtn.setAlpha(canNext ? 1 : 0.42)
+    }
     if (!this.pageInfoText) return
     this.pageInfoText.setText(
       `显示 ${this.startIndex + 1}~${Math.min(this.aggregated.length, this.startIndex + this.pageSize)} / 共 ${this.aggregated.length} 种`
@@ -565,6 +590,8 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
   }
 
   private close(): void {
+    if (this.isClosing) return
+    this.isClosing = true
     SoundFX.thud(0.2)
     if (this.onCloseCallback) {
       this.onCloseCallback()
@@ -581,6 +608,10 @@ export class AugmentStatusModal extends Phaser.GameObjects.Container {
   }
 
   destroy(fromScene?: boolean): void {
+    if (this.modalTracked) {
+      this.modalTracked = false
+      popInkModal()
+    }
     if (this.wheelHandler && this.scene?.input) {
       this.scene.input.off('wheel', this.wheelHandler)
       this.wheelHandler = undefined

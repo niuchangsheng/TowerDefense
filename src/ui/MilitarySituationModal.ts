@@ -6,7 +6,8 @@ import {
   inkText,
   createInkButton,
   InkDepth,
-  INK_FONT
+  pushInkModal,
+  popInkModal
 } from './InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
@@ -17,6 +18,8 @@ import { SoundFX } from '@/effects/SoundFX'
 export class MilitarySituationModal extends Phaser.GameObjects.Container {
   private situation: MilitarySituation
   private onSelectCallback: (type: MilitaryTacticType) => void
+  private isClosing: boolean = false
+  private modalTracked: boolean = false
 
   constructor(
     scene: Phaser.Scene,
@@ -29,12 +32,20 @@ export class MilitarySituationModal extends Phaser.GameObjects.Container {
     super(scene, 0, 0)
     this.situation = situation
     this.onSelectCallback = onSelect
+    pushInkModal()
+    this.modalTracked = true
     this.setDepth(InkDepth.popup + 5)
 
     // 1. 半透明水墨遮罩（拦截底层交互）
     const overlay = scene.add.rectangle(0, 0, width, height, 0x111111, 0.8)
     overlay.setOrigin(0, 0)
     overlay.setInteractive()
+    overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
+    overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+    })
     this.add(overlay)
 
     // 2. 绘制中央宣纸长卷底板 (宽 860, 高 540)
@@ -206,6 +217,8 @@ export class MilitarySituationModal extends Phaser.GameObjects.Container {
       textColor: InkText.paper,
       fontSize: 16,
       onClick: () => {
+        if (this.isClosing) return
+        this.isClosing = true
         SoundFX.stamp()
         this.onSelectCallback(type)
         this.close()
@@ -224,5 +237,13 @@ export class MilitarySituationModal extends Phaser.GameObjects.Container {
         this.destroy()
       }
     })
+  }
+
+  destroy(fromScene?: boolean): void {
+    if (this.modalTracked) {
+      this.modalTracked = false
+      popInkModal()
+    }
+    super.destroy(fromScene)
   }
 }

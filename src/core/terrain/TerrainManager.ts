@@ -32,6 +32,14 @@ export class TerrainManager {
   }
 
   /**
+   * 渲染可布阵校场界桩角标（弱化留白焦虑，一眼识别黄金 160px 阵脉落点）
+   */
+  renderDeployableZones(areas?: Area[]): void {
+    if (!areas || areas.length === 0) return
+    this.terrainRenderer.renderDeployableZones(areas)
+  }
+
+  /**
    * 获取指定位置的地形类型
    */
   getTerrainAt(position: Point): TerrainType {

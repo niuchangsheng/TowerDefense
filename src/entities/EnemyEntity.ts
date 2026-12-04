@@ -50,6 +50,8 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   private statusMarkTimings: Map<string, { startMs: number; durationMs: number; colorHex: number }> = new Map()
   private sealCountdownGfx?: Phaser.GameObjects.Graphics
   private torsoStatusGfx?: Phaser.GameObjects.Graphics
+  private aegisOrbitGfx?: Phaser.GameObjects.Graphics
+  private aegisOrbitPhase: number = 0
   private vampiricTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimers: Map<string, Phaser.Time.TimerEvent> = new Map()
@@ -77,18 +79,18 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(scale)
     this.add(this.warriorSprite)
 
-    // 1.1 路线 A：2D 五层程序化骨架（放大人物存在感：Boss 吕布 0.50、精英 0.36、普通兵 0.28）
+    // 1.1 路线 A：2D 五层程序化骨架（鲜明剪影层级：小兵 0.27 < 精英 0.36 < 五虎上将 0.43 < 统帅 Boss 0.62）
     if (typeof scene?.add?.graphics === 'function') {
       const archetype: WarriorArchetype = isBoss ? 'lvbu' : isElite ? 'elite' : 'minion'
-      this.rigFootOffsetY = isBoss ? 18 : isElite ? 13 : 11
-      const rigScale = isBoss ? 0.50 : isElite ? 0.36 : 0.28
+      this.rigFootOffsetY = isBoss ? 22 : isElite ? 13 : 11
+      const rigScale = isBoss ? 0.62 : isElite ? 0.36 : 0.27
       this.warriorRig = new ProceduralWarriorRig(
         scene,
         Math.round(enemy.position.x),
         Math.round(enemy.position.y + this.rigFootOffsetY),
         archetype,
         rigScale,
-        11
+        isBoss ? 14 : 11
       )
       this.warriorRig.setState('walk')
       this.lastRigUpdateMs = scene?.time?.now ?? 0
@@ -97,18 +99,18 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
 
     // 贴地水墨影 + 精英/Boss 专属朱砂泥金椭圆地纹（摒弃旧版大圆圈，贴合 2D 立像透视）
     const footG = scene.add.graphics()
-    const footY = isBoss ? 14 : isElite ? 11 : 9
+    const footY = isBoss ? 17 : isElite ? 11 : 9
     if (typeof footG.fillEllipse === 'function') {
-      footG.fillStyle(0x1c1814, isBoss ? 0.22 : 0.14)
-      footG.fillEllipse(0, footY, isBoss ? 44 : isElite ? 30 : 22, isBoss ? 14 : isElite ? 10 : 7)
+      footG.fillStyle(0x1c1814, isBoss ? 0.26 : 0.14)
+      footG.fillEllipse(0, footY, isBoss ? 56 : isElite ? 30 : 22, isBoss ? 18 : isElite ? 10 : 7)
       if (isElite && typeof footG.strokeEllipse === 'function') {
         footG.lineStyle(1.4, InkColor.cinnabar, 0.68)
         footG.strokeEllipse(0, footY, 34, 11.5)
       } else if (isBoss && typeof footG.strokeEllipse === 'function') {
-        footG.lineStyle(1.8, 0x9e2b25, 0.82)
-        footG.strokeEllipse(0, footY, 48, 16)
-        footG.lineStyle(1.1, 0xc89b3c, 0.72)
-        footG.strokeEllipse(0, footY, 54, 18.5)
+        footG.lineStyle(2.0, 0x9e2b25, 0.88)
+        footG.strokeEllipse(0, footY, 60, 20)
+        footG.lineStyle(1.3, 0xd4af37, 0.82)
+        footG.strokeEllipse(0, footY, 68, 23)
       }
     }
     if (typeof this.addAt === 'function') {
@@ -134,9 +136,13 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       ease: 'Quad.easeInOut'
     })
 
-    // 4. 创建躯干水墨状态图元层、头顶篆刻印章倒计时环层、血条与五行铁壁护盾格
+    // 4. 创建躯干水墨状态图元层、Boss 环绕铁壁符盾层、头顶篆刻印章倒计时环层、血条与五行铁壁护盾格
     this.torsoStatusGfx = scene.add.graphics()
     this.add(this.torsoStatusGfx)
+    if (isBoss && (enemy.maxAegisGrids ?? 0) > 0) {
+      this.aegisOrbitGfx = scene.add.graphics()
+      this.add(this.aegisOrbitGfx)
+    }
     this.sealCountdownGfx = scene.add.graphics()
     this.add(this.sealCountdownGfx)
 
@@ -209,8 +215,12 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.warriorRig.update(dt)
     }
 
-    // 实时刷新头顶篆刻印章 2.5s 倒计时外环与躯干水墨状态图元（即便硬控定身/冰封也随帧刷新）
+    // 实时刷新头顶篆刻印章 2.5s 倒计时外环、Boss 环绕铁壁符盾与躯干水墨状态图元
     this.refreshStatusVisuals()
+    if (this.aegisOrbitGfx) {
+      this.aegisOrbitPhase += 0.06
+      this.drawBossAegisOrbit()
+    }
 
     // 【金·裂】移动流血真伤结算（每移动 28px 触发一次无视防御割裂流血）
     if (this.bleedDamagePerMove > 0 && stepDist > 0 && this.enemyData.isActive && this.enemyData.currentHealth > 0) {
@@ -239,45 +249,92 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     const isBossOrElite = this.enemyData.type === 'boss' || this.enemyData.type === 'elite'
     const healthPercent = Math.max(0, this.enemyData.currentHealth / this.enemyData.maxHealth)
 
-    // 普通怪：褪墨淡化表现生命，不渲染任何头顶血条
+    // 普通怪：满血不画血条保持留白；受伤后在脚下/头顶显露 1.8px 极细朱墨血线 + 轻度褪墨，提升残血可读性
     if (!isBossOrElite) {
       if (this.warriorSprite) {
-        this.warriorSprite.setAlpha(0.28 + 0.72 * healthPercent)
+        this.warriorSprite.setAlpha(0.45 + 0.55 * healthPercent)
+      }
+      this.warriorRig?.setOpacity(0.58 + 0.42 * healthPercent)
+      if (healthPercent < 0.995 && healthPercent > 0) {
+        const mw = 22
+        const my = -24
+        this.healthBar.fillStyle(InkColor.ink, 0.24)
+        this.healthBar.fillRect(-mw / 2, my, mw, 2)
+        const mc = healthPercent > 0.45 ? 0x627c4b : 0xa33228
+        this.healthBar.fillStyle(mc, 0.92)
+        this.healthBar.fillRect(-mw / 2, my, mw * healthPercent, 2)
       }
       return
     }
 
-    // 精英与首领：2px 极细淡墨枯笔血线
-    const width = this.enemyData.type === 'boss' ? 48 : 32
-    const height = 2
-    const yOffset = this.enemyData.type === 'boss' ? -(this.badgeRadius + 14) : -(this.badgeRadius + 8)
+    // 精英与首领：清晰纤细墨线血条（Boss 移高避开 0.62 骨架头冠）
+    const width = this.enemyData.type === 'boss' ? 56 : 34
+    const height = this.enemyData.type === 'boss' ? 3 : 2.2
+    const yOffset = this.enemyData.type === 'boss' ? -(this.badgeRadius + 28) : -(this.badgeRadius + 10)
 
     // 枯笔底衬
-    this.healthBar.fillStyle(InkColor.ink, 0.22)
+    this.healthBar.fillStyle(InkColor.ink, 0.28)
     this.healthBar.fillRect(-width / 2, yOffset, width, height)
 
     // 生命墨线
     const healthColor = healthPercent > 0.5 ? 0x5f7a4a : healthPercent > 0.25 ? 0xa0782f : 0x9e2b25
-    this.healthBar.fillStyle(healthColor, 0.95)
+    this.healthBar.fillStyle(healthColor, 0.96)
     this.healthBar.fillRect(-width / 2, yOffset, width * healthPercent, height)
 
-    // 渲染 Boss【五行铁壁】护盾格（位于血线下方 3px，鎏金金纹竹简）
+    // 渲染 Boss【五行铁壁】护盾格（位于血线下方 4px，鎏金金纹玄铁简）
     const maxGrids = this.enemyData.maxAegisGrids ?? 0
     const curGrids = this.enemyData.currentAegisGrids ?? 0
     if (maxGrids > 0) {
-      const aegisY = yOffset + 3.5
+      const aegisY = yOffset + height + 2.5
       const gap = 2
       const gridW = (width - gap * (maxGrids - 1)) / maxGrids
       for (let i = 0; i < maxGrids; i++) {
         const gx = -width / 2 + i * (gridW + gap)
-        this.healthBar.fillStyle(InkColor.ink, 0.2)
-        this.healthBar.fillRect(gx, aegisY, gridW, 2.5)
+        this.healthBar.fillStyle(InkColor.ink, 0.24)
+        this.healthBar.fillRect(gx, aegisY, gridW, 3)
         const fillRatio = Math.max(0, Math.min(1, curGrids - i))
         if (fillRatio > 0) {
-          this.healthBar.fillStyle(0xd99826, 0.95)
-          this.healthBar.fillRect(gx, aegisY, gridW * fillRatio, 2.5)
+          this.healthBar.fillStyle(0xe2a830, 0.98)
+          this.healthBar.fillRect(gx, aegisY, gridW * fillRatio, 3)
         }
       }
+      this.drawBossAegisOrbit()
+    }
+  }
+
+  /**
+   * 渲染 Boss 身周环绕的鎏金玄铁护体符片（直观映射当前剩余【五行铁壁】格数）
+   */
+  private drawBossAegisOrbit(): void {
+    const g = this.aegisOrbitGfx
+    if (!g || !g.scene) return
+    g.clear()
+
+    const curGrids = this.enemyData.currentAegisGrids ?? 0
+    const count = Math.ceil(curGrids)
+    if (count <= 0) return
+
+    const rx = 31
+    const ry = 13
+    const cy = -8
+    // 铁壁连环淡淡金气轨道
+    g.lineStyle(1.1, 0xd4af37, 0.36)
+    if (typeof g.strokeEllipse === 'function') {
+      g.strokeEllipse(0, cy, rx * 2, ry * 2)
+    }
+
+    for (let i = 0; i < count; i++) {
+      const angle = this.aegisOrbitPhase + (i / count) * Math.PI * 2
+      const sx = Math.cos(angle) * rx
+      const sy = cy + Math.sin(angle) * ry
+      const depthAlpha = 0.62 + 0.36 * ((Math.sin(angle) + 1) * 0.5)
+      // 六角玄铁泥金符盾
+      g.fillStyle(0x2d2318, depthAlpha)
+      g.fillRoundedRect(sx - 4.5, sy - 6, 9, 12, 2)
+      g.lineStyle(1.3, 0xe8b944, depthAlpha)
+      g.strokeRoundedRect(sx - 4.5, sy - 6, 9, 12, 2)
+      g.fillStyle(0xf5d678, depthAlpha)
+      g.fillCircle(sx, sy, 1.8)
     }
   }
 
@@ -360,7 +417,8 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       fx.damageText({ x: this.x, y: this.y - 20 }, '【雷怒暴走】', { color: '#ff1744' })
     }
 
-    // 5. 受伤受击白闪
+    // 5. 受伤受击白闪与骨架微挤压反馈（替代整屏顿帧，保持 1X~5X 打击脆爽）
+    this.warriorRig?.triggerHitFlash(0.11)
     if (this.scene?.tweens && this.warriorSprite) {
       this.scene.tweens.add({
         targets: this.warriorSprite,
@@ -453,10 +511,11 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.enemyData.lastAegisReactionType = undefined
       this.applyStun(1500)
       this.hitShake(8)
+      this.scene?.cameras?.main?.shake?.(140, 0.0045)
       if (this.scene) {
         const fx = new CharacterAttackFX(this.scene)
         fx.inkCrackShockwave({ x: this.x, y: this.y }, true)
-        fx.damageText({ x: this.x, y: this.y - 20 }, '【铁壁崩碎·易伤50%】', { color: '#ffd54f' })
+        fx.damageText({ x: this.x, y: this.y - 24 }, '【铁壁崩碎·易伤50%】', { color: '#ffd54f' })
       }
     }
 

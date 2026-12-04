@@ -3,7 +3,12 @@ import { Augment, StratagemCategory } from '@/types/augment'
 import { AUGMENT_POOL, REPEATABLE_AUGMENTS } from '@/data/augments'
 import { heroes, getHeroConfig } from '@/data/heroes'
 import { AugmentManager } from '@/core/augment/AugmentManager'
-import { AugmentSelectModal, getStratagemStyle, STRATAGEM_STYLE_MAP } from '@/ui/AugmentSelectModal'
+import {
+  AugmentSelectModal,
+  getStratagemStyle,
+  STRATAGEM_STYLE_MAP,
+  getAugmentOneLiner
+} from '@/ui/AugmentSelectModal'
 import { AugmentStatusModal } from '@/ui/AugmentStatusModal'
 import { WUXING_PALETTE } from '@/data/mechanics'
 import { WuXing } from '@/types'
@@ -16,7 +21,9 @@ import {
   ShanshuiShaderHandle,
   inkText,
   createPageBackButton,
-  inkToast
+  inkToast,
+  hasActiveInkModal,
+  resetInkModalCount
 } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
 
@@ -92,6 +99,8 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private listScrollY = 0
   private maxScrollLimit = 0
   private listAreaBounds = { x: 66, y: 168, w: 376, h: 522 }
+  private returnScene: string = 'TitleScene'
+  private returnHeroId?: string
   private cardRefs: CardVisualRef[] = []
   private wheelHandler?: (
     pointer: Phaser.Input.Pointer,
@@ -104,12 +113,14 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     super({ key: 'AugmentCompendiumScene' })
   }
 
-  init(data?: { augmentId?: string; volume?: string }): void {
+  init(data?: { augmentId?: string; volume?: string; returnScene?: string; returnHeroId?: string }): void {
     this.allAugments = [...AUGMENT_POOL, ...REPEATABLE_AUGMENTS]
     this.currentTab = 'all'
     this.selectedWuXingFilter = 'all'
     this.listScrollY = 0
     this.maxScrollLimit = 0
+    this.returnScene = data?.returnScene || 'TitleScene'
+    this.returnHeroId = data?.returnHeroId
     this.selectedAugmentId = data?.augmentId || this.allAugments[0]?.id || null
     this.simAugmentManager.reset()
     this.simWaveStep = 0
@@ -130,6 +141,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       }
       this.shanshuiBg?.destroy()
       this.shanshuiBg = null
+      resetInkModalCount()
     })
 
     const width = this.cameras.main.width
@@ -157,13 +169,18 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     // 6. 右侧锦囊精解卷轴
     this.filterAndRenderList()
 
-    // 7. 标准水墨返回按钮
+    // 7. 标准水墨返回按钮（支持跨场景返回栈）
     createPageBackButton(this, () => {
       SoundFX.stamp(0.4)
       try {
-        this.scene.start('TitleScene')
+        if (this.returnScene === 'HeroListScene') {
+          this.scene.start('HeroListScene', { heroId: this.returnHeroId })
+        } else {
+          this.scene.start(this.returnScene || 'TitleScene')
+        }
       } catch (err) {
-        console.error('Failed to return to TitleScene:', err)
+        console.error('Failed to return from AugmentCompendiumScene:', err)
+        this.scene.start('TitleScene')
       }
     })
   }
@@ -270,7 +287,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       this.toolbarContainer.destroy()
     }
     this.toolbarContainer = this.add.container(0, 0)
-    this.toolbarContainer.setDepth(10)
+    this.toolbarContainer.setDepth(12)
 
     const leftEdge = Math.round((width - 1148) / 2) // 66
     const rightEdge = leftEdge + 1148 // 1214
@@ -437,7 +454,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
           this.renderToolbar(width)
           this.filterAndRenderList()
           this.scrollListTo(savedScroll, false)
-          inkToast(this, '已清空已选锦囊，可重新模拟三选一或自由试装', 96)
+          inkToast(this, '已清空已选锦囊，可重新模拟三选一或自由试装', 678)
         }
       )
     })
@@ -517,7 +534,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     if (this.simAugmentManager.getActiveAugments().length >= 5 && this.simWaveStep >= 5) {
       this.simAugmentManager.reset()
       this.simWaveStep = 0
-      inkToast(this, '已重置 5 次选策模拟，重新开启第 1 轮三选一', 90)
+      inkToast(this, '已重置 5 次选策模拟，重新开启第 1 轮三选一', 678)
     }
 
     this.simAugmentManager.grantInstantStratagem()
@@ -538,7 +555,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
         inkToast(
           this,
           `已选《${selected.name}》（Wave ${currentWave} · ${this.simAugmentManager.getActiveAugments().length}/5）`,
-          96
+          678
         )
       },
       () => {
@@ -550,6 +567,12 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
   // ==================== 3. 左栏：锦囊名录卷（五行速筛 + 可滚列表 + 水墨滑块） ====================
 
+  private isPointerInListViewport(pointer: Phaser.Input.Pointer): boolean {
+    if (hasActiveInkModal()) return false
+    const b = this.listAreaBounds
+    return pointer.x >= b.x && pointer.x <= b.x + b.w && pointer.y >= b.y && pointer.y <= b.y + b.h
+  }
+
   private buildLeftListShell(width: number, height: number): void {
     const leftX = Math.round((width - 1148) / 2) // 66
     const listY = 122
@@ -557,7 +580,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     const listH = height - listY - 22 // 576
 
     this.leftPanelContainer = this.add.container(leftX, listY)
-    this.leftPanelContainer.setDepth(10)
+    this.leftPanelContainer.setDepth(9)
 
     const panelBg = this.add.graphics()
     panelBg.fillStyle(0xf5f0e5, 0.96)
@@ -573,9 +596,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     panelBg.lineBetween(1, 43, listW - 1, 43)
     this.leftPanelContainer.add(panelBg)
 
-    // 五行筛选按钮容器
-    this.wuXingBarContainer = this.add.container(0, 0)
-    this.leftPanelContainer.add(this.wuXingBarContainer)
+    // 五行筛选按钮置于 depth 12，高于滚动列表 (depth 10)，防止被滚出视口的隐形卡片拦截点击
+    this.wuXingBarContainer = this.add.container(leftX, listY)
+    this.wuXingBarContainer.setDepth(12)
     this.renderWuXingFilterBar(listW)
 
     // 列表滚动视口与几何遮罩
@@ -592,7 +615,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     const mask = this.listMaskGraphics.createGeometryMask()
 
     this.listContainer = this.add.container(leftX, scrollTopY)
-    this.listContainer.setDepth(11)
+    this.listContainer.setDepth(10)
     this.listContainer.setMask(mask)
 
     // 右侧纤细水墨滚动条轨道 + 滑块
@@ -600,7 +623,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.scrollbarThumbGfx = this.add.graphics()
     this.leftPanelContainer.add([this.scrollbarTrackGfx, this.scrollbarThumbGfx])
 
-    // 唯一滚轮监听（绝不重复绑定）
+    // 唯一滚轮监听（弹窗打开时自动锁止，绝不透传底层）
     if (this.wheelHandler) {
       this.input.off('wheel', this.wheelHandler)
     }
@@ -610,14 +633,32 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       _dx: number,
       dy: number
     ) => {
-      if (this.maxScrollLimit <= 0 || !this.listContainer) return
-      const b = this.listAreaBounds
-      if (pointer.x < b.x || pointer.x > b.x + b.w || pointer.y < b.y || pointer.y > b.y + b.h) {
-        return
-      }
+      if (hasActiveInkModal() || this.maxScrollLimit <= 0 || !this.listContainer) return
+      if (!this.isPointerInListViewport(pointer)) return
       this.scrollListTo(this.listScrollY - dy * 0.72, true)
     }
     this.input.on('wheel', this.wheelHandler)
+
+    // 支持触屏/指针拖拽列表滚动
+    let dragStartY: number | null = null
+    let dragStartScroll = 0
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.maxScrollLimit <= 0 || !this.isPointerInListViewport(pointer)) return
+      dragStartY = pointer.y
+      dragStartScroll = this.listScrollY
+    })
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (dragStartY === null || !pointer.isDown || hasActiveInkModal()) return
+      const dy = pointer.y - dragStartY
+      if (Math.abs(dy) >= 6) {
+        this.scrollListTo(dragStartScroll + dy, false)
+      }
+    })
+    const stopDrag = () => {
+      dragStartY = null
+    }
+    this.input.on('pointerup', stopDrag)
+    this.input.on('pointerupoutside', stopDrag)
   }
 
   private renderWuXingFilterBar(listW: number): void {
@@ -921,24 +962,8 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     affinBg.lineStyle(0.9, style.stroke, 0.48)
     affinBg.strokeRoundedRect(w - 9 - affinW, 12, affinW, 20, 3)
 
-    // 第二行：四字词头 + 一句话精炼亮点（高对比加粗，绝不发虚）
-    const shortMech = this.getShortMechanismTag(aug)
-    const mechTxt = inkText(this, 14, 49, shortMech, {
-      size: 12,
-      color: style.text,
-      bold: true,
-      originX: 0,
-      originY: 0.5
-    })
-
-    const highlightX = Math.round(14 + mechTxt.width + 6)
-    const remainW = Math.max(80, w - highlightX - 12)
-    const maxChars = Math.max(8, Math.floor(remainW / 12.4))
-    const rawHighlight = this.getConciseCoreEffect(aug)
-    const oneLine =
-      rawHighlight.length > maxChars ? `${rawHighlight.slice(0, maxChars - 1)}…` : rawHighlight
-
-    const subTxt = inkText(this, highlightX, 49, `· ${oneLine}`, {
+    // 第二行：完整极简一句核心卖点（告别掐头去尾的“…”截断残句）
+    const subTxt = inkText(this, 14, 49, getAugmentOneLiner(aug), {
       size: 12,
       color: '#383228',
       bold: true,
@@ -950,7 +975,8 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       .zone(Math.round(w / 2), Math.round(h / 2), w, h)
       .setInteractive({ useHandCursor: true })
 
-    hit.on('pointerover', () => {
+    hit.on('pointerover', (pointer: Phaser.Input.Pointer) => {
+      if (!this.isPointerInListViewport(pointer)) return
       if (this.selectedAugmentId !== aug.id) {
         drawBg(false, true)
       }
@@ -960,12 +986,13 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
         drawBg(false, false)
       }
     })
-    hit.on('pointerdown', () => {
+    hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.isPointerInListViewport(pointer)) return
       SoundFX.thud(0.18)
       this.selectAugment(aug.id, false)
     })
 
-    container.add([affinBg, titleTxt, affinTxt, mechTxt, subTxt, hit])
+    container.add([affinBg, titleTxt, affinTxt, subTxt, hit])
 
     return {
       container,
@@ -1021,11 +1048,11 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       }
       this.simWaveStep = remaining.length
       SoundFX.bowSnap(0.22)
-      inkToast(this, `已从模拟构筑移出《${aug.name}》（当前 ${remaining.length}/5）`, 96)
+      inkToast(this, `已从模拟构筑移出《${aug.name}》（当前 ${remaining.length}/5）`, 678)
     } else {
       if (active.length >= 5) {
         SoundFX.thud(0.25)
-        inkToast(this, '模拟构筑已满 5 卷（单局上限），可先点击右上【已选构筑】调整或清空', 96)
+        inkToast(this, '模拟构筑已满 5 卷（单局上限），可先点击右上【已选构筑】调整或清空', 678)
         return
       }
       this.simAugmentManager.selectAugment(aug)
@@ -1034,7 +1061,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       inkToast(
         this,
         `已试装《${aug.name}》进模拟构筑（${this.simAugmentManager.getActiveAugments().length}/5）`,
-        96
+        678
       )
     }
 
@@ -1400,21 +1427,20 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     this.detailContainer.add(effectCard)
 
-    // ===== Band 3：实战选策三格指南（y = 342 .. 498，高 156px，纯净明宣 + 13px 高清正文 + 跨馆直达） =====
-    const gridY = 342
-    const colGap = 15
-    const colW = Math.floor((contentW - colGap * 2) / 3) // 226px
-    const colH = 156
-
+    // ===== Band 3：极简战局速查带（y = 340 .. 396，高 56px，砍掉 156px 模板套话） =====
+    const stripY = 340
+    const stripH = 56
+    const stripColGap = 12
+    const stripColW = Math.floor((contentW - stripColGap * 2) / 3) // 228px
     const firstWx = aug.wuXingRequirement?.[0]
-    const quickCards = [
+
+    const tacticalItems = [
       {
-        header: '◆ 契合阵容',
-        main: this.getShortAffinityTag(aug),
-        sub: this.getAffinitySubNote(aug),
+        label: '◆ 契合阵容',
+        value: this.getShortAffinityTag(aug),
         stroke: style.stroke,
         color: style.text,
-        linkLabel: firstWx ? `查${WUXING_PALETTE[firstWx].char}行脉络 ▸` : undefined,
+        linkLabel: firstWx ? `查${WUXING_PALETTE[firstWx].char}行 ▸` : undefined,
         onLinkClick: firstWx
           ? () => {
               SoundFX.stamp(0.28)
@@ -1427,95 +1453,262 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
           : undefined
       },
       {
-        header: '◆ 最佳天时',
-        main: this.getShortWeatherTitle(aug),
-        sub: this.getShortWeatherSub(aug),
+        label: '◆ 最佳天时',
+        value: this.getShortWeatherTitle(aug),
         stroke: 0x295b7a,
         color: '#1d4663'
       },
       {
-        header: '◆ 专克强敌',
-        main: this.getShortBossTitle(aug),
-        sub: this.getShortBossSub(aug),
+        label: '◆ 专克强敌',
+        value: this.getShortBossTitle(aug),
         stroke: 0xa33229,
         color: '#992b22'
       }
     ]
 
-    quickCards.forEach((qc, i) => {
-      const cardLeft = padX + i * (colW + colGap)
-      const cx = Math.round(colW / 2)
-      const qCard = this.add.container(cardLeft, gridY)
-
+    tacticalItems.forEach((ti, i) => {
+      const cxLeft = padX + i * (stripColW + stripColGap)
+      const qCard = this.add.container(cxLeft, stripY)
       const qBg = this.add.graphics()
       qBg.fillStyle(0xfcf9f2, 0.98)
-      qBg.fillRoundedRect(0, 0, colW, colH, 5)
-      qBg.lineStyle(1.1, qc.stroke, 0.5)
-      qBg.strokeRoundedRect(0, 0, colW, colH, 5)
-      qBg.fillStyle(qc.stroke, 0.94)
-      qBg.fillRoundedRect(0, 0, colW, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
-      qBg.lineStyle(1, InkColor.inkFaint, 0.22)
-      qBg.lineBetween(16, 70, colW - 16, 70)
+      qBg.fillRoundedRect(0, 0, stripColW, stripH, 5)
+      qBg.lineStyle(1, ti.stroke, 0.45)
+      qBg.strokeRoundedRect(0, 0, stripColW, stripH, 5)
+      qBg.fillStyle(ti.stroke, 0.92)
+      qBg.fillRoundedRect(0, 0, 3.5, stripH, { tl: 5, bl: 5, tr: 0, br: 0 })
+      qCard.add(qBg)
 
-      const hTxt = inkText(this, cx, 20, qc.header, {
-        size: 12,
-        color: '#484236',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-
-      const mTxt = inkText(this, cx, 47, qc.main, {
-        size: 15,
-        color: qc.color,
-        bold: true,
-        wrapWidth: colW - 16,
-        originX: 0.5,
-        originY: 0.5
-      })
-      mTxt.setAlign('center')
-
-      const sTxt = inkText(this, cx, 78, qc.sub, {
-        size: 13,
-        color: '#1f1b16',
-        bold: false,
-        wrapWidth: colW - 22,
-        lineSpacing: 2,
-        originX: 0.5,
-        originY: 0
-      })
-      sTxt.setAlign('center')
-
-      qCard.add([qBg, hTxt, mTxt, sTxt])
-
-      if (qc.linkLabel && qc.onLinkClick) {
-        const lBtnY = colH - 18
-        const lTxt = inkText(this, cx, lBtnY, qc.linkLabel, {
+      qCard.add(
+        inkText(this, 12, 16, ti.label, {
           size: 12,
-          color: qc.color,
+          color: '#484236',
           bold: true,
-          originX: 0.5,
+          originX: 0,
           originY: 0.5
         })
-        const lW = Math.round(lTxt.width + 16)
+      )
+      qCard.add(
+        inkText(this, 12, 38, ti.value, {
+          size: 14,
+          color: ti.color,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      if (ti.linkLabel && ti.onLinkClick) {
+        const lTxt = inkText(this, stripColW - 10, 16, ti.linkLabel, {
+          size: 12,
+          color: ti.color,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        const lW = Math.round(lTxt.width + 12)
         const lG = this.add.graphics()
-        const drawLink = (hovered: boolean) => {
+        const drawL = (hovered: boolean) => {
           lG.clear()
           lG.fillStyle(hovered ? style.tint : 0xf1ece0, 0.96)
-          lG.fillRoundedRect(cx - lW / 2, lBtnY - 10, lW, 20, 4)
-          lG.lineStyle(1, qc.stroke, hovered ? 0.9 : 0.48)
-          lG.strokeRoundedRect(cx - lW / 2, lBtnY - 10, lW, 20, 4)
+          lG.fillRoundedRect(stripColW - 4 - lW, 6, lW, 20, 4)
         }
-        drawLink(false)
-        const lHit = this.add.zone(cx, lBtnY, lW + 6, 22).setInteractive({ useHandCursor: true })
-        lHit.on('pointerover', () => drawLink(true))
-        lHit.on('pointerout', () => drawLink(false))
-        lHit.on('pointerdown', qc.onLinkClick)
+        drawL(false)
+        const lHit = this.add
+          .zone(stripColW - 4 - lW / 2, 16, lW + 4, 22)
+          .setInteractive({ useHandCursor: true })
+        lHit.on('pointerover', () => drawL(true))
+        lHit.on('pointerout', () => drawL(false))
+        lHit.on('pointerdown', ti.onLinkClick)
         qCard.add([lG, lTxt, lHit])
       }
 
       this.detailContainer?.add(qCard)
     })
+
+    // ===== Band 4：当前模拟构筑 · 实时 BD 总览台（y = 406 .. 502，高 96px） =====
+    const bdY = 406
+    const bdH = 96
+    const bdBox = this.add.container(padX, bdY)
+    const activeBuild = this.simAugmentManager.getActiveAugments()
+
+    const bdBg = this.add.graphics()
+    bdBg.fillStyle(0xfcf9f2, 0.98)
+    bdBg.fillRoundedRect(0, 0, contentW, bdH, 6)
+    bdBg.lineStyle(1.1, activeBuild.length > 0 ? 0x8f6b18 : InkColor.inkFaint, activeBuild.length > 0 ? 0.65 : 0.36)
+    bdBg.strokeRoundedRect(0, 0, contentW, bdH, 6)
+    bdBg.fillStyle(0x8f6b18, activeBuild.length > 0 ? 0.94 : 0.45)
+    bdBg.fillRoundedRect(0, 0, 4, bdH, { tl: 6, bl: 6, tr: 0, br: 0 })
+    bdBox.add(bdBg)
+
+    bdBox.add(
+      inkText(this, 14, 18, `◆ 当前模拟构筑 (${activeBuild.length}/5)`, {
+        size: 13,
+        color: '#78520e',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+
+    // 右上角：实时 4 乘区累计收益胶囊（仅展示非零项，零噪音）
+    const totalSummaryParts: Array<{ label: string; color: string; bg: number }> = []
+    const atkSum = Math.round(this.simAugmentManager.getAttackPercentBonus() * 100)
+    const spdSum = Math.round(this.simAugmentManager.getAttackSpeedBonus() * 100)
+    const dmgSum = Math.round(this.simAugmentManager.getDamageIncreaseBonus() * 100)
+    const rxSum = Math.round(this.simAugmentManager.getReactionMultiplierBonus() * 100)
+    const vulnSum = Math.round(this.simAugmentManager.getVulnerabilityBonus() * 100)
+    const critDSum = Math.round(this.simAugmentManager.getCritDamageBonus() * 100)
+    if (atkSum > 0) totalSummaryParts.push({ label: `攻击 +${atkSum}%`, color: '#992b22', bg: 0xf4e8e3 })
+    if (dmgSum > 0) totalSummaryParts.push({ label: `增伤 +${dmgSum}%`, color: '#2c5929', bg: 0xe7efe2 })
+    if (rxSum > 0) totalSummaryParts.push({ label: `相生 +${rxSum}%`, color: '#2c5929', bg: 0xe7efe2 })
+    if (vulnSum > 0) totalSummaryParts.push({ label: `易伤 +${vulnSum}%`, color: '#4f3566', bg: 0xede7f0 })
+    if (spdSum > 0) totalSummaryParts.push({ label: `攻速 +${spdSum}%`, color: '#1d4663', bg: 0xe4edf1 })
+    if (critDSum > 0) totalSummaryParts.push({ label: `暴伤 +${critDSum}%`, color: '#78520e', bg: 0xf2ebd8 })
+
+    if (activeBuild.length > 0) {
+      let sumX = 166
+      for (const sp of totalSummaryParts.slice(0, 5)) {
+        const st = inkText(this, 0, 18, sp.label, {
+          size: 12,
+          color: sp.color,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const sw = Math.round(st.width + 14)
+        if (sumX + sw > contentW - 68) {
+          st.destroy()
+          break
+        }
+        st.setX(Math.round(sumX + sw / 2))
+        const sg = this.add.graphics()
+        sg.fillStyle(sp.bg, 0.96)
+        sg.fillRoundedRect(sumX, 8, sw, 20, 4)
+        bdBox.add([sg, st])
+        sumX += sw + 6
+      }
+
+      // 清空构筑按钮
+      const clrW = 48
+      const clrCx = contentW - 14 - clrW / 2
+      const clrBtn = this.add.container(Math.round(clrCx), 18)
+      const clrBg = this.add.graphics()
+      const drawClr = (hovered: boolean) => {
+        clrBg.clear()
+        clrBg.fillStyle(hovered ? InkColor.cinnabar : 0xf1ece0, 0.96)
+        clrBg.fillRoundedRect(-clrW / 2, -10, clrW, 20, 4)
+      }
+      drawClr(false)
+      const clrTxt = inkText(this, 0, 0, '清空', {
+        size: 12,
+        color: InkText.cinnabar,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      const clrHit = this.add.zone(0, 0, clrW, 22).setInteractive({ useHandCursor: true })
+      clrHit.on('pointerover', () => {
+        drawClr(true)
+        clrTxt.setColor('#fbf7ee')
+      })
+      clrHit.on('pointerout', () => {
+        drawClr(false)
+        clrTxt.setColor(InkText.cinnabar)
+      })
+      clrHit.on('pointerdown', () => {
+        this.simAugmentManager.reset()
+        this.simWaveStep = 0
+        const savedScroll = this.listScrollY
+        this.renderToolbar(this.cameras.main.width)
+        this.filterAndRenderList()
+        this.scrollListTo(savedScroll, false)
+        inkToast(this, '已清空模拟构筑', 678)
+      })
+      clrBtn.add([clrBg, clrTxt, clrHit])
+      bdBox.add(clrBtn)
+    } else {
+      bdBox.add(
+        inkText(
+          this,
+          contentW - 14,
+          18,
+          '点右上【＋ 试装构筑】或【模拟拆策】，实时演算 5 卷 BD 累计收益',
+          {
+            size: 12,
+            color: '#484236',
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          }
+        )
+      )
+    }
+
+    // 5 枚构筑槽位（已装锦囊可点击跳转，空槽呈现极简虚框）
+    const slotCount = 5
+    const slotGap = 8
+    const slotW = Math.floor((contentW - 28 - slotGap * (slotCount - 1)) / slotCount) // 129px
+    const slotH = 44
+    const slotY = 40
+    for (let s = 0; s < slotCount; s++) {
+      const sx = 14 + s * (slotW + slotGap)
+      const picked = activeBuild[s]
+      const sG = this.add.graphics()
+      if (picked) {
+        const pStyle = getStratagemStyle(picked)
+        sG.fillStyle(pStyle.tint, 0.92)
+        sG.fillRoundedRect(sx, slotY, slotW, slotH, 5)
+        sG.lineStyle(1.1, pStyle.stroke, 0.72)
+        sG.strokeRoundedRect(sx, slotY, slotW, slotH, 5)
+        bdBox.add(sG)
+
+        bdBox.add(
+          inkText(this, Math.round(sx + slotW / 2), slotY + 15, `《${picked.name}》`, {
+            size: 12,
+            color: pStyle.text,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+        const shortTag = (picked.mechanismTitle || '').replace(/[【】]/g, '').split('·')[0] || '已装'
+        bdBox.add(
+          inkText(this, Math.round(sx + slotW / 2), slotY + 32, shortTag, {
+            size: 12,
+            color: '#383228',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+
+        const sHit = this.add
+          .zone(Math.round(sx + slotW / 2), Math.round(slotY + slotH / 2), slotW, slotH)
+          .setInteractive({ useHandCursor: true })
+        sHit.on('pointerdown', () => {
+          SoundFX.bowSnap(0.18)
+          this.selectAugment(picked.id, true)
+        })
+        bdBox.add(sHit)
+      } else {
+        sG.fillStyle(0xf4efe4, 0.85)
+        sG.fillRoundedRect(sx, slotY, slotW, slotH, 5)
+        sG.lineStyle(1, InkColor.inkFaint, 0.34)
+        sG.strokeRoundedRect(sx, slotY, slotW, slotH, 5)
+        bdBox.add(sG)
+        bdBox.add(
+          inkText(this, Math.round(sx + slotW / 2), Math.round(slotY + slotH / 2), `锦囊槽 ${s + 1}`, {
+            size: 12,
+            color: '#6e6659',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      }
+    }
+
+    this.detailContainer.add(bdBox)
 
     // ===== Band 4：底部相生五环 / 同系奇谋快切栏（y = 512 .. 558，高 46px） =====
     const chainY = detailH - 64
@@ -1545,15 +1738,64 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       : this.allAugments.filter((a) => !a.repeatable && a.stratagemCategory === aug.stratagemCategory)
 
     const startPx = Math.round(14 + chainLabel.width + 12)
-    const availW = contentW - startPx - 12
-    const btnGap = 7
+    const maxVisiblePeers = 6
+    const needsWindow = peers.length > maxVisiblePeers
+    const curPeerIdx = Math.max(0, peers.findIndex((p) => p.id === aug.id))
+    const winStart = needsWindow
+      ? Phaser.Math.Clamp(curPeerIdx - Math.floor(maxVisiblePeers / 2), 0, peers.length - maxVisiblePeers)
+      : 0
+    const visiblePeers = needsWindow ? peers.slice(winStart, winStart + maxVisiblePeers) : peers
+
+    const arrowW = needsWindow ? 24 : 0
+    const arrowGap = needsWindow ? 5 : 0
+    const peersStartX = startPx + (needsWindow ? arrowW + arrowGap : 0)
+    const availW = contentW - peersStartX - 12 - (needsWindow ? arrowW + arrowGap : 0)
+    const btnGap = 6
     const btnW = Math.min(
       106,
-      Math.floor((availW - (peers.length - 1) * btnGap) / Math.max(1, peers.length))
+      Math.floor((availW - (visiblePeers.length - 1) * btnGap) / Math.max(1, visiblePeers.length))
     )
 
-    let px = startPx
-    peers.forEach((peer, idx) => {
+    if (needsWindow) {
+      const makeArrow = (ax: number, glyph: string, targetIdx: number, enabled: boolean) => {
+        const aBtn = this.add.container(Math.round(ax + arrowW / 2), Math.round(chainH / 2))
+        const aBg = this.add.graphics()
+        aBg.fillStyle(enabled ? 0xfcf9f2 : 0xe5dfd1, 0.96)
+        aBg.fillRoundedRect(-arrowW / 2, -14, arrowW, 28, 4)
+        aBg.lineStyle(1, InkColor.inkFaint, enabled ? 0.55 : 0.25)
+        aBg.strokeRoundedRect(-arrowW / 2, -14, arrowW, 28, 4)
+        const aTxt = inkText(this, 0, 0, glyph, {
+          size: 12,
+          color: enabled ? InkText.strong : InkText.faint,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        aBtn.add([aBg, aTxt])
+        if (enabled) {
+          const aHit = this.add.zone(0, 0, arrowW, 28).setInteractive({ useHandCursor: true })
+          aHit.on('pointerdown', () => {
+            SoundFX.thud(0.18)
+            this.selectAugment(peers[targetIdx].id, true)
+          })
+          aBtn.add(aHit)
+        } else {
+          aBtn.setAlpha(0.5)
+        }
+        chainBar.add(aBtn)
+      }
+      makeArrow(startPx, '◀', Math.max(0, curPeerIdx - 1), curPeerIdx > 0)
+      makeArrow(
+        contentW - 12 - arrowW,
+        '▶',
+        Math.min(peers.length - 1, curPeerIdx + 1),
+        curPeerIdx < peers.length - 1
+      )
+    }
+
+    let px = peersStartX
+    visiblePeers.forEach((peer, localIdx) => {
+      const idx = winStart + localIdx
       const isCur = peer.id === aug.id
       const label =
         isChainCategory && idx < 5 ? `${CIRCLED_NUMS[idx]} ${peer.name}` : peer.name
@@ -1581,6 +1823,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
         originX: 0.5,
         originY: 0.5
       })
+      if (pTxt.width > btnW - 8) {
+        pTxt.setScale((btnW - 8) / pTxt.width)
+      }
 
       const pHit = this.add.zone(0, 0, btnW, 28).setInteractive({ useHandCursor: true })
       pHit.on('pointerover', () => {
@@ -1611,12 +1856,6 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
   // ==================== 5. 文本提炼与数值胶囊助手 ====================
 
-  private getShortMechanismTag(aug: Augment): string {
-    const raw = (aug.mechanismTitle || aug.subtitle || '专属奇谋').replace(/^【|】$/g, '')
-    const parts = raw.split('·')
-    return parts[0] || raw
-  }
-
   private getCompactAffinityTag(aug: Augment): string {
     if (aug.heroRequirement) {
       const hCfg = getHeroConfig(aug.heroRequirement)
@@ -1637,26 +1876,12 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       return `${hCfg?.name || '名将'}专属`
     }
     if (aug.wuXingRequirement && aug.wuXingRequirement.length > 0) {
-      return `${aug.wuXingRequirement.map((wx) => INK_WUXING[wx]?.label || wx).join(' + ')}系共鸣`
+      return `${aug.wuXingRequirement.map((wx) => INK_WUXING[wx]?.label || wx).join('+')}系共鸣`
     }
     if (aug.repeatable) {
       return '无限叠加'
     }
     return '全阵容通用'
-  }
-
-  private getAffinitySubNote(aug: Augment): string {
-    if (aug.heroRequirement) {
-      const hCfg = getHeroConfig(aug.heroRequirement)
-      return `${hCfg?.name || '该将'}在场时优先触发保底抽取，核心机制完全解锁`
-    }
-    if (aug.wuXingRequirement && aug.wuXingRequirement.length > 0) {
-      return '对应五行武将在场时触发三选一保底，契合相生体系'
-    }
-    if (aug.repeatable) {
-      return '25 卷典故奇谋修满后自动接续，可无限叠加成长'
-    }
-    return '任意五虎上将阵容均可直接生效，泛用度极高'
   }
 
   private getConciseCoreEffect(aug: Augment): string {
@@ -1791,17 +2016,6 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     return '全天时通用'
   }
 
-  private getShortWeatherSub(aug: Augment): string {
-    const raw = (aug.synergyWeather || '').trim()
-    if (!raw) return '不受天时限制，全天候稳定发挥'
-    const stripped = raw
-      .replace(/^(?:天克|配合)?【[^】]+】\s*[·：:]?\s*/, '')
-      .replace(/^（([^）]+)）$/, '$1')
-      .trim()
-    const finalStr = stripped || raw
-    return finalStr.length > 40 ? `${finalStr.slice(0, 39)}…` : finalStr
-  }
-
   private getShortBossTitle(aug: Augment): string {
     const b = aug.counterBoss || ''
     const match = b.match(/【([^】]+)】/)
@@ -1810,16 +2024,5 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     }
     if (b.includes('五大统帅')) return '通杀五大统帅'
     return '全兵种 / 首领'
-  }
-
-  private getShortBossSub(aug: Augment): string {
-    const raw = (aug.counterBoss || '').trim()
-    if (!raw) return '加速击碎统帅五行铁壁，稳定攻坚'
-    const stripped = raw
-      .replace(/^(?:专克|天克)?【[^】]+】\s*[·：:]?\s*/, '')
-      .replace(/^（([^）]+)）$/, '$1')
-      .trim()
-    const finalStr = stripped || raw
-    return finalStr.length > 40 ? `${finalStr.slice(0, 39)}…` : finalStr
   }
 }

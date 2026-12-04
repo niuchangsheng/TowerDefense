@@ -199,9 +199,12 @@ export function sectionHeader(
 export interface InkButtonOptions {
   fill?: number
   hoverFill?: number
+  pressedFill?: number
   textColor?: string
+  hoverTextColor?: string
   fontSize?: number
   stroke?: number
+  disabled?: boolean
   onClick?: () => void
   debounceMs?: number
 }
@@ -296,11 +299,38 @@ export function inkToast(
   return toast
 }
 
+// ===== 全局模态栈（用于拦截底层滚轮滚动、快捷键穿透与 ESC 闭锁） =====
+let activeInkModalCount = 0
+
+export function pushInkModal(): void {
+  activeInkModalCount += 1
+}
+
+export function popInkModal(): void {
+  activeInkModalCount = Math.max(0, activeInkModalCount - 1)
+}
+
+export function hasActiveInkModal(): boolean {
+  return activeInkModalCount > 0
+}
+
+export function resetInkModalCount(): void {
+  activeInkModalCount = 0
+}
+
 export interface InkDialogOptions {
   fill?: number
   stroke?: number
   strokeWidth?: number
   radius?: number
+  /** 弹窗统一关闭回调（供 ESC / 点击遮罩自动触发） */
+  onClose?: () => void
+  /** 是否允许按 ESC 关闭（需提供 onClose，默认 true） */
+  closeOnEsc?: boolean
+  /** 是否允许点击遮罩关闭（需提供 onClose，默认 false 防止误触丢失编辑态） */
+  closeOnBackdrop?: boolean
+  /** 遮罩透明度（默认 0.38） */
+  overlayAlpha?: number
 }
 
 export interface InkDialog {
@@ -312,7 +342,7 @@ export interface InkDialog {
 
 /**
  * 模态对话框：淡墨遮罩 + 居中圆角面板。
- * 关闭时同时销毁 overlay 与 panel。
+ * 自动接入全局模态栈（overlay 销毁时自动出栈），支持 ESC 与遮罩关闭。
  */
 export function createInkDialog(
   scene: Phaser.Scene,
@@ -322,13 +352,51 @@ export function createInkDialog(
 ): InkDialog {
   const width = scene.cameras.main.width
   const height = scene.cameras.main.height
+  const {
+    onClose,
+    closeOnEsc = true,
+    closeOnBackdrop = false,
+    overlayAlpha = 0.38
+  } = options
 
-  const overlay = scene.add.rectangle(width / 2, height / 2, width, height, InkColor.ink, 0.35)
+  pushInkModal()
+  let popped = false
+  const releaseModal = () => {
+    if (popped) return
+    popped = true
+    popInkModal()
+  }
+
+  const overlay = scene.add.rectangle(width / 2, height / 2, width, height, InkColor.ink, overlayAlpha)
   overlay.setInteractive()
+  overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+    event?.stopPropagation?.()
+    if (closeOnBackdrop && onClose) {
+      onClose()
+    }
+  })
+  overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+    event?.stopPropagation?.()
+  })
   overlay.setDepth(InkDepth.overlay)
 
   const panel = createPanel(scene, (width - w) / 2, (height - h) / 2, w, h, options)
   panel.setDepth(InkDepth.popup)
+
+  let escHandler: (() => void) | undefined
+  if (closeOnEsc && onClose && scene.input?.keyboard) {
+    escHandler = () => {
+      onClose()
+    }
+    scene.input.keyboard.on('keydown-ESC', escHandler)
+  }
+
+  overlay.once('destroy', () => {
+    releaseModal()
+    if (escHandler && scene.input?.keyboard) {
+      scene.input.keyboard.off('keydown-ESC', escHandler)
+    }
+  })
 
   return { overlay, panel }
 }
@@ -349,9 +417,12 @@ export function createInkButton(
   const {
     fill = InkColor.paperPanel,
     hoverFill = InkColor.paperDeep,
+    pressedFill,
     textColor = InkText.ink,
+    hoverTextColor,
     fontSize = InkFontSize.md,
     stroke,
+    disabled = false,
     onClick,
     debounceMs = 250
   } = options
@@ -360,8 +431,10 @@ export function createInkButton(
 
   const bg = scene.add.rectangle(0, 0, w, h, fill)
   const borderCol = stroke !== undefined ? stroke : InkColor.inkFaint
-  bg.setStrokeStyle(1.2, borderCol, stroke !== undefined ? 0.88 : 0.45)
-  bg.setInteractive({ useHandCursor: true })
+  bg.setStrokeStyle(1.2, borderCol, disabled ? 0.35 : (stroke !== undefined ? 0.88 : 0.45))
+  if (!disabled) {
+    bg.setInteractive({ useHandCursor: true })
+  }
 
   const text = inkText(scene, 0, 0, label, {
     size: fontSize,
@@ -369,6 +442,9 @@ export function createInkButton(
     bold: true,
     originX: 0.5
   })
+  if (disabled) {
+    btn.setAlpha(0.72)
+  }
 
   // 古风内嵌折角与丝线层（置于索引 2，不影响 getAt(0)/getAt(1)）
   const trim = scene.add.graphics()
@@ -381,26 +457,48 @@ export function createInkButton(
 
   btn.add([bg, text, trim])
 
-  let lastClickTime = 0
+  if (!disabled) {
+    let lastClickTime = 0
+    let isPointerDownInside = false
+    const effectivePressedFill = pressedFill ?? hoverFill
 
-  bg.on('pointerover', () => bg.setFillStyle(hoverFill))
-  bg.on('pointerout', () => bg.setFillStyle(fill))
-  bg.on('pointerdown', () => bg.setFillStyle(hoverFill))
-  bg.on('pointerup', () => {
-    bg.setFillStyle(hoverFill)
+    bg.on('pointerover', () => {
+      bg.setFillStyle(hoverFill)
+      if (hoverTextColor) text.setColor(hoverTextColor)
+    })
+    bg.on('pointerout', () => {
+      isPointerDownInside = false
+      bg.setFillStyle(fill)
+      btn.setScale(1)
+      if (hoverTextColor) text.setColor(textColor)
+    })
+    bg.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+      event?.stopPropagation?.()
+      isPointerDownInside = true
+      bg.setFillStyle(effectivePressedFill)
+      btn.setScale(0.98)
+    })
+    bg.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+      event?.stopPropagation?.()
+      const wasDown = isPointerDownInside
+      isPointerDownInside = false
+      btn.setScale(1)
+      bg.setFillStyle(hoverFill)
+      if (!wasDown) return
 
-    const now = Date.now()
-    if (now - lastClickTime < debounceMs) {
-      return
-    }
-    lastClickTime = now
+      const now = Date.now()
+      if (now - lastClickTime < debounceMs) {
+        return
+      }
+      lastClickTime = now
 
-    try {
-      onClick?.()
-    } catch (err) {
-      console.error('[InkButton] 点击执行异常:', err)
-    }
-  })
+      try {
+        onClick?.()
+      } catch (err) {
+        console.error('[InkButton] 点击执行异常:', err)
+      }
+    })
+  }
 
   return btn
 }

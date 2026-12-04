@@ -23,6 +23,7 @@ import {
 import { InteractiveWuxingDiagram } from '@/ui/InteractiveWuxingDiagram'
 
 type CalcScenario = 'normal' | 'shred' | 'true'
+type CalcPreset = 'custom' | 'stack_atk' | 'balanced_4'
 
 interface TabVisualRefs {
   key: MechanicsTab
@@ -37,13 +38,45 @@ interface TabVisualRefs {
 /** 顺时针五行相生排布顺序，与左侧星盘阵图一一对应 */
 const WUXING_CYCLE_ORDER: WuXing[] = ['metal', 'water', 'wood', 'fire', 'earth']
 
-/** 五行基础状态精炼专克标牌 */
-const SHORT_COUNTER_LABEL: Record<WuXing, string> = {
-  metal: '专克 · 防御',
-  water: '专克 · 移速',
-  wood:  '专克 · 生命',
-  fire:  '放大 · 攻击',
-  earth: '专克 · 反暴'
+/** 五虎对位速查表（精炼专克标牌 + 核心机制大标签 + 1 句实战要点，零相生胶囊重复） */
+const OVERVIEW_COUNTER_MAP: Record<
+  WuXing,
+  { counter: string; coreRule: string; tip: string }
+> = {
+  metal: {
+    counter: '专克 · 防御',
+    coreRule: '唯一破甲 35% · 位移流血真伤',
+    tip: '撕裂高甲铁骑与重甲统帅，联动水行可直打无视防御冰封'
+  },
+  water: {
+    counter: '专克 · 移速',
+    coreRule: '唯一减速 35% · 水墨软控',
+    tip: '延缓疾行轻骑推进节奏，联动木/金可升级为定身或冰封硬控'
+  },
+  wood: {
+    counter: '专克 · 生命',
+    coreRule: '最大生命腐蚀 · 禁疗 50%',
+    tip: '持续百分比蚀血压制高血精英与自愈统帅，最多可叠 3 层'
+  },
+  fire: {
+    counter: '放大 · 攻击',
+    coreRule: '高频攻比火伤 · 阵亡爆燃传染',
+    tip: '放大我方高攻面板收益，阵亡余烬清群并可引爆木毒巨额斩杀'
+  },
+  earth: {
+    counter: '专克 · 反暴',
+    coreRule: '破韧破刚 · 受暴触发负重内震',
+    tip: '剥离统帅反暴抗性让暴击刀刀见红（绝不附带破甲与减速）'
+  }
+}
+
+/** 双向相生反应卡双枚核心数值徽标（结论前置，取代重复摘要段落） */
+const REACTION_EFFECT_CHIPS: Record<string, [string, string]> = {
+  nourish: ['2.0s 藤蔓定身', '120px 扩散木毒'],
+  wildfire: ['8% 生命瞬爆', '3.5s 烈焰火海'],
+  magma: ['4.0s 熔岩焦土', '降韧降刚 40%'],
+  spikes: ['3 道高暴剑气', '即时流血结算'],
+  shatter: ['2.5s 绝对冰封', '无视防御破冰']
 }
 
 /** 五行代表五虎名将 ID 映射（支持从乾坤经纬一键跃迁至聚贤武将） */
@@ -55,7 +88,7 @@ const ELEMENT_HERO_ID_MAP: Record<WuXing, string> = {
   earth: 'hero_zhangfei'
 }
 
-/** 乾坤算法六大因子宋明矿物设色与精炼排版映射（纯中文兵法术语，零代码变量泄露） */
+/** 乾坤算法六大因子宋明矿物设色与精炼策略映射（1 公式 + 1 句核心结论） */
 const PIPELINE_STYLE_MAP: Record<
   string,
   {
@@ -65,8 +98,8 @@ const PIPELINE_STYLE_MAP: Record<
     badge: string
     shortTitle: string
     shortPanel: string
-    displayFormula?: string
-    displayPoints?: string[]
+    displayFormula: string
+    tacticOneLiner: string
   }
 > = {
   base: {
@@ -76,7 +109,8 @@ const PIPELINE_STYLE_MAP: Record<
     badge: '① 基础源头',
     shortTitle: '基础基数',
     shortPanel: '面板攻击',
-    displayFormula: '基础基数 = 攻方攻击力 × 技能倍率'
+    displayFormula: '基础基数 = 攻方攻击力 × 技能倍率',
+    tacticOneLiner: '相生取双将高攻 + 另一将 25% 协同，低攻工具人不抢尾刀'
   },
   atk_boost: {
     color: 0xa33229,
@@ -84,7 +118,9 @@ const PIPELINE_STYLE_MAP: Record<
     fill: 0xf4e8e3,
     badge: '② 第一乘区',
     shortTitle: '攻击加成',
-    shortPanel: '区内加算'
+    shortPanel: '区内加算',
+    displayFormula: '系数 = 1 + ∑攻击力百分比加成',
+    tacticOneLiner: '冲穴/神兵/宝石/军令区内加算，局外增益硬封顶 ≤ +50%'
   },
   dmg_inc: {
     color: 0x3b6b38,
@@ -92,7 +128,9 @@ const PIPELINE_STYLE_MAP: Record<
     fill: 0xe7efe2,
     badge: '③ 第二乘区',
     shortTitle: '增伤加成',
-    shortPanel: '区内加算'
+    shortPanel: '区内加算',
+    displayFormula: '系数 = 1 + ∑增伤收益加成',
+    tacticOneLiner: '160px 相生阵脉 +35% · 顺天天时 +20% · 锦囊增伤'
   },
   vuln: {
     color: 0x6b4c7a,
@@ -100,7 +138,9 @@ const PIPELINE_STYLE_MAP: Record<
     fill: 0xede7f0,
     badge: '④ 第三乘区',
     shortTitle: '易伤加成',
-    shortPanel: '受击易伤'
+    shortPanel: '受击易伤',
+    displayFormula: '系数 = 1 + ∑受击易伤加成',
+    tacticOneLiner: '破壁瘫痪 +50% · 五气朝元每态 +18%，直接放大目标承伤'
   },
   crit: {
     color: 0x9c6222,
@@ -108,7 +148,9 @@ const PIPELINE_STYLE_MAP: Record<
     fill: 0xf2e7d8,
     badge: '⑤ 第四乘区',
     shortTitle: '暴击对抗',
-    shortPanel: '暴击 vs 韧刚'
+    shortPanel: '暴击 vs 韧刚',
+    displayFormula: '实暴率 = 暴率 - 韧性 ｜ 实暴伤 = 1 + (暴伤 - 100% - 刚毅)',
+    tacticOneLiner: '先挂【土·重】削敌韧性与刚毅，高暴武将即可刀刀见红'
   },
   def_mit: {
     color: 0x295b7a,
@@ -117,11 +159,8 @@ const PIPELINE_STYLE_MAP: Record<
     badge: '⑥ 抗性折算',
     shortTitle: '护甲与真伤',
     shortPanel: '护甲减免',
-    displayFormula: '有效防 = 初始防 × (1 - 破甲%)\n防御减免 = 有效防 / (有效防 + 200)',
-    displayPoints: [
-      '破甲压低有效防御，降低减免率并放大承伤 (1 - 减免率)',
-      '金·裂破甲 35% (保底 ≥ 初始 40%) ｜ 真伤减免 = 0 直穿'
-    ]
+    displayFormula: '有效防 = 原防×(1-破甲%) ｜ 减免 = 有效防/(有效防+200)',
+    tacticOneLiner: '【金·裂】唯一破甲 35%（保底40%）；流血/毒/碎冰直穿'
   }
 }
 
@@ -165,27 +204,19 @@ const CALC_SCENARIOS: Array<{
 ]
 
 /**
- * 提取相生反应的精炼名号（如 "水生木【滋养 · 蔓延】" -> "滋养蔓延"）
- */
-function shortReactionTitle(fullName: string): string {
-  const m = fullName.match(/【(.+?)】/)
-  return m ? m[1].replace(/\s*·\s*/g, '·') : fullName
-}
-
-/**
- * 【乾坤经纬】独立图鉴场景（宋明水墨长卷典藏版）
+ * 【乾坤经纬】独立图鉴场景（宋明水墨长卷典藏版 · V3 极简决策化）
  *
  * UED 核心设计：
- * 1. 宋画留白长卷底景：单一 GLSL 动态水墨山水 + 披麻皴法远山，去除重复三角山体与冗余横幅；
- * 2. 精确居中卷首题眉 + 矢量微标双翼切换器（五行相生 / 乾坤算法）；
- * 3. 左星盘 + 右总览/详卡：按顺时针相生序排列的宣纸矿物条卡片，聚焦态支持顶部快捷切换与相生搭档一键互跳；
- * 4. 乾坤算法：可视化四乘区总公式链 + 零重叠六因子矩阵 + 交互式三情景实战数值推演台 + 两大第一性原理铁律。
+ * 1. 宋画留白长卷底景：单一 GLSL 动态水墨山水 + 披麻皴法远山；
+ * 2. 左星盘 + 右「五虎对位速查表」/双向详析：移除左图已有的重复相生标签与冗余冷却栏，双枚核心数值徽标前置；
+ * 3. 乾坤算法：精简 6 大因子公式卡，将底部升级为「四乘区对照实验室」（支持单区堆叠 vs 四区均衡一键对比）。
  */
 export default class MechanicsScene extends Phaser.Scene {
   private returnScene: string = 'TitleScene'
   private currentTab: MechanicsTab = 'wuxing'
   private selectedElement: WuXing | null = null
   private calcScenario: CalcScenario = 'normal'
+  private calcPreset: CalcPreset = 'custom'
   private calcBuffVein = true
   private calcBuffVuln = true
   private calcBuffCrit = true
@@ -210,6 +241,7 @@ export default class MechanicsScene extends Phaser.Scene {
     }
     this.selectedElement = data?.element ?? null
     this.calcScenario = 'normal'
+    this.calcPreset = 'custom'
     this.calcBuffVein = true
     this.calcBuffVuln = true
     this.calcBuffCrit = true
@@ -678,21 +710,21 @@ export default class MechanicsScene extends Phaser.Scene {
   }
 
   /**
-   * 右侧全览模式：按顺时针相生序排列的 5 张宣纸矿物条卡片
+   * 右侧全览模式：极简「五虎对位速查表」（移除与左星盘重复的 10 枚相生胶囊，直出专克大标牌 + 唯一职能 + 一句话用法）
    */
   private renderWuxingOverview(
     parent: Phaser.GameObjects.Container,
     width: number,
     onSelectElement: (elem: WuXing) => void
   ): void {
-    const headerTitle = inkText(this, -width / 2 + 2, 12, '五大基础状态总览（顺时针相生序）', {
+    const headerTitle = inkText(this, -width / 2 + 2, 12, '五虎对位速查表（顺时针相生序）', {
       size: 14,
       color: InkText.strong,
       bold: true,
       originX: 0,
       originY: 0.5
     })
-    const headerHint = inkText(this, width / 2 - 2, 12, '点按卡片或左图法印展开双向详析 ▸', {
+    const headerHint = inkText(this, width / 2 - 2, 12, '点按任意行或左图法印查双向相生 ▸', {
       size: 12,
       color: InkText.faint,
       originX: 1,
@@ -707,7 +739,8 @@ export default class MechanicsScene extends Phaser.Scene {
     WUXING_CYCLE_ORDER.forEach((elem, index) => {
       const item = ELEMENT_STATUS_LIST.find((e) => e.element === elem)!
       const pal = WUXING_PALETTE[elem]
-      const detail = getElementMechanicsDetail(elem)
+      const meta = OVERVIEW_COUNTER_MAP[elem]
+      const genInfo = ELEMENT_GENERAL_MAP[elem]
       const cardY = Math.round(startY + index * (itemH + gap) + itemH / 2)
 
       const card = this.add.container(0, cardY)
@@ -745,7 +778,7 @@ export default class MechanicsScene extends Phaser.Scene {
 
       const textLeft = Math.round(-width / 2 + 74)
 
-      // 第一行：状态名称 + 代表五虎名将标签 + 右对齐专克徽标
+      // 第一行：状态名称 + 代表五虎名将方章 + 右对齐专克标牌
       const nameTxt = inkText(this, textLeft, -26, item.name, {
         size: 16,
         variant: 'calligraphy',
@@ -755,81 +788,60 @@ export default class MechanicsScene extends Phaser.Scene {
         originY: 0.5
       })
 
-      const genInfo = ELEMENT_GENERAL_MAP[elem]
-      const genBadge = inkText(
-        this,
-        Math.round(textLeft + nameTxt.width + 10),
-        -26,
-        `五虎 · ${genInfo.name}`,
-        {
-          size: 12,
-          color: '#484236',
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        }
-      )
-      card.add(genBadge)
-
-      const counterTxt = inkText(this, Math.round(width / 2 - 20), -26, SHORT_COUNTER_LABEL[elem], {
+      const genX = Math.round(textLeft + nameTxt.width + 10)
+      const genBadge = inkText(this, genX + 7, -26, `五虎 · ${genInfo.name}`, {
         size: 12,
-        color: pal.hex,
+        color: '#383228',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      const genW = Math.round(genBadge.width + 14)
+
+      const counterTxt = inkText(this, Math.round(width / 2 - 20), -26, meta.counter, {
+        size: 12,
+        color: '#fbf7ee',
         bold: true,
         originX: 1,
         originY: 0.5
       })
       const badgeW = Math.round(counterTxt.width + 16)
-      const badgeBg = this.add.graphics()
-      badgeBg.fillStyle(pal.fill, 0.92)
-      badgeBg.fillRoundedRect(Math.round(width / 2 - 12 - badgeW), -36, badgeW, 20, 4)
-      badgeBg.lineStyle(1, pal.border, 0.55)
-      badgeBg.strokeRoundedRect(Math.round(width / 2 - 12 - badgeW), -36, badgeW, 20, 4)
 
-      // 第二行：核心职能摘要（限制宽度避免触碰右侧边界）
-      const summaryTxt = inkText(this, textLeft, 0, item.summary, {
-        size: 12,
-        color: InkText.ink,
-        wrapWidth: width - 140,
-        originX: 0,
-        originY: 0.5
-      })
-
-      // 第三行：两个自动测量排布的双向相生标签 + 右下角展开提示
-      const genByPal = WUXING_PALETTE[detail.generatedBy.partnerElement]
-      const genByLabel = `生我 · ${detail.generatedBy.relationLabel}【${shortReactionTitle(detail.generatedBy.reaction.name)}】`
-      const genLabel = `我生 · ${detail.generates.relationLabel}【${shortReactionTitle(detail.generates.reaction.name)}】`
-
-      const chip1Txt = inkText(this, textLeft + 8, 27, genByLabel, {
-        size: 12,
-        color: genByPal.hex,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const chip1W = Math.round(chip1Txt.width + 16)
-
-      const chip2Left = textLeft + chip1W + 10
-      const chip2Txt = inkText(this, chip2Left + 8, 27, genLabel, {
+      // 第二行：高对比唯一机制大标牌（一眼扫出核心定位）
+      const coreTxt = inkText(this, textLeft + 9, 3, meta.coreRule, {
         size: 12,
         color: pal.hex,
         bold: true,
         originX: 0,
         originY: 0.5
       })
-      const chip2W = Math.round(chip2Txt.width + 16)
+      const coreW = Math.round(coreTxt.width + 18)
 
-      const chipG = this.add.graphics()
-      chipG.fillStyle(genByPal.fill, 0.8)
-      chipG.fillRoundedRect(textLeft, 17, chip1W, 20, 3)
-      chipG.lineStyle(0.9, genByPal.border, 0.45)
-      chipG.strokeRoundedRect(textLeft, 17, chip1W, 20, 3)
+      const pillsBg = this.add.graphics()
+      // 五虎名将浅宣胶囊
+      pillsBg.fillStyle(0xf1ece0, 0.95)
+      pillsBg.fillRoundedRect(genX, -36, genW, 20, 3)
+      pillsBg.lineStyle(0.9, InkColor.inkFaint, 0.35)
+      pillsBg.strokeRoundedRect(genX, -36, genW, 20, 3)
+      // 专克实色矿物印章
+      pillsBg.fillStyle(pal.color, 0.94)
+      pillsBg.fillRoundedRect(Math.round(width / 2 - 12 - badgeW), -36, badgeW, 20, 4)
+      // 唯一机制大标牌
+      pillsBg.fillStyle(pal.fill, 0.9)
+      pillsBg.fillRoundedRect(textLeft, -8, coreW, 22, 4)
+      pillsBg.lineStyle(1, pal.border, 0.52)
+      pillsBg.strokeRoundedRect(textLeft, -8, coreW, 22, 4)
 
-      chipG.fillStyle(pal.fill, 0.85)
-      chipG.fillRoundedRect(chip2Left, 17, chip2W, 20, 3)
-      chipG.lineStyle(0.9, pal.border, 0.5)
-      chipG.strokeRoundedRect(chip2Left, 17, chip2W, 20, 3)
+      // 第三行：1 句极简实战用法 + 右侧「详 ▸」
+      const tipTxt = inkText(this, textLeft, 29, meta.tip, {
+        size: 12,
+        color: '#26211b',
+        bold: false,
+        originX: 0,
+        originY: 0.5
+      })
 
-      const chevron = inkText(this, Math.round(width / 2 - 14), 27, '详 ▸', {
+      const chevron = inkText(this, Math.round(width / 2 - 14), 29, '详 ▸', {
         size: 12,
         color: InkText.faint,
         bold: true,
@@ -856,13 +868,12 @@ export default class MechanicsScene extends Phaser.Scene {
 
       card.add([
         sealChar,
-        badgeBg,
+        pillsBg,
         nameTxt,
+        genBadge,
         counterTxt,
-        summaryTxt,
-        chipG,
-        chip1Txt,
-        chip2Txt,
+        coreTxt,
+        tipTxt,
         chevron,
         hitZone
       ])
@@ -1050,7 +1061,7 @@ export default class MechanicsScene extends Phaser.Scene {
     })
     genZone.on('pointerdown', () => {
       SoundFX.stamp(0.28)
-      this.scene.start('HeroListScene', { heroId })
+      this.scene.start('HeroListScene', { heroId, returnScene: 'MechanicsScene' })
     })
     topCard.add([genBg, genTxt, genZone])
 
@@ -1070,7 +1081,7 @@ export default class MechanicsScene extends Phaser.Scene {
       this,
       targetRight - 8,
       headY,
-      SHORT_COUNTER_LABEL[detail.element],
+      OVERVIEW_COUNTER_MAP[detail.element].counter,
       {
         size: 12,
         color: pal.hex,
@@ -1263,86 +1274,74 @@ export default class MechanicsScene extends Phaser.Scene {
       })
       rxCard.add([roleBg, roleTxt, jumpBg, jumpTxt, jumpZone])
 
-      // 反应名称
-      const rxNameTxt = inkText(this, leftEdge, Math.round(-rxH / 2 + 54), cfg.reaction.name, {
-        size: 15,
+      // 反应名称（书法标题，结论清晰）
+      const rxNameTxt = inkText(this, leftEdge, Math.round(-rxH / 2 + 56), cfg.reaction.name, {
+        size: 16,
+        variant: 'calligraphy',
         color: rxPal.hex,
         bold: true,
         originX: 0,
         originY: 0.5
       })
 
-      // 反应定位徽标
-      const typeY = Math.round(-rxH / 2 + 78)
-      const typeTxt = inkText(this, leftEdge + 8, typeY, cfg.reaction.type, {
-        size: 12,
-        color: rxPal.hex,
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const typeW = Math.round(typeTxt.width + 16)
-      const typeBg = this.add.graphics()
-      typeBg.fillStyle(rxPal.fill, 0.85)
-      typeBg.fillRoundedRect(leftEdge, typeY - 10, typeW, 20, 3)
-      typeBg.lineStyle(0.9, rxPal.border, 0.45)
-      typeBg.strokeRoundedRect(leftEdge, typeY - 10, typeW, 20, 3)
+      // 结论前置：2 枚高对比核心数值徽标（彻底消除 summary 语义重复与底部重复 1.5s ICD 条）
+      const chipRowY = Math.round(-rxH / 2 + 86)
+      const chips = REACTION_EFFECT_CHIPS[cfg.reaction.id] ?? [cfg.reaction.type]
+      const chipG = this.add.graphics()
+      let chipCursor = leftEdge
+      const chipNodes: Phaser.GameObjects.GameObject[] = [rxNameTxt, chipG]
 
-      // 核心简介（originY: 0，动态步进避免与下方碰撞）
-      const summaryStartY = Math.round(-rxH / 2 + 96)
-      const summaryTxt = inkText(this, leftEdge, summaryStartY, cfg.reaction.summary, {
-        size: 12,
-        color: InkText.strong,
-        bold: true,
-        wrapWidth: innerW,
-        lineSpacing: 3,
-        originX: 0,
-        originY: 0
+      chips.forEach((chipLabel) => {
+        const cTxt = inkText(this, chipCursor + 9, chipRowY, `◆ ${chipLabel}`, {
+          size: 12,
+          color: rxPal.hex,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        const cW = Math.round(cTxt.width + 18)
+        chipG.fillStyle(rxPal.fill, 0.94)
+        chipG.fillRoundedRect(chipCursor, chipRowY - 12, cW, 24, 4)
+        chipG.lineStyle(1, rxPal.border, 0.58)
+        chipG.strokeRoundedRect(chipCursor, chipRowY - 12, cW, 24, 4)
+        chipNodes.push(cTxt)
+        chipCursor += cW + 8
       })
 
-      const divY = Math.round(summaryStartY + summaryTxt.height + 8)
+      const divY = Math.round(-rxH / 2 + 110)
       const divG = this.add.graphics()
       divG.lineStyle(1, InkColor.inkFaint, 0.24)
       divG.lineBetween(leftEdge, divY, Math.round(rxW / 2 - padX), divY)
-      rxCard.add([rxNameTxt, typeBg, typeTxt, summaryTxt, divG])
+      chipNodes.push(divG)
+      rxCard.add(chipNodes)
 
-      // 具体效果条（取前 2 条核心效果，留出底部冷却条安全余量）
-      const footerTopY = Math.round(rxH / 2 - 34)
-      let curY = divY + 8
-      cfg.reaction.details.slice(0, 2).forEach((dLine) => {
-        if (curY + 18 >= footerTopY) return
-        const dot = inkText(this, leftEdge, curY, '•', {
+      // 核心机制要点（过滤掉与上方标题栏重复的套话，13px 高清正文字体 + 充裕留白）
+      const coreDetails = cfg.reaction.details.filter(
+        (line) => !/^(相生共鸣|清场利器|终极控场)：/.test(line)
+      )
+      const maxBottomY = Math.round(rxH / 2 - 12)
+      let curY = divY + 12
+      coreDetails.forEach((dLine) => {
+        if (curY + 22 >= maxBottomY) return
+        const dot = inkText(this, leftEdge, curY, '●', {
           size: 12,
           color: rxPal.hex,
           bold: true,
           originX: 0,
           originY: 0
         })
-        const dTxt = inkText(this, leftEdge + 12, curY, dLine, {
-          size: 12,
-          color: InkText.ink,
-          wrapWidth: innerW - 12,
-          lineSpacing: 2,
+        const dTxt = inkText(this, leftEdge + 15, curY, dLine, {
+          size: 13,
+          color: '#1f1b16',
+          bold: false,
+          wrapWidth: innerW - 15,
+          lineSpacing: 3,
           originX: 0,
           originY: 0
         })
         rxCard.add([dot, dTxt])
-        curY += Math.round(dTxt.height + 5)
+        curY += Math.round(dTxt.height + 9)
       })
-
-      // 底部冷却栏
-      const footY = Math.round(rxH / 2 - 19)
-      const footBg = this.add.graphics()
-      footBg.fillStyle(0xf1ece0, 0.95)
-      footBg.fillRoundedRect(leftEdge, footY - 11, innerW, 22, 3)
-      const footTxt = inkText(this, 0, footY, `冷却 ${cfg.reaction.icd}  ｜  双向无序触发`, {
-        size: 12,
-        color: '#383228',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-      rxCard.add([footBg, footTxt])
 
       parent.add(rxCard)
     })
@@ -1358,11 +1357,11 @@ export default class MechanicsScene extends Phaser.Scene {
     // ===== 1. 顶部四乘区端到端总公式链（y = 0 .. 52，悬停/点按联动高亮对应因子卡） =====
     this.renderFormulaChainBanner(contentW, 26)
 
-    // ===== 2. 六大核心结算因子矩阵（y = 64 .. 380，3×2 明宣卡片） =====
-    this.renderPipelineCardsGrid(contentW, 64)
+    // ===== 2. 六大核心结算因子速查卡（y = 62 .. 316，瘦身版 3×2：1 公式 + 1 句核心策略） =====
+    this.renderPipelineCardsGrid(contentW, 62)
 
-    // ===== 3. 交互式四乘区推演实验室（y = 392 .. 502，高 110px） =====
-    this.renderInteractiveCalcPanel(contentW, 392)
+    // ===== 3. 视觉主角：交互式「四乘区对照实验室」（y = 326 .. 504，高 178px） =====
+    this.renderInteractiveCalcPanel(contentW, 326)
 
     // ===== 4. 两大第一性原理数值铁律（y = 514 .. 564，高 50px） =====
     this.renderIronRulesBar(contentW, 514)
@@ -1501,14 +1500,14 @@ export default class MechanicsScene extends Phaser.Scene {
   }
 
   /**
-   * 3×2 六大核心结算因子矩阵（明宣纯白卡 + 联动高亮 + 零代码变量名泄露）
+   * 3×2 六大核心结算因子精炼卡（瘦身至 122px：1 条公式 + 1 句实战要点，腾出黄金版面给交互实验室）
    */
   private renderPipelineCardsGrid(contentW: number, startY: number): void {
     const cols = 3
     const colGap = 16
-    const rowGap = 12
+    const rowGap = 10
     const colW = Math.floor((contentW - colGap * (cols - 1)) / cols) // 372px
-    const rowH = 152
+    const rowH = 122
 
     DAMAGE_PIPELINE_CARDS.forEach((card, index) => {
       const col = index % cols
@@ -1522,7 +1521,9 @@ export default class MechanicsScene extends Phaser.Scene {
         fill: 0xf1ece0,
         badge: card.stepBadge,
         shortTitle: card.title,
-        shortPanel: card.panelLabel
+        shortPanel: card.panelLabel,
+        displayFormula: card.formula,
+        tacticOneLiner: card.points[0]?.replace(/^[●•◆]\s*/, '') ?? ''
       }
 
       const cardBox = this.add.container(cx, cy)
@@ -1532,8 +1533,8 @@ export default class MechanicsScene extends Phaser.Scene {
       const leftX = Math.round(-colW / 2 + padX)
       const rightX = Math.round(colW / 2 - padX)
       const innerW = colW - padX * 2
-      const row1Y = Math.round(-rowH / 2 + 22)
-      const formTopY = Math.round(-rowH / 2 + 39)
+      const row1Y = Math.round(-rowH / 2 + 20)
+      const formTopY = Math.round(-rowH / 2 + 36)
       const formH = 38
 
       const stepTxt = inkText(this, leftX + 7, row1Y, style.badge, {
@@ -1597,7 +1598,7 @@ export default class MechanicsScene extends Phaser.Scene {
         this,
         leftX + 8,
         Math.round(formTopY + formH / 2),
-        style.displayFormula ?? card.formula,
+        style.displayFormula,
         {
           size: 12,
           color: style.hex,
@@ -1609,52 +1610,51 @@ export default class MechanicsScene extends Phaser.Scene {
         }
       )
 
-      cardBox.add([bg, stepTxt, titleTxt, panelTxt, formTxt])
-
-      let ptY = Math.round(formTopY + formH + 8)
-      const pointsToRender = style.displayPoints ?? card.points.slice(0, 2)
-      pointsToRender.forEach((rawPt) => {
-        const cleanPt = rawPt.replace(/^[●•◆]\s*/, '')
-        const dotTxt = inkText(this, leftX + 2, ptY, '●', {
-          size: 12,
-          color: style.hex,
-          bold: true,
-          originX: 0,
-          originY: 0
-        })
-        const ptTxt = inkText(this, leftX + 16, ptY, cleanPt, {
-          size: 12,
-          color: '#1f1b16',
-          bold: false,
-          wrapWidth: innerW - 18,
-          lineSpacing: 2,
-          originX: 0,
-          originY: 0
-        })
-        cardBox.add([dotTxt, ptTxt])
-        ptY += Math.round(ptTxt.height + 5)
+      const tipY = Math.round(formTopY + formH + 9)
+      const dotTxt = inkText(this, leftX + 2, tipY, '●', {
+        size: 12,
+        color: style.hex,
+        bold: true,
+        originX: 0,
+        originY: 0
+      })
+      const ptTxt = inkText(this, leftX + 16, tipY, style.tacticOneLiner, {
+        size: 12,
+        color: '#1f1b16',
+        bold: false,
+        wrapWidth: innerW - 18,
+        lineSpacing: 2,
+        originX: 0,
+        originY: 0
       })
 
+      cardBox.add([bg, stepTxt, titleTxt, panelTxt, formTxt, dotTxt, ptTxt])
       this.bodyContainer.add(cardBox)
     })
   }
 
   /**
-   * 交互式【四乘区实战推演实验室】：支持实时勾切「阵脉/瘫痪/暴击」乘区开关 +「防100/破甲/真伤」情景
+   * 视觉主角：【四乘区对照实验室】（高 178px）
+   * 支持 3 种一键对照模式：自由勾切 ｜ 对照A：单堆攻击 +120% ｜ 对照B：四区各 +30%（同总量直观对比乘算红利）
+   * 并联动 3 种护甲情景（未破甲 / 金·裂破甲 / 真伤直穿）
    */
   private renderInteractiveCalcPanel(contentW: number, startY: number): void {
-    const h = 110
+    const h = 178
     const container = this.add.container(0, Math.round(startY + h / 2))
 
     const bg = this.add.graphics()
     bg.fillStyle(0xfcf9f2, 0.98)
     bg.fillRoundedRect(-contentW / 2, -h / 2, contentW, h, 6)
-    bg.lineStyle(1.3, 0x9c7b38, 0.62)
+    bg.lineStyle(1.5, 0x9c7b38, 0.72)
     bg.strokeRoundedRect(-contentW / 2, -h / 2, contentW, h, 6)
-    bg.fillStyle(0x8f6b18, 0.95)
+    bg.fillStyle(0x8f6b18, 0.96)
     bg.fillRoundedRect(-contentW / 2, -h / 2, 4, h, { tl: 6, bl: 6, tr: 0, br: 0 })
 
-    const headY = -33
+    // 顶部细分隔线（区分顶部控制条与中间推演区）
+    bg.lineStyle(1, InkColor.inkFaint, 0.18)
+    bg.lineBetween(-contentW / 2 + 16, -48, contentW / 2 - 16, -48)
+
+    const headY = -68
     const sealLeft = Math.round(-contentW / 2 + 16)
     bg.fillStyle(0x8f6b18, 0.95)
     bg.fillRoundedRect(sealLeft, headY - 12, 24, 24, 3)
@@ -1668,73 +1668,34 @@ export default class MechanicsScene extends Phaser.Scene {
       originX: 0.5,
       originY: 0.5
     })
-    const titleTxt = inkText(this, sealLeft + 32, headY, '四乘区实时推演', {
+    const titleTxt = inkText(this, sealLeft + 32, headY, '四乘区对照实验室', {
       size: 14,
       color: '#1f1b16',
       bold: true,
       originX: 0,
       originY: 0.5
     })
-    const baseNote = inkText(
-      this,
-      Math.round(titleTxt.x + titleTxt.width + 10),
-      headY,
-      '攻120×1.5倍 · 攻+20%',
-      {
-        size: 12,
-        color: '#484236',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      }
-    )
-    container.add([sealTxt, titleTxt, baseNote])
+    container.add([sealTxt, titleTxt])
 
-    const stageContainer = this.add.container(0, 16)
-    container.add(stageContainer)
+    // 动态区域容器（含 Row 2 上下文控制/对照说明 + Row 3 四步推演流 + Row 4 底部洞察结论）
+    const dynamicContainer = this.add.container(0, 0)
+    container.add(dynamicContainer)
 
-    // 3 枚可勾选乘区开关（紧接基础说明右侧）
-    const buffDefs: Array<{
-      key: 'vein' | 'vuln' | 'crit'
-      label: string
-      accent: number
-      textHex: string
-      getState: () => boolean
-      toggle: () => void
-    }> = [
-      {
-        key: 'vein',
-        label: '阵脉+35%',
-        accent: 0x3b6b38,
-        textHex: '#2c5929',
-        getState: () => this.calcBuffVein,
-        toggle: () => {
-          this.calcBuffVein = !this.calcBuffVein
-        }
-      },
-      {
-        key: 'vuln',
-        label: '瘫痪+50%',
-        accent: 0x6b4c7a,
-        textHex: '#4f3566',
-        getState: () => this.calcBuffVuln,
-        toggle: () => {
-          this.calcBuffVuln = !this.calcBuffVuln
-        }
-      },
-      {
-        key: 'crit',
-        label: '暴击+50%',
-        accent: 0x9c6222,
-        textHex: '#784812',
-        getState: () => this.calcBuffCrit,
-        toggle: () => {
-          this.calcBuffCrit = !this.calcBuffCrit
-        }
-      }
+    // 3 枚推演预设按钮
+    const presetDefs: Array<{ key: CalcPreset; label: string; accent: number }> = [
+      { key: 'custom', label: '自由勾切', accent: 0x2f2a22 },
+      { key: 'stack_atk', label: '对照A · 单堆攻+120%', accent: 0xa33229 },
+      { key: 'balanced_4', label: '对照B · 四区各+30%', accent: 0x3b6b38 }
     ]
 
-    const buffDrawers: Array<() => void> = []
+    const presetButtons: Array<{
+      key: CalcPreset
+      accent: number
+      bg: Phaser.GameObjects.Graphics
+      txt: Phaser.GameObjects.Text
+      w: number
+    }> = []
+
     const scenarioButtons: Array<{
       key: CalcScenario
       bg: Phaser.GameObjects.Graphics
@@ -1743,9 +1704,26 @@ export default class MechanicsScene extends Phaser.Scene {
     }> = []
 
     const renderCalcStages = () => {
-      stageContainer.removeAll(true)
+      dynamicContainer.removeAll(true)
 
-      buffDrawers.forEach((fn) => fn())
+      // 刷新预设按钮态
+      presetButtons.forEach((btn) => {
+        const active = btn.key === this.calcPreset
+        btn.bg.clear()
+        if (active) {
+          btn.bg.fillStyle(btn.accent, 0.96)
+          btn.bg.fillRoundedRect(-btn.w / 2, -12, btn.w, 24, 4)
+          btn.txt.setColor('#fbf7ee')
+        } else {
+          btn.bg.fillStyle(0xf1ece0, 0.96)
+          btn.bg.fillRoundedRect(-btn.w / 2, -12, btn.w, 24, 4)
+          btn.bg.lineStyle(1, btn.accent, 0.48)
+          btn.bg.strokeRoundedRect(-btn.w / 2, -12, btn.w, 24, 4)
+          btn.txt.setColor('#383228')
+        }
+      })
+
+      // 刷新防御情景按钮态
       scenarioButtons.forEach((btn) => {
         const active = btn.key === this.calcScenario
         btn.bg.clear()
@@ -1762,33 +1740,201 @@ export default class MechanicsScene extends Phaser.Scene {
         }
       })
 
+      // ===== Row 2（y = -30）：按预设模式渲染上下文控制栏或同总量对照横幅 =====
+      const row2Y = -30
+      const innerLeft = Math.round(-contentW / 2 + 16)
+      const innerRight = Math.round(contentW / 2 - 16)
+
+      if (this.calcPreset === 'custom') {
+        const baseNote = inkText(this, innerLeft, row2Y, '基准：攻120×1.5倍 · 攻+20%  ｜  点选叠加乘区：', {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        dynamicContainer.add(baseNote)
+
+        const buffDefs: Array<{
+          label: string
+          accent: number
+          getState: () => boolean
+          toggle: () => void
+        }> = [
+          {
+            label: '阵脉+35%',
+            accent: 0x3b6b38,
+            getState: () => this.calcBuffVein,
+            toggle: () => {
+              this.calcBuffVein = !this.calcBuffVein
+            }
+          },
+          {
+            label: '瘫痪+50%',
+            accent: 0x6b4c7a,
+            getState: () => this.calcBuffVuln,
+            toggle: () => {
+              this.calcBuffVuln = !this.calcBuffVuln
+            }
+          },
+          {
+            label: '暴击+50%',
+            accent: 0x9c6222,
+            getState: () => this.calcBuffCrit,
+            toggle: () => {
+              this.calcBuffCrit = !this.calcBuffCrit
+            }
+          }
+        ]
+
+        let buffCursor = Math.round(baseNote.x + baseNote.width + 8)
+        buffDefs.forEach((bd) => {
+          const on = bd.getState()
+          const bW = 92
+          const bCx = Math.round(buffCursor + bW / 2)
+          const bBox = this.add.container(bCx, row2Y)
+          const bG = this.add.graphics()
+          if (on) {
+            bG.fillStyle(bd.accent, 0.94)
+            bG.fillRoundedRect(-bW / 2, -12, bW, 24, 4)
+          } else {
+            bG.fillStyle(0xf1ece0, 0.96)
+            bG.fillRoundedRect(-bW / 2, -12, bW, 24, 4)
+            bG.lineStyle(1, bd.accent, 0.45)
+            bG.strokeRoundedRect(-bW / 2, -12, bW, 24, 4)
+          }
+          const bTxt = inkText(this, 0, 0, `${on ? '✓' : '○'} ${bd.label}`, {
+            size: 12,
+            color: on ? '#fbf7ee' : '#484236',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+          const hit = this.add.zone(0, 0, bW, 24).setInteractive({ useHandCursor: true })
+          hit.on('pointerdown', () => {
+            SoundFX.bowSnap(0.22)
+            bd.toggle()
+            renderCalcStages()
+          })
+          bBox.add([bG, bTxt, hit])
+          dynamicContainer.add(bBox)
+          buffCursor += bW + 8
+        })
+
+        const tipRight = inkText(this, innerRight, row2Y, '点上方「对照A / 对照B」验证同总量四区乘算红利 ▸', {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        dynamicContainer.add(tipRight)
+      } else {
+        const isBalanced = this.calcPreset === 'balanced_4'
+        const accentColor = isBalanced ? 0x3b6b38 : 0xa33229
+        const fillCol = isBalanced ? 0xe7efe2 : 0xf4e8e3
+        const bannerW = innerRight - innerLeft
+        const bannerBg = this.add.graphics()
+        bannerBg.fillStyle(fillCol, 0.95)
+        bannerBg.fillRoundedRect(innerLeft, row2Y - 13, bannerW, 26, 4)
+        bannerBg.lineStyle(1, accentColor, 0.55)
+        bannerBg.strokeRoundedRect(innerLeft, row2Y - 13, bannerW, 26, 4)
+        dynamicContainer.add(bannerBg)
+
+        const bannerCopy = isBalanced
+          ? '对照B（总预算 +120% 均分四乘区各 +30%）：1.30 × 1.30 × 1.30 × 1.30 = 2.86×  ｜  比单堆攻击多打 +30% 真实伤害！'
+          : '对照A（总预算 +120% 全堆攻击区）：(1 + 120%) × 1 × 1 × 1 = 2.20×  ｜  同区加算严重稀释，比四区均衡少打 23%'
+
+        const bannerTxt = inkText(this, innerLeft + 10, row2Y, bannerCopy, {
+          size: 12,
+          color: isBalanced ? '#234a20' : '#8a231c',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        dynamicContainer.add(bannerTxt)
+
+        // 右侧一键切换对照快捷钮
+        const flipLabel = isBalanced ? '切回对照A对比 ▸' : '切至对照B对比 ▸'
+        const flipTxt = inkText(this, innerRight - 10, row2Y, flipLabel, {
+          size: 12,
+          color: '#fbf7ee',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        const flipW = Math.round(flipTxt.width + 16)
+        const flipLeft = Math.round(innerRight - 2 - flipW)
+        const flipBg = this.add.graphics()
+        flipBg.fillStyle(isBalanced ? 0xa33229 : 0x3b6b38, 0.94)
+        flipBg.fillRoundedRect(flipLeft, row2Y - 10, flipW, 20, 3)
+        const flipHit = this.add
+          .zone(Math.round(flipLeft + flipW / 2), row2Y, flipW, 22)
+          .setInteractive({ useHandCursor: true })
+        flipHit.on('pointerdown', () => {
+          SoundFX.stamp(0.32)
+          this.calcPreset = isBalanced ? 'stack_atk' : 'balanced_4'
+          renderCalcStages()
+        })
+        dynamicContainer.add([flipBg, flipTxt, flipHit])
+      }
+
+      // ===== 数值实时计算 =====
       const sc = CALC_SCENARIOS.find((s) => s.key === this.calcScenario) ?? CALC_SCENARIOS[0]
       const baseVal = 180
-      const atkMult = 1.2
-      const veinMult = this.calcBuffVein ? 1.35 : 1.0
-      const vulnMult = this.calcBuffVuln ? 1.5 : 1.0
-      const critMult = this.calcBuffCrit ? 1.5 : 1.0
-      const rawDmg = baseVal * atkMult * veinMult * vulnMult * critMult
+      let atkMult = 1.2
+      let veinMult = this.calcBuffVein ? 1.35 : 1.0
+      let vulnMult = this.calcBuffVuln ? 1.5 : 1.0
+      let critMult = this.calcBuffCrit ? 1.5 : 1.0
+
+      if (this.calcPreset === 'stack_atk') {
+        atkMult = 2.2
+        veinMult = 1.0
+        vulnMult = 1.0
+        critMult = 1.0
+      } else if (this.calcPreset === 'balanced_4') {
+        atkMult = 1.3
+        veinMult = 1.3
+        vulnMult = 1.3
+        critMult = 1.3
+      }
+
+      const totalMult = atkMult * veinMult * vulnMult * critMult
+      const rawDmg = baseVal * totalMult
 
       const mitRatio = sc.isTrueDmg ? 0 : sc.effDef / (sc.effDef + 200)
       const takeRatio = 1 - mitRatio
       const finalDmg = Math.max(1, Math.round(rawDmg * takeRatio))
-      const baselineDmg = Math.round(180 * 1.2 * (200 / 300)) // 144 伤（无额外三乘区 + 防100）
-      const vsBasePct = Math.round(((finalDmg - baselineDmg) / baselineDmg) * 100)
-      const resultStr = vsBasePct > 0 ? `${finalDmg} 伤 (+${vsBasePct}%)` : `${finalDmg} 伤 (基准)`
+
+      let resultDeltaStr = ''
+      if (this.calcPreset === 'custom') {
+        const baselineDmg = Math.round(180 * 1.2 * (200 / 300)) // 144 伤
+        const vsBasePct = Math.round(((finalDmg - baselineDmg) / baselineDmg) * 100)
+        resultDeltaStr = vsBasePct > 0 ? `+${vsBasePct}% vs 基准` : '基准伤害'
+      } else if (this.calcPreset === 'stack_atk') {
+        const balancedDmg = Math.max(1, Math.round(180 * 1.3 ** 4 * takeRatio))
+        const diffPct = Math.round(((finalDmg - balancedDmg) / balancedDmg) * 100)
+        resultDeltaStr = `较四区均衡 ${diffPct}%`
+      } else {
+        const stackDmg = Math.max(1, Math.round(180 * 2.2 * takeRatio))
+        const gainPct = Math.round(((finalDmg - stackDmg) / stackDmg) * 100)
+        resultDeltaStr = `胜单堆攻击 +${gainPct}%`
+      }
 
       const stage3Expr = sc.isTrueDmg
-        ? '防御减免 = 0% → 承伤 100%'
-        : `减免 ${sc.effDef}/${sc.effDef + 200} = ${(mitRatio * 100).toFixed(1)}% → 承伤 ${(takeRatio * 100).toFixed(1)}%`
+        ? '防御减免 0% → 承伤 100%'
+        : `减免 ${(mitRatio * 100).toFixed(1)}% → 承伤 ${(takeRatio * 100).toFixed(1)}%`
 
+      // ===== Row 3（y = +19）：四步端到端推演流（高 62px） =====
+      const stageY = 19
       const trayW = contentW - 32
-      const trayH = 54
+      const trayH = 62
       const trayBg = this.add.graphics()
       trayBg.fillStyle(0xf1ece0, 0.94)
-      trayBg.fillRoundedRect(-trayW / 2, -trayH / 2, trayW, trayH, 5)
+      trayBg.fillRoundedRect(-trayW / 2, stageY - trayH / 2, trayW, trayH, 5)
       trayBg.lineStyle(1, 0x9c8c72, 0.45)
-      trayBg.strokeRoundedRect(-trayW / 2, -trayH / 2, trayW, trayH, 5)
-      stageContainer.add(trayBg)
+      trayBg.strokeRoundedRect(-trayW / 2, stageY - trayH / 2, trayW, trayH, 5)
+      dynamicContainer.add(trayBg)
 
       const boxes: Array<{
         w: number
@@ -1796,19 +1942,26 @@ export default class MechanicsScene extends Phaser.Scene {
         expr: string
         color: string
         highlight?: boolean
+        subExpr?: string
       }> = [
-        { w: 168, title: '① 基础基数', expr: '120 × 1.5 = 180', color: '#78520e' },
+        { w: 164, title: '① 基础基数', expr: '120 × 1.5 = 180', color: '#78520e' },
         {
-          w: 334,
-          title: '② 四独立乘区连乘',
-          expr: `180×1.20×${veinMult.toFixed(2)}×${vulnMult.toFixed(2)}×${critMult.toFixed(2)} = ${rawDmg.toFixed(1)}`,
-          color: '#2c5929'
+          w: 364,
+          title: `② 四乘区连乘（合乘 ${totalMult.toFixed(2)}×）`,
+          expr: `180×${atkMult.toFixed(2)}×${veinMult.toFixed(2)}×${vulnMult.toFixed(2)}×${critMult.toFixed(2)} = ${rawDmg.toFixed(1)}`,
+          color: this.calcPreset === 'stack_atk' ? '#992b22' : '#2c5929'
         },
-        { w: 312, title: sc.defLabel, expr: stage3Expr, color: sc.stage3Color },
-        { w: 206, title: sc.resultLabel, expr: resultStr, color: '#fbf7ee', highlight: true }
+        { w: 280, title: sc.defLabel, expr: stage3Expr, color: sc.stage3Color },
+        {
+          w: 214,
+          title: `${sc.resultLabel} · ${resultDeltaStr}`,
+          expr: `${finalDmg} 伤`,
+          color: '#fbf7ee',
+          highlight: true
+        }
       ]
 
-      const arrowW = 24
+      const arrowW = 22
       const totalBoxesW = boxes.reduce((acc, b) => acc + b.w, 0) + arrowW * (boxes.length - 1)
       let xCur = Math.round(-totalBoxesW / 2)
 
@@ -1816,89 +1969,97 @@ export default class MechanicsScene extends Phaser.Scene {
         const bx = Math.round(xCur + b.w / 2)
         const boxG = this.add.graphics()
         if (b.highlight) {
-          boxG.fillStyle(InkColor.cinnabar, 0.96)
-          boxG.fillRoundedRect(xCur, -20, b.w, 40, 4)
+          boxG.fillStyle(this.calcPreset === 'balanced_4' ? 0x2c5929 : InkColor.cinnabar, 0.96)
+          boxG.fillRoundedRect(xCur, stageY - 23, b.w, 46, 5)
           boxG.lineStyle(1, 0xf8f3e6, 0.65)
-          boxG.strokeRoundedRect(xCur + 2, -18, b.w - 4, 36, 3)
+          boxG.strokeRoundedRect(xCur + 2, stageY - 21, b.w - 4, 42, 3)
         } else {
           boxG.fillStyle(0xfcf9f2, 0.98)
-          boxG.fillRoundedRect(xCur, -20, b.w, 40, 4)
+          boxG.fillRoundedRect(xCur, stageY - 23, b.w, 46, 5)
           boxG.lineStyle(1, InkColor.inkFaint, 0.34)
-          boxG.strokeRoundedRect(xCur, -20, b.w, 40, 4)
+          boxG.strokeRoundedRect(xCur, stageY - 23, b.w, 46, 5)
         }
 
-        const t1 = inkText(this, bx, -9, b.title, {
+        const t1 = inkText(this, bx, stageY - 10, b.title, {
           size: 12,
           color: b.highlight ? '#f5ead6' : '#484236',
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
-        const t2 = inkText(this, bx, 9, b.expr, {
-          size: b.highlight ? 14 : 12,
+        const t2 = inkText(this, bx, stageY + 10, b.expr, {
+          size: b.highlight ? 16 : 12,
           color: b.color,
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
-        stageContainer.add([boxG, t1, t2])
+        dynamicContainer.add([boxG, t1, t2])
         xCur += b.w
 
         if (idx < boxes.length - 1) {
-          const arrow = inkText(this, Math.round(xCur + arrowW / 2), 0, '→', {
+          const arrow = inkText(this, Math.round(xCur + arrowW / 2), stageY, '→', {
             size: 14,
             color: '#383228',
             bold: true,
             originX: 0.5,
             originY: 0.5
           })
-          stageContainer.add(arrow)
+          dynamicContainer.add(arrow)
           xCur += arrowW
         }
       })
+
+      // ===== Row 4（y = +68）：底部一句构筑决策结论 =====
+      let insightCopy = ''
+      let insightColor = '#383228'
+      if (this.calcPreset === 'balanced_4') {
+        insightCopy = `◆ 构筑结论：同等 +120% 预算均分四乘区合乘 2.86×，胜过单堆攻击 2.20×；再叠【金·裂】破甲或真伤可进一步突破重甲防线。`
+        insightColor = '#234a20'
+      } else if (this.calcPreset === 'stack_atk') {
+        insightCopy = `◆ 稀释警示：同一乘区内为「加算」，单堆攻击 +120% 仅得 2.20×；局内优先补齐 160px 阵脉、易伤与暴击实现跨区连乘。`
+        insightColor = '#8a231c'
+      } else {
+        insightCopy = `◆ 当前四区合乘 ${totalMult.toFixed(2)}×（最终落地 ${finalDmg} 伤） ｜ 高防统帅先挂【金·裂】破甲 35% 或走流血/木毒/碎冰真伤直穿。`
+        insightColor = '#383228'
+      }
+
+      const insightTxt = inkText(this, innerLeft, 68, insightCopy, {
+        size: 12,
+        color: insightColor,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      dynamicContainer.add(insightTxt)
     }
 
-    // 中间排布 3 枚乘区增益复选按钮
-    let buffCursor = Math.round(baseNote.x + baseNote.width + 14)
-    buffDefs.forEach((bd) => {
-      const bW = 88
-      const bCx = Math.round(buffCursor + bW / 2)
-      const bBox = this.add.container(bCx, headY)
-      const bG = this.add.graphics()
-      const bTxt = inkText(this, 0, 0, `✓ ${bd.label}`, {
+    // 排布顶部 3 枚对照预设按钮（紧接标题右侧）
+    let presetCursor = Math.round(titleTxt.x + titleTxt.width + 16)
+    presetDefs.forEach((pd) => {
+      const txt = inkText(this, 0, 0, pd.label, {
         size: 12,
-        color: '#fbf7ee',
+        color: '#383228',
         bold: true,
         originX: 0.5,
         originY: 0.5
       })
-      const drawBuff = () => {
-        const on = bd.getState()
-        bG.clear()
-        if (on) {
-          bG.fillStyle(bd.accent, 0.94)
-          bG.fillRoundedRect(-bW / 2, -12, bW, 24, 4)
-          bTxt.setText(`✓ ${bd.label}`)
-          bTxt.setColor('#fbf7ee')
-        } else {
-          bG.fillStyle(0xf1ece0, 0.96)
-          bG.fillRoundedRect(-bW / 2, -12, bW, 24, 4)
-          bG.lineStyle(1, bd.accent, 0.45)
-          bG.strokeRoundedRect(-bW / 2, -12, bW, 24, 4)
-          bTxt.setText(`○ ${bd.label}`)
-          bTxt.setColor('#484236')
-        }
-      }
-      buffDrawers.push(drawBuff)
-      const hit = this.add.zone(0, 0, bW, 24).setInteractive({ useHandCursor: true })
+      const btnW = Math.round(txt.width + 18)
+      const btnCx = Math.round(presetCursor + btnW / 2)
+      const btnBox = this.add.container(btnCx, headY)
+      const btnBg = this.add.graphics()
+      const hit = this.add.zone(0, 0, btnW, 24).setInteractive({ useHandCursor: true })
       hit.on('pointerdown', () => {
-        SoundFX.bowSnap(0.22)
-        bd.toggle()
-        renderCalcStages()
+        if (this.calcPreset !== pd.key) {
+          SoundFX.stamp(0.32)
+          this.calcPreset = pd.key
+          renderCalcStages()
+        }
       })
-      bBox.add([bG, bTxt, hit])
-      container.add(bBox)
-      buffCursor += bW + 6
+      btnBox.add([btnBg, txt, hit])
+      container.add(btnBox)
+      presetButtons.push({ key: pd.key, accent: pd.accent, bg: btnBg, txt, w: btnW })
+      presetCursor += btnW + 8
     })
 
     // 右侧自右向左排布 3 枚防御情景按钮

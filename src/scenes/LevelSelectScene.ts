@@ -15,6 +15,7 @@ import {
   inkText,
   createPageBackButton
 } from '@/ui/InkTheme'
+import { drawCunfaMountains, drawInkPineTree, drawInkPavilion, drawInkBoat } from '@/render/background/ProceduralCunfaPainter'
 import { SoundFX } from '@/effects/SoundFX'
 
 /**
@@ -63,8 +64,8 @@ export default class LevelSelectScene extends Phaser.Scene {
     const width = this.cameras.main.width
     const height = this.cameras.main.height
 
-    // 1. 宣纸基底与全幅写意水墨山水远景
-    drawPaperBackground(this)
+    // 1. 宣纸基底与宋明披麻皴法水墨山水远景（告别旧版生硬折线三角山与圆点松）
+    drawPaperBackground(this, { preset: 'scroll', includeAccents: false })
     this.drawInkLandscapeBackdrop(width, height)
     this.createDriftingMist(width, height)
     this.createFloatingInkMotes(width, height)
@@ -114,103 +115,76 @@ export default class LevelSelectScene extends Phaser.Scene {
     const g = this.add.graphics()
     g.setDepth(1)
 
-    const drawMountain = (points: [number, number][], fillAlpha: number) => {
-      g.fillStyle(InkColor.ink, fillAlpha)
-      g.beginPath()
-      g.moveTo(points[0][0], height)
-      for (const pt of points) {
-        g.lineTo(pt[0], pt[1])
-      }
-      g.lineTo(width, height)
-      g.closePath()
-      g.fillPath()
-    }
+    // 1. 三层程序化 FBM 披麻皴法重峦（远岫淡墨 → 中峰青灰 → 近岸浓墨）
+    drawCunfaMountains(g, width, height, {
+      seed: 3101,
+      baseY: height - 210,
+      amplitude: 112,
+      frequency: 0.0028,
+      fillAlpha: 0.042,
+      strokeAlpha: 0.14,
+      cunfaLength: 24
+    })
+    const midRidge = drawCunfaMountains(g, width, height, {
+      seed: 4207,
+      baseY: height - 132,
+      amplitude: 84,
+      frequency: 0.0036,
+      fillAlpha: 0.072,
+      strokeAlpha: 0.22,
+      cunfaLength: 20
+    })
+    drawCunfaMountains(g, width, height, {
+      seed: 5309,
+      baseY: height - 54,
+      amplitude: 46,
+      frequency: 0.0044,
+      fillAlpha: 0.105,
+      strokeAlpha: 0.28,
+      cunfaLength: 14
+    })
 
-    // 极远层：淡墨云山
-    drawMountain([
-      [0, height - 220],
-      [width * 0.14, height - 285],
-      [width * 0.27, height - 210],
-      [width * 0.42, height - 310],
-      [width * 0.58, height - 235],
-      [width * 0.74, height - 295],
-      [width * 0.88, height - 225],
-      [width, height - 250]
-    ], 0.035)
-
-    // 中远层：青墨群峰
-    drawMountain([
-      [0, height - 145],
-      [width * 0.18, height - 205],
-      [width * 0.33, height - 140],
-      [width * 0.51, height - 195],
-      [width * 0.69, height - 135],
-      [width * 0.84, height - 185],
-      [width, height - 140]
-    ], 0.065)
-
-    // 近景：浓墨坡岸与沧浪水纹
-    drawMountain([
-      [0, height - 68],
-      [width * 0.22, height - 96],
-      [width * 0.45, height - 58],
-      [width * 0.72, height - 88],
-      [width, height - 62]
-    ], 0.10)
-
-    // 远山古烽燧剪影与袅袅狼烟
-    const bx = width * 0.84
-    const by = height - 185
-    g.fillStyle(InkColor.ink, 0.18)
-    g.fillRect(bx - 8, by - 14, 16, 14)
-    g.fillRect(bx - 8, by - 18, 4, 4)
-    g.fillRect(bx - 2, by - 18, 4, 4)
-    g.fillRect(bx + 4, by - 18, 4, 4)
-    g.lineStyle(1.2, InkColor.ink, 0.09)
+    // 2. 右远山古烽燧与袅袅狼烟 + 左侧飞檐凉亭
+    const beaconIdx = Math.min(midRidge.length - 4, Math.floor(midRidge.length * 0.86))
+    const [bx, by] = midRidge[beaconIdx] ?? [width * 0.85, height - 175]
+    g.fillStyle(InkColor.ink, 0.24)
+    g.fillRect(bx - 7, by - 14, 14, 14)
+    g.fillRect(bx - 7, by - 18, 3.5, 4)
+    g.fillRect(bx - 1.5, by - 18, 3.5, 4)
+    g.fillRect(bx + 3.5, by - 18, 3.5, 4)
+    // 柔婉狼烟
+    g.lineStyle(1.4, InkColor.ink, 0.12)
     g.beginPath()
     g.moveTo(bx, by - 18)
-    g.lineTo(bx + 4, by - 34)
-    g.lineTo(bx - 3, by - 52)
-    g.lineTo(bx + 5, by - 70)
+    g.lineTo(bx + 5, by - 36)
+    g.lineTo(bx - 3, by - 56)
+    g.lineTo(bx + 7, by - 78)
     g.strokePath()
 
-    // 左上角苍松斜枝入画
-    g.lineStyle(3, InkColor.ink, 0.2)
-    g.beginPath()
-    g.moveTo(0, 62)
-    g.lineTo(44, 80)
-    g.lineTo(96, 74)
-    g.lineTo(148, 94)
-    g.strokePath()
-    g.lineStyle(1.6, InkColor.ink, 0.16)
-    g.beginPath()
-    g.moveTo(76, 77)
-    g.lineTo(108, 108)
-    g.strokePath()
+    const pavIdx = Math.max(3, Math.floor(midRidge.length * 0.11))
+    const [px, py] = midRidge[pavIdx] ?? [140, height - 165]
+    drawInkPavilion(g, px, py + 2, 0.82, 0.24)
 
-    const pineClusters = [
-      { cx: 94, cy: 70, r: 9 },
-      { cx: 126, cy: 82, r: 11 },
-      { cx: 150, cy: 92, r: 9 },
-      { cx: 108, cy: 106, r: 8 }
-    ]
-    for (const c of pineClusters) {
-      g.fillStyle(InkColor.ink, 0.13)
-      g.fillCircle(c.cx, c.cy, c.r)
-    }
+    // 3. 左右苍劲迎客古松 + 远江乌篷孤舟
+    drawInkPineTree(g, 56, height - 48, 1.25, 701, 0.28)
+    drawInkPineTree(g, 112, height - 38, 0.86, 709, 0.20)
+    drawInkPineTree(g, width - 58, height - 44, 1.18, 811, 0.26)
+    drawInkBoat(g, width * 0.82, height - 30, 0.24)
 
-    // 右上角远天归雁
+    // 4. 右上远天笔锋归雁
     const birds = [
-      { x: width - 190, y: 56, s: 1 },
-      { x: width - 155, y: 42, s: 0.8 },
-      { x: width - 125, y: 64, s: 0.65 }
+      { x: width - 196, y: 58, s: 1.0 },
+      { x: width - 160, y: 44, s: 0.82 },
+      { x: width - 128, y: 66, s: 0.68 }
     ]
     for (const b of birds) {
-      g.lineStyle(1.4, InkColor.ink, 0.25)
+      g.lineStyle(1.5, InkColor.ink, 0.26)
       g.beginPath()
-      g.moveTo(b.x - 8 * b.s, b.y + 3 * b.s)
-      g.lineTo(b.x, b.y - 3 * b.s)
-      g.lineTo(b.x + 8 * b.s, b.y + 3 * b.s)
+      g.moveTo(b.x - 9 * b.s, b.y + 3 * b.s)
+      g.lineTo(b.x - 2 * b.s, b.y - 2 * b.s)
+      g.lineTo(b.x, b.y + 0.5 * b.s)
+      g.lineTo(b.x + 2 * b.s, b.y - 2 * b.s)
+      g.lineTo(b.x + 9 * b.s, b.y + 3 * b.s)
       g.strokePath()
     }
   }
@@ -263,47 +237,8 @@ export default class LevelSelectScene extends Phaser.Scene {
   }
 
   private renderClassicalHeader(width: number): void {
-    const header = this.add.container(width / 2, 42)
+    const header = this.add.container(Math.round(width / 2), 40)
     header.setDepth(10)
-
-    const g = this.add.graphics()
-    // 笔锋飞白双横线
-    g.lineStyle(1.5, InkColor.ink, 0.35)
-    g.lineBetween(-320, 22, -95, 22)
-    g.lineBetween(95, 22, 320, 22)
-    g.lineStyle(1, InkColor.inkFaint, 0.2)
-    g.lineBetween(-260, 26, 260, 26)
-
-    // 中央菱形墨印点缀
-    g.fillStyle(InkColor.cinnabar, 0.85)
-    g.fillPoints(
-      [
-        new Phaser.Geom.Point(-86, 22),
-        new Phaser.Geom.Point(-81, 17),
-        new Phaser.Geom.Point(-76, 22),
-        new Phaser.Geom.Point(-81, 27)
-      ],
-      true
-    )
-    g.fillPoints(
-      [
-        new Phaser.Geom.Point(76, 22),
-        new Phaser.Geom.Point(81, 17),
-        new Phaser.Geom.Point(86, 22),
-        new Phaser.Geom.Point(81, 27)
-      ],
-      true
-    )
-
-    // 右侧朱砂小閑章「兵机」
-    const sealX = 88
-    const sealY = -6
-    g.fillStyle(InkColor.cinnabar, 0.9)
-    g.fillRoundedRect(sealX - 11, sealY - 11, 22, 22, 2)
-    g.lineStyle(1, 0xf6f0e4, 0.7)
-    g.strokeRect(sealX - 9, sealY - 9, 18, 18)
-
-    header.add(g)
 
     const titleTxt = inkText(this, 0, -4, '出 师 征 战', {
       size: 30,
@@ -312,21 +247,65 @@ export default class LevelSelectScene extends Phaser.Scene {
       originX: 0.5,
       originY: 0.5
     })
+    const subTxt = inkText(this, 0, 22, '五 卷 古 战 场', {
+      size: 12,
+      color: InkText.wash,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+
+    // 根据标题实测宽度动态摆放朱砂小闲章，杜绝压住「战」字
+    const sealX = Math.round(titleTxt.width / 2 + 22)
+    const sealY = -5
+    const subHalfW = Math.round(subTxt.width / 2)
+    const diamondX = Math.max(76, subHalfW + 18)
+
+    const g = this.add.graphics()
+    // 笔锋飞白双横线（底部细线置于副标之下，绝不横切文字）
+    g.lineStyle(1.5, InkColor.ink, 0.35)
+    g.lineBetween(-320, 22, -(diamondX + 14), 22)
+    g.lineBetween(diamondX + 14, 22, 320, 22)
+    g.lineStyle(1, InkColor.inkFaint, 0.2)
+    g.lineBetween(-260, 32, 260, 32)
+
+    // 中央菱形墨印点缀
+    g.fillStyle(InkColor.cinnabar, 0.85)
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(-diamondX - 5, 22),
+        new Phaser.Geom.Point(-diamondX, 17),
+        new Phaser.Geom.Point(-diamondX + 5, 22),
+        new Phaser.Geom.Point(-diamondX, 27)
+      ],
+      true
+    )
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(diamondX - 5, 22),
+        new Phaser.Geom.Point(diamondX, 17),
+        new Phaser.Geom.Point(diamondX + 5, 22),
+        new Phaser.Geom.Point(diamondX, 27)
+      ],
+      true
+    )
+
+    // 右侧朱砂小闲章「兵」
+    g.fillStyle(InkColor.cinnabar, 0.92)
+    g.fillRoundedRect(sealX - 11, sealY - 11, 22, 22, 2)
+    g.lineStyle(1, 0xf6f0e4, 0.7)
+    g.strokeRect(sealX - 9, sealY - 9, 18, 18)
+
     const sealTxt = inkText(this, sealX, sealY, '兵', {
       size: 12,
+      variant: 'calligraphy',
       color: '#f8f4ea',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    const subTxt = inkText(this, 0, 22, '五 卷 古 战 场', {
-      size: 12,
-      color: InkText.wash,
-      originX: 0.5,
-      originY: 0.5
-    })
 
-    header.add([titleTxt, sealTxt, subTxt])
+    header.add([g, titleTxt, sealTxt, subTxt])
   }
 
   // ==========================================
@@ -562,14 +541,16 @@ export default class LevelSelectScene extends Phaser.Scene {
     volRibbon.fillRoundedRect(-w / 2 + 14, -h / 2 + 12, 22, 44, 2)
     volRibbon.lineStyle(1, 0xf6f0e4, 0.55)
     volRibbon.strokeRect(-w / 2 + 16, -h / 2 + 14, 18, 40)
-    const volTxt = this.add.text(-w / 2 + 25, -h / 2 + 34, `${scrollNum[0]}\n${scrollNum[1]}`, {
-      fontFamily: INK_FONT,
-      fontSize: '13px',
+    const volTxt = inkText(this, -w / 2 + 25, -h / 2 + 34, `${scrollNum[0]}\n${scrollNum[1]}`, {
+      size: 13,
+      variant: 'calligraphy',
       color: '#f8f4ea',
-      fontStyle: 'bold',
+      bold: true,
       lineSpacing: 2,
-      align: 'center'
-    }).setOrigin(0.5, 0.5)
+      originX: 0.5,
+      originY: 0.5
+    })
+    volTxt.setAlign('center')
     container.add([volRibbon, volTxt])
 
     // 五行金石篆刻印章（方中带圆刀痕印）

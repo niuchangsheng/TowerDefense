@@ -180,9 +180,11 @@ export function inkText(
     fontSize: `${roundedSize}px`,
     color,
     fontStyle: isBold ? 'bold' : 'normal',
-    lineSpacing,
     resolution: effectiveResolution,
     padding: padding ?? { left: 2, right: 2, top: 1, bottom: 1 }
+  }
+  if (lineSpacing !== undefined) {
+    textStyle.lineSpacing = lineSpacing
   }
 
   // 4. 中英混排流式换行（避头尾规则，杜绝汉字空格处提前断行）

@@ -8,9 +8,92 @@
  */
 export class SoundFX {
   private static ctx: AudioContext | null = null
+  private static masterGain: GainNode | null = null
+  private static muted: boolean = SoundFX.loadMutedPref()
+  private static masterVolume: number = SoundFX.loadVolumePref()
+
+  private static readonly MUTE_STORAGE_KEY = 'wuxing_td_audio_muted'
+  private static readonly VOLUME_STORAGE_KEY = 'wuxing_td_audio_volume'
+
+  private static loadMutedPref(): boolean {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('wuxing_td_audio_muted') === '1'
+    } catch {
+      return false
+    }
+  }
+
+  private static loadVolumePref(): number {
+    try {
+      if (typeof localStorage === 'undefined') return 1
+      const raw = localStorage.getItem('wuxing_td_audio_volume')
+      if (raw === null) return 1
+      const parsed = Number(raw)
+      return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 1
+    } catch {
+      return 1
+    }
+  }
+
+  static isMuted(): boolean {
+    return SoundFX.muted
+  }
+
+  static setMuted(muted: boolean): void {
+    SoundFX.muted = Boolean(muted)
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SoundFX.MUTE_STORAGE_KEY, SoundFX.muted ? '1' : '0')
+      }
+    } catch {
+      // ignore storage errors
+    }
+    SoundFX.syncMasterGain()
+  }
+
+  static toggleMuted(): boolean {
+    SoundFX.setMuted(!SoundFX.muted)
+    return SoundFX.muted
+  }
+
+  static getVolume(): number {
+    return SoundFX.masterVolume
+  }
+
+  static setVolume(volume: number): void {
+    SoundFX.masterVolume = Math.max(0, Math.min(1, volume))
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SoundFX.VOLUME_STORAGE_KEY, String(SoundFX.masterVolume))
+      }
+    } catch {
+      // ignore storage errors
+    }
+    SoundFX.syncMasterGain()
+  }
+
+  private static syncMasterGain(): void {
+    if (SoundFX.masterGain && SoundFX.ctx) {
+      const target = SoundFX.muted ? 0 : SoundFX.masterVolume
+      SoundFX.masterGain.gain.setValueAtTime(target, SoundFX.ctx.currentTime)
+    }
+  }
+
+  private static getOutput(ctx: AudioContext): AudioNode {
+    if (!SoundFX.masterGain) {
+      SoundFX.masterGain = ctx.createGain()
+      SoundFX.masterGain.gain.setValueAtTime(
+        SoundFX.muted ? 0 : SoundFX.masterVolume,
+        ctx.currentTime
+      )
+      SoundFX.masterGain.connect(SoundFX.getOutput(ctx))
+    }
+    return SoundFX.masterGain
+  }
 
   /** 懒加载 AudioContext；若处于 suspended 则尝试唤醒 */
   private static ensureCtx(): AudioContext | null {
+    if (SoundFX.muted || SoundFX.masterVolume <= 0) return null
     if (!SoundFX.ctx) {
       const w = window as unknown as {
         AudioContext?: typeof AudioContext
@@ -21,6 +104,7 @@ export class SoundFX {
       SoundFX.ctx = new AC()
     }
     if (SoundFX.ctx.state === 'suspended') void SoundFX.ctx.resume()
+    SoundFX.getOutput(SoundFX.ctx)
     return SoundFX.ctx
   }
 
@@ -81,7 +165,7 @@ export class SoundFX {
     nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05)
     noise.connect(bp)
     bp.connect(nGain)
-    nGain.connect(ctx.destination)
+    nGain.connect(SoundFX.getOutput(ctx))
     noise.start(t0)
     noise.stop(t0 + 0.07)
 
@@ -95,7 +179,7 @@ export class SoundFX {
     oGain.gain.exponentialRampToValueAtTime(volume, t0 + 0.012)
     oGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24)
     osc.connect(oGain)
-    oGain.connect(ctx.destination)
+    oGain.connect(SoundFX.getOutput(ctx))
     osc.start(t0)
     osc.stop(t0 + 0.26)
   }
@@ -120,7 +204,7 @@ export class SoundFX {
     nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05)
     noise.connect(lp)
     lp.connect(nGain)
-    nGain.connect(ctx.destination)
+    nGain.connect(SoundFX.getOutput(ctx))
     noise.start(t0)
     noise.stop(t0 + 0.06)
 
@@ -134,7 +218,7 @@ export class SoundFX {
     oGain.gain.exponentialRampToValueAtTime(volume, t0 + 0.01)
     oGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13)
     osc.connect(oGain)
-    oGain.connect(ctx.destination)
+    oGain.connect(SoundFX.getOutput(ctx))
     osc.start(t0)
     osc.stop(t0 + 0.15)
   }
@@ -160,7 +244,7 @@ export class SoundFX {
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.2)
 
       osc.connect(gain)
-      gain.connect(ctx.destination)
+      gain.connect(SoundFX.getOutput(ctx))
       osc.start(t0)
       osc.stop(t0 + 1.25)
     }
@@ -185,7 +269,7 @@ export class SoundFX {
     nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04)
     noise.connect(bp)
     bp.connect(nGain)
-    nGain.connect(ctx.destination)
+    nGain.connect(SoundFX.getOutput(ctx))
     noise.start(t0)
     noise.stop(t0 + 0.05)
 
@@ -198,7 +282,7 @@ export class SoundFX {
     oGain.gain.setValueAtTime(volume, t0)
     oGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14)
     osc.connect(oGain)
-    oGain.connect(ctx.destination)
+    oGain.connect(SoundFX.getOutput(ctx))
     osc.start(t0)
     osc.stop(t0 + 0.15)
   }
@@ -227,7 +311,7 @@ export class SoundFX {
 
     noise.connect(bp)
     bp.connect(gain)
-    gain.connect(ctx.destination)
+    gain.connect(SoundFX.getOutput(ctx))
     noise.start(t0)
     noise.stop(t0 + 0.2)
   }

@@ -41,12 +41,12 @@ export class WaveBeaconPopover extends Phaser.GameObjects.Container {
 
     super(scene, cardX, cardY)
     this.onCloseCallback = onClose
-    this.setDepth(45)
+    this.setDepth(52)
 
     // 1. 透明卡外点击收起层
     this.dismissMask = scene.add.rectangle(0, 0, viewW, viewH, 0x000000, 0.001)
     this.dismissMask.setOrigin(0, 0)
-    this.dismissMask.setDepth(44)
+    this.dismissMask.setDepth(50)
     this.dismissMask.setInteractive()
     this.dismissMask.on('pointerdown', () => this.close())
     this.onEscKey = () => this.close()

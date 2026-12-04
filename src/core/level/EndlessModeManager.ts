@@ -129,7 +129,9 @@ export class EndlessModeManager {
 
   /**
    * 计算指定波次的敌人属性成长倍率
-   * 1~15 波平缓递进（单局 10~12 分钟验证构筑），Wave 16+ 进入无尽高压试炼
+   * - Wave 1~5 平缓开局（匹配 1~4 将逐步登场与首轮锦囊成形）
+   * - Wave 6~15 稳步拉升斜率（承接五虎全齐 + 临阵晋升 + 相生阵脉，杜绝中后期割草失压）
+   * - Wave 16+ 无尽北伐高压爬坡（保持移速软上限 1.35）
    * @param waveNumber 波次编号 (1-indexed)
    */
   public static getStatMultiplier(waveNumber: number): {
@@ -138,8 +140,20 @@ export class EndlessModeManager {
     speedMultiplier: number
   } {
     const waveOffset = Math.max(0, waveNumber - 1)
-    // 基础生命：平滑指数成长 (1 + offset * 0.075)^1.04
-    const healthMultiplier = Math.pow(1 + waveOffset * 0.075, 1.04)
+    let healthMultiplier: number
+    if (waveNumber <= 5) {
+      // Wave 1=1.00, Wave 5≈1.25（柔和承接第5波先锋统帅）
+      healthMultiplier = Math.pow(1 + waveOffset * 0.06, 1.02)
+    } else if (waveNumber <= 15) {
+      // Wave 6~15 稳步加速至 ~3.75×，让 Wave 10 与 Wave 15 决战保持充足策略张力
+      const baseW5 = Math.pow(1 + 4 * 0.06, 1.02)
+      healthMultiplier = baseW5 * Math.pow(1.118, waveNumber - 5)
+    } else {
+      // Wave 16+ 无尽试炼持续攀升（Wave 20 ≈ 5.1×，Wave 100 > 12×）
+      const baseW15 = Math.pow(1 + 4 * 0.06, 1.02) * Math.pow(1.118, 10)
+      healthMultiplier = baseW15 + Math.pow(waveNumber - 15, 1.08) * 0.22
+    }
+
     // 攻击力适度增长
     const attackMultiplier = 1 + waveOffset * 0.04
     // 移速适度小幅递增，最高上限 +35%（防止怪跑得太快脱离攻击范围）

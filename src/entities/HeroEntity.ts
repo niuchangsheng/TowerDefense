@@ -30,6 +30,11 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
   // 技能冷却状态（主动技能）
   private activeSkillCooldownPercent: number = 0
+  // 局内索敌优先级（默认 first 先登：路径进度最靠前者）
+  private targetPriority: 'first' | 'boss' | 'strongest' | 'closest' = 'first'
+  // 局内临阵晋升阶位（0 ~ 3，消耗溢出军费强化本局战力）
+  private fieldRank: number = 0
+  private fieldRankPips?: Phaser.GameObjects.Graphics
 
   // 全身模型标志（战场网格模式下统一使用战术将印徽章，杜绝过大立绘遮挡上下行邻格与路径）
   private useFullbody: boolean = false
@@ -45,21 +50,25 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
     const wuxing = INK_WUXING[hero.wuXing]
 
-    // 1. 极简贴地水墨站台（淡墨脚影 + 本命五行细金石阵环，摒弃实心棋子圆盘，让 2D 武将自然立于山水之间）
+    // 1. 贴地水墨五行阵盘站台（扩大视觉气势：外圈五行矿物金石阵环 + 四方八卦微刻度 + 专属神兵器灵金环）
     const tokenBg = scene.add.graphics()
     const resonance = EquipmentManager.getInstance().getHeroResonance(hero.id, hero.name)
     if (typeof tokenBg.fillEllipse === 'function') {
-      tokenBg.fillStyle(0x1c1814, 0.16)
-      tokenBg.fillEllipse(0, 9, 28, 10)
-      tokenBg.fillStyle(wuxing.border, 0.12)
-      tokenBg.fillEllipse(0, 9, 24, 8)
+      tokenBg.fillStyle(0x1c1814, 0.20)
+      tokenBg.fillEllipse(0, 10, 36, 13)
+      tokenBg.fillStyle(wuxing.border, 0.16)
+      tokenBg.fillEllipse(0, 10, 32, 11)
       if (typeof tokenBg.strokeEllipse === 'function') {
-        tokenBg.lineStyle(1.4, wuxing.border, 0.72)
-        tokenBg.strokeEllipse(0, 9, 26, 9)
+        tokenBg.lineStyle(1.7, wuxing.border, 0.86)
+        tokenBg.strokeEllipse(0, 10, 34, 12)
+        // 四向方位点刻，强化“阵眼将星”辨识度
+        tokenBg.fillStyle(wuxing.border, 0.92)
+        tokenBg.fillCircle(-17, 10, 1.8)
+        tokenBg.fillCircle(17, 10, 1.8)
         // 第10章 §2：② 专属神兵常驻器灵金环 + ③ 同源/相生双色护体灵魄
         if (resonance.isExclusive) {
-          tokenBg.lineStyle(1.4, 0xc89b3c, 0.85)
-          tokenBg.strokeEllipse(0, 9, 32, 11.5)
+          tokenBg.lineStyle(1.6, 0xd4af37, 0.92)
+          tokenBg.strokeEllipse(0, 10, 41, 14.5)
         }
       }
     }
@@ -70,9 +79,9 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       const sameColor = wuxing.border
       const genColor = resonance.generatingGem ? INK_WUXING[resonance.generatingGem.wuXing].border : 0xc89b3c
       orbG.fillStyle(sameColor, 0.95)
-      orbG.fillCircle(-17, 0, 2.8)
+      orbG.fillCircle(-20, -2, 3.0)
       orbG.fillStyle(genColor, 0.95)
-      orbG.fillCircle(17, 0, 2.8)
+      orbG.fillCircle(20, -2, 3.0)
       this.add(orbG)
       scene.tweens.add({
         targets: orbG,
@@ -82,15 +91,15 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       })
     }
 
-    // 2. 英雄水墨武姿剪影（居中于玉盘内，无常驻名牌遮挡）
+    // 2. 英雄水墨武姿剪影（备用层）
     const imageKey = this.getHeroImageKey(hero.id)
     this.heroImage = scene.add.image(this.baseImageX, this.baseImageY, imageKey)
-    this.heroImage.setDisplaySize(26, 26)
+    this.heroImage.setDisplaySize(28, 28)
     this.baseScaleX = this.heroImage.scaleX
     this.baseScaleY = this.heroImage.scaleY
     this.add(this.heroImage)
 
-    // 2.1 路线 A：2D 五层程序化骨架小人（覆盖静态剪影，独立呼吸/披风/持械挥砍）
+    // 2.1 路线 A：2D 五层程序化骨架小人（拉开剪影层级：五虎上将 0.43 > 精英 0.36 > 小兵 0.27）
     const archetype = this.resolveWarriorArchetype(hero.id)
     if (archetype && typeof scene?.add?.graphics === 'function') {
       this.warriorRig = new ProceduralWarriorRig(
@@ -98,7 +107,7 @@ export class HeroEntity extends Phaser.GameObjects.Container {
         Math.round(deployed.position.x),
         Math.round(deployed.position.y + this.rigFootOffsetY),
         archetype,
-        0.34,
+        0.43,
         16
       )
       this.heroImage.setVisible(false)
@@ -109,13 +118,16 @@ export class HeroEntity extends Phaser.GameObjects.Container {
       scene.events?.on('update', this.onSceneUpdate)
     }
 
-    // 3. 脚底前端五行微印点（克制融入地台，不遮挡人物头肩）
+    // 3. 脚底前端五行微印点 + 临阵升阶鎏金星点容器
     const wxDot = scene.add.graphics()
-    wxDot.fillStyle(wuxing.border, 0.92)
-    wxDot.fillCircle(0, 13.5, 2.8)
-    wxDot.lineStyle(0.9, 0xf8f4ea, 0.85)
-    wxDot.strokeCircle(0, 13.5, 2.8)
+    wxDot.fillStyle(wuxing.border, 0.96)
+    wxDot.fillCircle(0, 15.5, 3.2)
+    wxDot.lineStyle(1.0, 0xf8f4ea, 0.9)
+    wxDot.strokeCircle(0, 15.5, 3.2)
     this.add(wxDot)
+
+    this.fieldRankPips = scene.add.graphics()
+    this.add(this.fieldRankPips)
 
     // 4. 创建范围指示器
     this.rangeIndicator = scene.add.graphics()
@@ -373,6 +385,73 @@ export class HeroEntity extends Phaser.GameObjects.Container {
         this.skillCooldownBar.lineStyle(1.5, InkColor.ink, 0.45)
         this.strokeFootArc(this.skillCooldownBar, 18.5, 7.2, 9, clamped)
       }
+    }
+  }
+
+  /**
+   * 获取/设置局内索敌优先级（先登/擒王/强敌/最近）
+   */
+  public getTargetPriority(): 'first' | 'boss' | 'strongest' | 'closest' {
+    return this.targetPriority
+  }
+
+  public setTargetPriority(mode: 'first' | 'boss' | 'strongest' | 'closest'): void {
+    this.targetPriority = mode
+  }
+
+  /**
+   * 局内临阵晋升阶位（0 ~ 3 阶，消耗局内溢出军费提升本局攻击力与攻速，纳入局内攻击/攻速加成区）
+   */
+  public getFieldRank(): number {
+    return this.fieldRank
+  }
+
+  public getFieldRankAttackBonus(): number {
+    return this.fieldRank * 0.18
+  }
+
+  public getFieldRankSpeedBonus(): number {
+    return this.fieldRank * 0.10
+  }
+
+  public upgradeFieldRank(): boolean {
+    if (this.fieldRank >= 3) return false
+    this.fieldRank += 1
+    this.redrawFieldRankPips()
+    // 晋升金环爆发微反馈
+    if (this.scene?.add?.graphics && this.scene?.tweens) {
+      const burst = this.scene.add.graphics()
+      burst.setDepth(22)
+      burst.lineStyle(2.2, 0xd4af37, 0.92)
+      burst.strokeEllipse(this.x, this.y + 10, 42, 16)
+      this.scene.tweens.add({
+        targets: burst,
+        alpha: 0,
+        scaleX: 1.5,
+        scaleY: 1.5,
+        duration: 420,
+        ease: 'Cubic.easeOut',
+        onComplete: () => {
+          if (burst.scene) burst.destroy()
+        }
+      })
+    }
+    return true
+  }
+
+  private redrawFieldRankPips(): void {
+    if (!this.fieldRankPips || !this.fieldRankPips.scene) return
+    this.fieldRankPips.clear()
+    if (this.fieldRank <= 0) return
+    const spacing = 7.5
+    const startX = -((this.fieldRank - 1) * spacing) / 2
+    for (let i = 0; i < this.fieldRank; i++) {
+      const px = startX + i * spacing
+      const py = 20.5
+      this.fieldRankPips.fillStyle(0xd4af37, 0.96)
+      this.fieldRankPips.fillCircle(px, py, 2.4)
+      this.fieldRankPips.lineStyle(0.9, 0x261d14, 0.85)
+      this.fieldRankPips.strokeCircle(px, py, 2.4)
     }
   }
 

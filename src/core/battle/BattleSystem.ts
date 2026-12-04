@@ -685,6 +685,11 @@ export class BattleSystem {
         }
       }
 
+      // 第 5 波先锋统帅温柔调校：此时玩家仅 3~4 将，避免重甲曹仁形成前期卡关断崖
+      if (currentWave === 5 && config.type === 'boss') {
+        healthMult *= 0.72
+      }
+
       const spawnOptions: EnemySpawnOptions = {
         healthMultiplier: healthMult,
         speedMultiplier: speedMult,
@@ -693,6 +698,12 @@ export class BattleSystem {
 
       const spawned = this.enemyManager.spawnEnemy(config, spawnOptions)
       const eData = spawned.getEnemyData()
+
+      if (currentWave === 5 && eData.type === 'boss' && (eData.maxAegisGrids ?? 0) > 3) {
+        eData.maxAegisGrids = 3
+        eData.currentAegisGrids = 3
+        spawned.updateHealth(eData.currentHealth)
+      }
 
       // 百战一重烽火【八门重锁】（Wave 16+）：Boss 铁壁格数 +2，且连续使用同一种相生反应破盾效率减半
       const beaconInfo = EndlessModeManager.getBeaconTierInfo(currentWave)
@@ -997,6 +1008,68 @@ export class BattleSystem {
       if (entity.getHeroData().id === heroId) return true
     }
     return false
+  }
+
+  /**
+   * 按 heroId 获取已上阵的武将实体
+   */
+  public getDeployedHeroEntityById(heroId: string): HeroEntity | null {
+    for (const entity of this.deployedHeroEntities.values()) {
+      if (entity.getHeroData().id === heroId) return entity
+    }
+    return null
+  }
+
+  /**
+   * 查询已上阵武将的下一次【局内临阵晋升】军粮费用（0→1: 16粮，1→2: 28粮，2→3: 44粮，满阶返回 null）
+   */
+  public getHeroFieldPromotionCost(heroId: string): number | null {
+    const entity = this.getDeployedHeroEntityById(heroId)
+    if (!entity) return null
+    const costs = [16, 28, 44]
+    const rank = entity.getFieldRank()
+    return rank < costs.length ? costs[rank] : null
+  }
+
+  /**
+   * 消耗局内军粮对已上阵武将执行【临阵晋升】（每阶本局攻击 +18% / 攻速 +10%，至多 3 阶）
+   * 解决五虎全齐后中后期军费溢出问题，完全属于局内策略消耗，不触碰局外 <= +50% 铁律。
+   */
+  public promoteDeployedHero(heroId: string): {
+    success: boolean
+    rank?: number
+    cost?: number
+    reason?: 'notDeployed' | 'maxRank' | 'insufficientCost'
+  } {
+    const entity = this.getDeployedHeroEntityById(heroId)
+    if (!entity) return { success: false, reason: 'notDeployed' }
+    const cost = this.getHeroFieldPromotionCost(heroId)
+    if (cost === null) return { success: false, reason: 'maxRank' }
+    if (!this.costManager.consumeCost(cost)) {
+      return { success: false, cost, reason: 'insufficientCost' }
+    }
+    entity.upgradeFieldRank()
+    this.battleState.currentCost = this.costManager.getCurrentCost()
+    return { success: true, rank: entity.getFieldRank(), cost }
+  }
+
+  /**
+   * 获取即将到来的下一波配置（用于敌营入口「下波敌情」预告）
+   */
+  public getNextWaveConfig(): { waveNumber: number; enemies: Array<{ enemyId: string; count: number }> } | null {
+    const cur = this.waveManager.getCurrentWave()
+    const nextWaveNum = cur + 1
+    if (!this.isEndlessMode()) {
+      if (cur >= this.levelConfig.waves.length) return null
+      const w = this.levelConfig.waves[cur]
+      return w ? { waveNumber: w.waveNumber, enemies: w.enemies } : null
+    }
+    if (cur < this.levelConfig.waves.length) {
+      const w = this.levelConfig.waves[cur]
+      return w ? { waveNumber: w.waveNumber, enemies: w.enemies } : null
+    }
+    const dyn = EndlessModeManager.generateWave(nextWaveNum)
+    return { waveNumber: dyn.waveNumber, enemies: dyn.enemies }
   }
 
   getDeployCooldownRemaining(): number {

@@ -13,10 +13,10 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   title: GAME_TITLE,
   backgroundColor: '#e8e0cf',  // 宣纸底色（水墨风）
 
-  // 响应式自适应缩放
+  // 响应式自适应缩放（容器已由 CSS Flexbox + 安全区居中，关闭 Phaser 冗余 margin 避免双重偏移）
   scale: {
     mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
+    autoCenter: Phaser.Scale.NO_CENTER,
     autoRound: true
   },
 
