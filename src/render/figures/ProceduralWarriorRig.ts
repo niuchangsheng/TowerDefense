@@ -20,6 +20,8 @@ export type WarriorArchetype =
   | 'lvbu'
   | 'elite'
   | 'minion'
+  | 'minion_heavy'
+  | 'minion_scout'
   | 'troop_spearman'
   | 'troop_archer'
   | 'troop_cavalry'
@@ -45,6 +47,8 @@ const ARCHETYPE_STYLES: Record<WarriorArchetype, ArchetypeStyle> = {
   lvbu:            { cape: 0x9e1b18, armor: 0x1c1817, trim: 0xd9a438, skin: 0xe8ceb8, weapon: 'halberd',  baseScale: 1.2 },
   elite:           { cape: 0x6e221c, armor: 0x2c2622, trim: 0xa67c37, skin: 0xd8be9e, weapon: 'axe',      baseScale: 0.95 },
   minion:          { cape: null,     armor: 0x4a4035, trim: 0xc49430, skin: 0xdfc5a8, weapon: 'dao',      baseScale: 0.8 },
+  minion_heavy:    { cape: null,     armor: 0x2c343d, trim: 0x9aa6b2, skin: 0xd8be9e, weapon: 'axe',      baseScale: 0.88 },
+  minion_scout:    { cape: 0x35647c, armor: 0x354954, trim: 0xd9a844, skin: 0xebd4ba, weapon: 'spear',    baseScale: 0.76 },
   troop_spearman:  { cape: null,     armor: 0x3b4852, trim: 0xb88b3a, skin: 0xe6cdb4, weapon: 'spear',    baseScale: 0.86 },
   troop_archer:    { cape: 0x4b5c47, armor: 0x454d3e, trim: 0xb88b3a, skin: 0xe6cdb4, weapon: 'bow',      baseScale: 0.84 },
   troop_cavalry:   { cape: 0x8c2a22, armor: 0x3a3d42, trim: 0xc99732, skin: 0xedd8c4, weapon: 'spear',    baseScale: 0.92 },
@@ -132,8 +136,9 @@ export class ProceduralWarriorRig {
     const t = this.elapsedSec
     const a = this.opacity
     const breath = Math.sin(t * 3.2) * 2.2
-    const walkCycle = this.state === 'walk' ? t * 8.5 : 0
-    const walkBob = this.state === 'walk' ? Math.abs(Math.sin(walkCycle)) * 5 : 0
+    const strideFreq = this.archetype === 'minion_scout' ? 12.2 : this.archetype === 'minion_heavy' ? 6.4 : 8.5
+    const walkCycle = this.state === 'walk' ? t * strideFreq : 0
+    const walkBob = this.state === 'walk' ? Math.abs(Math.sin(walkCycle)) * (this.archetype === 'minion_scout' ? 6.5 : 5) : 0
     const isFlash = this.hitFlashSec > 0
     const recoilT = this.hitRecoilSec > 0 ? this.hitRecoilSec / 0.12 : 0
     const recoilShift = recoilT > 0 ? -Math.sin(recoilT * Math.PI) * 9 : 0
@@ -270,10 +275,38 @@ export class ProceduralWarriorRig {
       g.lineStyle(Math.max(1.2, 2.6 * s), 0xc89b3c, 0.95 * a)
       g.lineBetween(px(-10), py(hy - 14), px(-18), py(hy - 28))
       g.lineBetween(px(10), py(hy - 14), px(18), py(hy - 28))
+    } else if (this.archetype === 'minion_heavy') {
+      // 玄铁圆顶重甲盔 + 眉心铁护额
+      g.fillStyle(0x283038, a)
+      g.fillCircle(px(0), py(hy - 8), Math.max(2.4, 15.5 * s))
+      g.fillStyle(0x9aa6b2, a)
+      g.fillRect(Math.min(px(-15), px(15)), py(hy - 9), Math.abs(30 * s), Math.max(2, 4.5 * s))
+    } else if (this.archetype === 'minion_scout') {
+      // 轻锐斥候：黄巾抹额 + 脑后疾风青色长飘带
+      g.fillStyle(this.style.trim, a)
+      g.fillRect(Math.min(px(-16), px(16)), py(hy - 12), Math.abs(32 * s), Math.max(2, 5 * s))
+      const tailWave = Math.sin(t * 11) * 7
+      g.lineStyle(Math.max(1.3, 3.0 * s), 0x3b6e85, 0.94 * a)
+      g.lineBetween(px(-14), py(hy - 10), px(-36), py(hy - 16 + tailWave))
+      g.lineBetween(px(-14), py(hy - 6), px(-32), py(hy - 2 + tailWave * 0.7))
     } else {
       // 黄巾抹额
       g.fillStyle(this.style.trim, a)
       g.fillRect(Math.min(px(-16), px(16)), py(hy - 12), Math.abs(32 * s), Math.max(2, 5.5 * s))
+    }
+
+    // 重甲敌军前侧玄铁包边大方盾（0.3 秒一眼识别高甲/坚韧目标）
+    if (this.archetype === 'minion_heavy') {
+      const shW = Math.max(4, 22 * s)
+      const shH = Math.max(6, 44 * s)
+      const shX = Math.min(px(10), px(10 + 22))
+      const shY = py(-90 + breath)
+      g.fillStyle(isFlash ? 0xffffff : 0x35404b, 0.96 * a)
+      g.fillRoundedRect(shX, shY, shW, shH, Math.max(2, 4 * s))
+      g.lineStyle(Math.max(1.2, 2.4 * s), 0xc89b3c, 0.92 * a)
+      g.strokeRoundedRect(shX, shY, shW, shH, Math.max(2, 4 * s))
+      g.fillStyle(0xc89b3c, 0.95 * a)
+      g.fillCircle(shX + shW / 2, shY + shH / 2, Math.max(1.6, 4.2 * s))
     }
 
     // Layer 5: 特征持械前臂与专属名将兵器剪影

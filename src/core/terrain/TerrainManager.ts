@@ -36,7 +36,7 @@ export class TerrainManager {
    */
   renderDeployableZones(areas?: Area[]): void {
     if (!areas || areas.length === 0) return
-    this.terrainRenderer.renderDeployableZones(areas)
+    this.terrainRenderer.renderDeployableZones(areas, this.terrainAreas)
   }
 
   /**

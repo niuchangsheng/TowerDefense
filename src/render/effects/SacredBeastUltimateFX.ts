@@ -2,13 +2,14 @@ import type Phaser from 'phaser'
 import { WuXing } from '@/types'
 
 /**
- * 四圣兽 + 麒麟 · 双 Lv.5 终极大招演出管理器 (SacredBeastUltimateFX)
+ * 四圣兽 + 麒麟 · 双 Lv.5 终极大招无遮挡法相演出管理器 (SacredBeastUltimateFX)
  *
- * 三拍电影级节拍（总长 1.45s）：
- * 1. 0.00 ~ 0.25s：战场压上 75% 浓墨微暗聚焦幕布 + 侧边水墨诗号卷轴切入；
- * 2. 0.20 ~ 1.15s：高精度水墨泥金圣兽原画以 SCREEN 混合模式无缝消黑边降临，
- *    叠加专属入场动势（腾掠/展翅/扑杀/覆海/重蹄踏地）+ 55ms 顿帧 + 微震屏；
- * 3. 1.15 ~ 1.45s：暗幕如墨雾散去，无缝回归正常战斗。
+ * 塔防零遮挡视觉架构（总长 0.78s）：
+ * 1. 运行时亮度抠图（Luma-Key True Alpha）：首次触发时将黑底圣兽原画实时生成带真透明通道的缓存纹理
+ *    (`beast_*_alpha`)，彻底移除旧版 304×174 实黑云团底衬，绝不在亮宣纸战场糊出一块黑洞；
+ * 2. 底层法相投影（depth = 7，严格位于敌军 depth 10~14、亲卫 depth 12~13 与五虎 depth 15~16 之下）：
+ *    半透圣兽虚影（224×126，峰值 alpha 0.68）自武将身后腾跃显现，行军路线、血条、状态印章与伤害飘字全程 100% 清晰可见；
+ * 3. 脚下泥金五行气环（depth = 7，严格锚定脚下坐标无缩放漂移）+ 头顶精炼书法名号（580ms 轻盈消散）。
  */
 
 export type SacredBeastKey = 'qinglong' | 'zhuque' | 'baihu' | 'xuanwu' | 'qilin'
@@ -22,6 +23,7 @@ export interface SacredBeastMeta {
   poemLine1: string
   poemLine2: string
   accentHex: number
+  textColor: string
   motion: 'swoop' | 'expand' | 'pounce' | 'rise' | 'stomp'
 }
 
@@ -34,7 +36,8 @@ export const SACRED_BEAST_META: Record<SacredBeastKey, SacredBeastMeta> = {
     heroName: '关羽',
     poemLine1: '千里单骑斩华雄',
     poemLine2: '青龙偃月镇河山',
-    accentHex: 0x4fb85a,
+    accentHex: 0x3b8a57,
+    textColor: '#1f5936',
     motion: 'swoop'
   },
   zhuque: {
@@ -42,10 +45,11 @@ export const SACRED_BEAST_META: Record<SacredBeastKey, SacredBeastMeta> = {
     textureKey: 'beast_zhuque',
     wuXing: 'fire',
     sealLabel: '朱雀',
-    heroName: '张飞',
-    poemLine1: '长坂桥头雷霆吼',
+    heroName: '黄忠',
+    poemLine1: '定军山巅落雕弓',
     poemLine2: '朱雀展翼焚九霄',
-    accentHex: 0xe03e24,
+    accentHex: 0xc93b28,
+    textColor: '#8e2418',
     motion: 'expand'
   },
   baihu: {
@@ -56,7 +60,8 @@ export const SACRED_BEAST_META: Record<SacredBeastKey, SacredBeastMeta> = {
     heroName: '马超',
     poemLine1: '锦马银枪踏西凉',
     poemLine2: '白虎啸月裂苍穹',
-    accentHex: 0xf5d26b,
+    accentHex: 0xc89b3c,
+    textColor: '#6f4e10',
     motion: 'pounce'
   },
   xuanwu: {
@@ -67,7 +72,8 @@ export const SACRED_BEAST_META: Record<SacredBeastKey, SacredBeastMeta> = {
     heroName: '赵云',
     poemLine1: '七进七出龙胆寒',
     poemLine2: '玄武覆海镇玄冰',
-    accentHex: 0x3ca2e6,
+    accentHex: 0x347ca6,
+    textColor: '#1d4f6e',
     motion: 'rise'
   },
   qilin: {
@@ -75,10 +81,11 @@ export const SACRED_BEAST_META: Record<SacredBeastKey, SacredBeastMeta> = {
     textureKey: 'beast_qilin',
     wuXing: 'earth',
     sealLabel: '麒麟',
-    heroName: '黄忠',
-    poemLine1: '定军山巅落雕弓',
-    poemLine2: '麒麟踏云碎山河',
-    accentHex: 0xe69b2e,
+    heroName: '张飞',
+    poemLine1: '长坂桥头雷霆吼',
+    poemLine2: '麒麟踏岳碎山河',
+    accentHex: 0xb57b28,
+    textColor: '#6e4710',
     motion: 'stomp'
   }
 }
@@ -97,24 +104,107 @@ export function getSacredBeastByWuXing(wuXing: WuXing): SacredBeastKey {
 export interface PlayUltimateOptions {
   /** 覆盖默认诗号/武将名 */
   heroName?: string
-  /** 施法武将世界坐标（提供时在武将身周局部浮现圣兽虚影，绝不遮挡全屏） */
+  /** 施法武将世界坐标（提供时在武将身后底层浮现真透明圣兽虚影，绝不遮挡敌军与路径） */
   origin?: { x: number; y: number }
   /** 演出结束回调 */
   onComplete?: () => void
-  /** 渲染基础深度，默认 34 */
+  /** 圣兽底层投影深度，默认 7（严格位于敌军 depth 10~14 与武将 depth 15~16 之下） */
   depth?: number
 }
 
-// 同场景同武将圣兽法相视觉演出节流（防止高倍速下短 CD 连续叠图挡路）
+// 同场景同武将圣兽法相视觉演出节流（防止高倍速下短 CD 连续叠图干扰判读）
 const lastUltimatePlayAt = new WeakMap<object, Map<string, number>>()
 
 /**
- * 在战斗场景中播放四圣兽 + 麒麟终极大招局部法相增强演出
- *
- * 视觉技术关键：
- * 1. 局部柔边深墨云团衬底 + SCREEN 混合 268×152 泥金圣兽法相，确保黑底原画在亮宣纸上璀璨显现而不占满战局；
- * 2. 脚下气环以 setPosition(rawX, rawY+8) 为缩放锚点，杜绝 Graphics(0,0) 缩放漂移；
- * 3. 单一硬兜底 delayedCall(1150) 销毁机制 + 4.5s 同将视觉节流，100% 杜绝高倍速下残影卡屏。
+ * 运行时将纯黑底圣兽 JPEG 抠为真透明通道纹理（Luma-Key + 椭圆软羽化，每头圣兽仅算 1 次并缓存）
+ * 彻底淘汰暗色黑云衬底，让圣兽法相在亮色宣纸战场上如真水墨丹青虚影般自然浮现。
+ */
+function ensureAlphaBeastTexture(scene: Phaser.Scene, sourceKey: string): { key: string; isAlphaCutout: boolean } {
+  const alphaKey = `${sourceKey}_alpha`
+  const textures = scene.textures as any
+  if (
+    !textures ||
+    typeof textures.exists !== 'function' ||
+    typeof textures.get !== 'function' ||
+    typeof textures.createCanvas !== 'function'
+  ) {
+    return { key: sourceKey, isAlphaCutout: false }
+  }
+  if (textures.exists(alphaKey)) {
+    return { key: alphaKey, isAlphaCutout: true }
+  }
+  if (!textures.exists(sourceKey)) {
+    return { key: sourceKey, isAlphaCutout: false }
+  }
+
+  try {
+    const tex = textures.get(sourceKey)
+    const srcImg = tex?.getSourceImage?.() as HTMLImageElement | HTMLCanvasElement | undefined
+    if (!srcImg || !(srcImg.width > 0 && srcImg.height > 0)) {
+      return { key: sourceKey, isAlphaCutout: false }
+    }
+
+    const outW = 320
+    const outH = 180
+    const canvasTex = textures.createCanvas(alphaKey, outW, outH)
+    const ctx = canvasTex?.getContext?.() as CanvasRenderingContext2D | null
+    if (!ctx) {
+      return { key: sourceKey, isAlphaCutout: false }
+    }
+
+    ctx.clearRect(0, 0, outW, outH)
+    ctx.drawImage(srcImg, 0, 0, outW, outH)
+    const imgData = ctx.getImageData(0, 0, outW, outH)
+    const d = imgData.data
+
+    for (let y = 0; y < outH; y++) {
+      const ny = (y / outH - 0.5) * 2
+      const ny2 = ny * ny
+      for (let x = 0; x < outW; x++) {
+        const idx = (y * outW + x) * 4
+        const r = d[idx]
+        const g = d[idx + 1]
+        const b = d[idx + 2]
+
+        const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b)
+        const minC = r < g ? (r < b ? r : b) : (g < b ? g : b)
+        const chroma = maxC - minC
+        const signal = maxC + chroma * 0.48
+
+        if (signal <= 18) {
+          d[idx + 3] = 0
+          continue
+        }
+
+        const t = Math.min(1, (signal - 18) / 72)
+        let alpha = t * t * (3 - 2 * t)
+
+        // 外缘柔边椭圆羽化，消除矩形画框边界感
+        const nx = (x / outW - 0.5) * 2
+        const r2 = nx * nx + ny2
+        if (r2 > 0.68) {
+          const edgeFade = Math.max(0, 1 - (r2 - 0.68) / 0.34)
+          alpha *= edgeFade * edgeFade
+        }
+
+        // 在亮宣纸上略压暗极高白点，使白虎/龙鳞线条更凝实立体
+        d[idx] = Math.round(r * 0.90)
+        d[idx + 1] = Math.round(g * 0.90)
+        d[idx + 2] = Math.round(b * 0.90)
+        d[idx + 3] = Math.round(alpha * 255)
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0)
+    canvasTex.refresh()
+    return { key: alphaKey, isAlphaCutout: true }
+  } catch {
+    return { key: sourceKey, isAlphaCutout: false }
+  }
+}
+
+/**
+ * 在战斗场景中播放四圣兽 + 麒麟终极大招零遮挡底层法相演出
  */
 export function playSacredBeastUltimate(
   scene: Phaser.Scene,
@@ -149,14 +239,14 @@ export function playSacredBeastUltimate(
     sceneMap.set(throttleKey, nowMs)
   }
 
-  const depth = options.depth ?? 34
+  // 底层投影深度默认 7（位于道路/地形之上、敌军 10~14 与武将 15~16 之下），彻底零遮挡！
+  const spiritDepth = options.depth ?? 7
   const w = Math.round(scene.cameras?.main?.width || 1280)
   const h = Math.round(scene.cameras?.main?.height || 720)
   const rawX = Math.round(options.origin?.x ?? w / 2)
   const rawY = Math.round(options.origin?.y ?? h / 2)
-  // 圣兽法相浮于武将上方偏中，夹紧在安全视区内
-  const cx = Math.round(Math.max(170, Math.min(w - 170, rawX)))
-  const cy = Math.round(Math.max(125, Math.min(h - 150, rawY - 46)))
+  const cx = Math.round(Math.max(130, Math.min(w - 130, rawX)))
+  const cy = Math.round(Math.max(105, Math.min(h - 135, rawY - 24)))
 
   const cleanupTargets: Array<{ scene?: unknown; destroy?: () => void }> = []
   let finished = false
@@ -173,17 +263,17 @@ export function playSacredBeastUltimate(
     }
   }
 
-  // 1. 施法武将脚下泥金 + 本命矿物色双环气浪（严格锚定在武将脚下坐标，零偏移！）
+  // 1. 施法武将脚下泥金 + 本命矿物色双环气浪（depth = 7，严格锚定武将脚下，零缩放漂移、零遮挡）
   if (typeof scene.add.graphics === 'function') {
     const halo = scene.add.graphics()
-    halo.setDepth(depth)
+    halo.setDepth(spiritDepth)
     halo.setPosition?.(rawX, rawY + 8)
     if (typeof halo.strokeEllipse === 'function') {
-      halo.lineStyle(2.4, 0xd4af37, 0.92)
-      halo.strokeEllipse(0, 0, 54, 20)
-      halo.lineStyle(1.6, meta.accentHex, 0.85)
-      halo.strokeEllipse(0, 0, 74, 26)
-      halo.lineStyle(1.1, 0xfaf0d7, 0.62)
+      halo.lineStyle(2.2, 0xc89b3c, 0.90)
+      halo.strokeEllipse(0, 0, 56, 20)
+      halo.lineStyle(1.6, meta.accentHex, 0.84)
+      halo.strokeEllipse(0, 0, 76, 27)
+      halo.lineStyle(1.0, 0xf7ecd2, 0.65)
       halo.strokeEllipse(0, 0, 38, 14)
     }
     cleanupTargets.push(halo)
@@ -193,7 +283,7 @@ export function playSacredBeastUltimate(
       alpha: 0,
       scaleX: 1.55,
       scaleY: 1.45,
-      duration: 520,
+      duration: 500,
       ease: 'Cubic.easeOut',
       onComplete: () => {
         if (halo.scene) halo.destroy()
@@ -201,114 +291,33 @@ export function playSacredBeastUltimate(
     })
   }
 
-  // 2. 紧凑柔边深墨云涡衬底（恰到好处托起 268×152 圣兽泥金主体，绝不盖住整片路径）
-  let inkBackdrop: Phaser.GameObjects.Graphics | null = null
-  if (typeof scene.add.graphics === 'function') {
-    inkBackdrop = scene.add.graphics()
-    inkBackdrop.setDepth(depth + 1)
-    inkBackdrop.setPosition?.(cx, cy)
-    if (typeof inkBackdrop.fillEllipse === 'function') {
-      inkBackdrop.fillStyle(0x181410, 0.22)
-      inkBackdrop.fillEllipse(0, 0, 304, 174)
-      inkBackdrop.fillStyle(0x120e0b, 0.48)
-      inkBackdrop.fillEllipse(-16, 4, 266, 150)
-      inkBackdrop.fillEllipse(18, -4, 260, 148)
-      inkBackdrop.fillStyle(0x090807, 0.86)
-      inkBackdrop.fillEllipse(0, 0, 236, 132)
-      if (typeof inkBackdrop.strokeEllipse === 'function') {
-        inkBackdrop.lineStyle(1.4, meta.accentHex, 0.56)
-        inkBackdrop.strokeEllipse(0, 0, 262, 148)
-        inkBackdrop.lineStyle(0.9, 0xd4af37, 0.45)
-        inkBackdrop.strokeEllipse(0, 0, 276, 158)
-      }
-    }
-    inkBackdrop.setAlpha?.(0)
-    cleanupTargets.push(inkBackdrop)
-
-    scene.tweens.add({
-      targets: inkBackdrop,
-      alpha: 0.96,
-      duration: 180,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        if (!inkBackdrop || !inkBackdrop.scene) return
-        scene.tweens.add({
-          targets: inkBackdrop,
-          alpha: 0,
-          delay: 340,
-          duration: 280,
-          ease: 'Quad.easeIn',
-          onComplete: () => {
-            if (inkBackdrop && inkBackdrop.scene) inkBackdrop.destroy()
-          }
-        })
-      }
-    })
-  }
-
-  // 3. 紧贴云团下方精炼诗号题识
-  if (typeof scene.add.text === 'function') {
-    const caption = `${meta.sealLabel}法相 · ${options.heroName || meta.heroName}`
-    const titleObj = scene.add.text(cx, cy + 72, caption, {
-      fontFamily: '"Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif',
-      fontSize: '14px',
-      fontStyle: 'bold',
-      color: '#f8ebd0',
-      stroke: '#16110d',
-      strokeThickness: 3
-    })
-    titleObj.setOrigin?.(0.5, 0.5)
-    titleObj.setDepth?.(depth + 3)
-    titleObj.setAlpha?.(0)
-    cleanupTargets.push(titleObj as any)
-
-    scene.tweens.add({
-      targets: titleObj,
-      alpha: 0.96,
-      y: cy + 66,
-      duration: 190,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        if (!(titleObj as any).scene) return
-        scene.tweens.add({
-          targets: titleObj,
-          alpha: 0,
-          y: cy + 58,
-          delay: 320,
-          duration: 260,
-          ease: 'Quad.easeIn',
-          onComplete: () => {
-            if ((titleObj as any).scene) titleObj.destroy?.()
-          }
-        })
-      }
-    })
-  }
-
-  // 4. 高清圣兽泥金法相（268×152，SCREEN 叠透在深墨云团之上）
+  // 2. 真透明圣兽法相虚影（无任何黑底云团！depth = 7 处于武将与敌军身后，通透显形）
   if (scene.textures?.exists(meta.textureKey) && typeof scene.add.image === 'function') {
-    let startOffX = 0
-    let startOffY = 14
-    if (meta.motion === 'swoop') { startOffX = -22; startOffY = 10 }
-    else if (meta.motion === 'pounce') { startOffX = 20; startOffY = -10 }
-    else if (meta.motion === 'rise') { startOffX = 0; startOffY = 22 }
-    else if (meta.motion === 'stomp') { startOffX = 0; startOffY = -18 }
+    const { key: renderKey, isAlphaCutout } = ensureAlphaBeastTexture(scene, meta.textureKey)
 
-    const beastImg = scene.add.image(cx + startOffX, cy + startOffY, meta.textureKey)
-    beastImg.setDepth(depth + 2)
+    let startOffX = 0
+    let startOffY = 12
+    if (meta.motion === 'swoop') { startOffX = -18; startOffY = 8 }
+    else if (meta.motion === 'pounce') { startOffX = 18; startOffY = -8 }
+    else if (meta.motion === 'rise') { startOffX = 0; startOffY = 18 }
+    else if (meta.motion === 'stomp') { startOffX = 0; startOffY = -14 }
+
+    const beastImg = scene.add.image(cx + startOffX, cy + startOffY, renderKey)
+    beastImg.setDepth(spiritDepth)
     beastImg.setAlpha(0)
     if (typeof beastImg.setDisplaySize === 'function') {
-      beastImg.setDisplaySize(268, 152)
+      beastImg.setDisplaySize(224, 126)
     } else if (typeof beastImg.setScale === 'function') {
-      beastImg.setScale(0.32)
+      beastImg.setScale(0.26)
     }
-    // Phaser.BlendModes.SCREEN = 3
-    beastImg.setBlendMode(3)
+    if (!isAlphaCutout) {
+      beastImg.setBlendMode(3)
+    }
     cleanupTargets.push(beastImg)
 
-    const targetScaleX = beastImg.scaleX || 0.32
-    const targetScaleY = beastImg.scaleY || 0.32
-    beastImg.setScale(targetScaleX * 0.80, targetScaleY * 0.80)
+    const targetScaleX = beastImg.scaleX || 0.26
+    const targetScaleY = beastImg.scaleY || 0.26
+    beastImg.setScale(targetScaleX * 0.84, targetScaleY * 0.84)
 
     scene.tweens.add({
       targets: beastImg,
@@ -316,23 +325,23 @@ export function playSacredBeastUltimate(
       y: cy,
       scaleX: targetScaleX,
       scaleY: targetScaleY,
-      alpha: 0.98,
-      duration: 190,
+      alpha: isAlphaCutout ? 0.70 : 0.55,
+      duration: 170,
       ease: 'Back.easeOut',
       onComplete: () => {
-        scene.cameras?.main?.shake?.(110, 0.0032)
+        scene.cameras?.main?.shake?.(90, 0.0022)
         if (!beastImg.scene) {
           forceCleanup()
           return
         }
         scene.tweens.add({
           targets: beastImg,
-          y: cy - 12,
+          y: cy - 10,
           alpha: 0,
-          scaleX: targetScaleX * 1.06,
-          scaleY: targetScaleY * 1.06,
-          delay: 320,
-          duration: 260,
+          scaleX: targetScaleX * 1.04,
+          scaleY: targetScaleY * 1.04,
+          delay: 260,
+          duration: 280,
           ease: 'Quad.easeIn',
           onComplete: () => {
             forceCleanup()
@@ -344,6 +353,45 @@ export function playSacredBeastUltimate(
     forceCleanup()
   }
 
-  // 硬兜底定时器：无论倍速/切场/异常，1150ms 后强制清理所有临时对象
-  scene.time?.delayedCall?.(1150, forceCleanup)
+  // 3. 武将头顶精炼书法法相名号（13px 宣纸描边轻盈上浮，无遮屏横幅）
+  if (typeof scene.add.text === 'function') {
+    const caption = `${meta.sealLabel}法相 · ${options.heroName || meta.heroName}`
+    const titleObj = scene.add.text(rawX, rawY - 38, caption, {
+      fontFamily: '"Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif',
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: meta.textColor,
+      stroke: '#faf4e8',
+      strokeThickness: 3
+    })
+    titleObj.setOrigin?.(0.5, 0.5)
+    titleObj.setDepth?.(32)
+    titleObj.setAlpha?.(0)
+    cleanupTargets.push(titleObj as any)
+
+    scene.tweens.add({
+      targets: titleObj,
+      alpha: 0.96,
+      y: rawY - 46,
+      duration: 160,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        if (!(titleObj as any).scene) return
+        scene.tweens.add({
+          targets: titleObj,
+          alpha: 0,
+          y: rawY - 58,
+          delay: 220,
+          duration: 240,
+          ease: 'Quad.easeIn',
+          onComplete: () => {
+            if ((titleObj as any).scene) titleObj.destroy?.()
+          }
+        })
+      }
+    })
+  }
+
+  // 硬兜底定时器：无论倍速/切场/异常，900ms 后强制清理所有临时对象
+  scene.time?.delayedCall?.(900, forceCleanup)
 }

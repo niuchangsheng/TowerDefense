@@ -60,6 +60,7 @@ export interface TroopConfig {
   attackRange: number       // 攻击范围（像素）
   attackSpeed: number       // 攻击速度（次/秒，与英雄同语义）
   color: string             // 展示用墨色
+  roleTag?: string          // 亲卫营战术职能短签（横扫/护主/斩杀/机动）
   description: string       // 兵种描述
 }
 

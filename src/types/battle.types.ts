@@ -76,6 +76,7 @@ export interface PlaceHeroResult {
     | 'onPath'               // 目标格在行军路线上（不可布防）
     | 'deployCooling'        // 部署冷却中
     | 'heroAlreadyDeployed'  // 该武将已上阵（每位武将同时只能部署一次）
+    | 'troopLimitReached'    // 亲卫营编制已达全场上限
   remainingCost?: number
 }
 

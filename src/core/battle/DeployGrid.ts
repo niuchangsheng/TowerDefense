@@ -1,10 +1,10 @@
-import { Area, Point } from '@/types'
+import { Area, Point, TerrainArea } from '@/types'
 import { GRID, GridCell, cellKey, cellInBounds } from '@/config/constants'
 
 /**
  * 部署格占位表
  * 战场按 40px 格子规划：兵种与武将均占 1 格（40×40）。
- * 负责：格子是否可部署（必须在界内且绝不能在行军路线上）、是否被占、脚印合法性、首空位扫描。
+ * 负责：格子是否可部署（必须在界内、不在行军路线上且不在江河水域内）、是否被占、脚印合法性、首空位扫描。
  */
 export class DeployGrid {
   /** cellKey -> 占用单位 instanceId */
@@ -14,14 +14,43 @@ export class DeployGrid {
   private deployableAreas: Area[]
   /** 行军路线经过的所有格子（禁止布防） */
   private pathCells: Set<string>
+  /** 江河水域格子（禁止陆军单位落水驻防） */
+  private riverCells: Set<string>
 
-  constructor(deployableAreas: Area[], path?: Point[]) {
+  constructor(deployableAreas: Area[], path?: Point[], terrainAreas?: TerrainArea[]) {
     this.occupied = new Map()
     this.footprintByInstance = new Map()
     this.deployableAreas = deployableAreas
     this.pathCells = new Set()
+    this.riverCells = new Set()
     if (path && path.length > 0) {
       this.initPathCells(path)
+    }
+    if (terrainAreas && terrainAreas.length > 0) {
+      this.initRiverCells(terrainAreas)
+    }
+  }
+
+  /**
+   * 标记江河水域不可布防格（按格心落于河道主体内判断，保留河岸边格便于桥头设伏）
+   */
+  private initRiverCells(terrainAreas: TerrainArea[]): void {
+    const rivers = terrainAreas.filter(t => t.type === 'river')
+    if (rivers.length === 0) return
+
+    for (let row = 0; row < GRID.rows; row++) {
+      const cy = row * GRID.cellSize + GRID.cellSize / 2
+      for (let col = 0; col < GRID.cols; col++) {
+        const cx = col * GRID.cellSize + GRID.cellSize / 2
+        for (const r of rivers) {
+          const { x, y, width, height } = r.area
+          const pad = 4
+          if (cx >= x + pad && cx <= x + width - pad && cy >= y + pad && cy <= y + height - pad) {
+            this.riverCells.add(`${col},${row}`)
+            break
+          }
+        }
+      }
     }
   }
 
@@ -62,10 +91,17 @@ export class DeployGrid {
   }
 
   /**
-   * 格子是否可部署：界内且绝不能在行军路线上
+   * 格子是否为江河水域格
+   */
+  isRiverCell(cell: GridCell): boolean {
+    return this.riverCells.has(cellKey(cell))
+  }
+
+  /**
+   * 格子是否可部署：界内、不在行军路线上且不在江河水域内
    */
   isCellDeployable(cell: GridCell): boolean {
-    return cellInBounds(cell) && !this.isPathCell(cell)
+    return cellInBounds(cell) && !this.isPathCell(cell) && !this.isRiverCell(cell)
   }
 
   /**

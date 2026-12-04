@@ -20,6 +20,8 @@ export class TroopEntity extends Phaser.GameObjects.Container {
   private readonly baseSpriteY: number = -2
   private readonly baseSpriteScale: number = 0.50
   private rangeIndicator: Phaser.GameObjects.Graphics
+  private hoverCueGfx: Phaser.GameObjects.Graphics
+  private chargeBuffUntilMs: number = 0
 
   constructor(scene: Phaser.Scene, troop: TroopConfig, deployed: DeployedTroop) {
     super(scene, deployed.position.x, deployed.position.y)
@@ -29,12 +31,21 @@ export class TroopEntity extends Phaser.GameObjects.Container {
 
     InkSilhouetteRenderer.init(scene)
 
-    // 1. 地面水墨战阵圆座与微阴影（无常驻文字名签，按住查看详情）
+    // 1. 地面水墨亲卫营阵环（含各营识别色环，区别于敌军小兵且层次克制在五虎主将之下）
+    const roleColorMap: Record<string, number> = {
+      spearman: 0x2c5368,
+      swordsman: 0x785527,
+      archer: 0x346342,
+      cavalry: 0x8e2d24
+    }
+    const ringCol = roleColorMap[troop.type] ?? InkColor.ink
     const baseG = scene.add.graphics()
-    baseG.fillStyle(0x000000, 0.14)
-    baseG.fillEllipse(0, 10, 24, 6)
-    baseG.lineStyle(1, InkColor.ink, 0.25)
-    baseG.strokeEllipse(0, 10, 22, 5)
+    baseG.fillStyle(0x1c1814, 0.16)
+    baseG.fillEllipse(0, 10, 26, 8)
+    baseG.fillStyle(ringCol, 0.12)
+    baseG.fillEllipse(0, 10, 24, 7)
+    baseG.lineStyle(1.3, ringCol, 0.65)
+    baseG.strokeEllipse(0, 10, 24, 7)
     this.add(baseG)
 
     // 2. 兵人剪影（紧凑适配 40px 格子）
@@ -43,7 +54,7 @@ export class TroopEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(this.baseSpriteScale)
     this.add(this.warriorSprite)
 
-    // 2.1 统一路线 A：我方汉军兵种亦采用 2D 五层程序化骨架，与五虎将/敌军风格完全一致
+    // 2.1 统一路线 A：我方亲卫营 2D 骨架（0.30 略高于普通敌兵 0.27、明显低于五虎主将 0.43）
     if (typeof scene?.add?.graphics === 'function') {
       const archetype = this.resolveTroopArchetype(troop.type)
       this.warriorRig = new ProceduralWarriorRig(
@@ -51,7 +62,7 @@ export class TroopEntity extends Phaser.GameObjects.Container {
         Math.round(deployed.position.x),
         Math.round(deployed.position.y + this.rigFootOffsetY),
         archetype,
-        0.27,
+        0.30,
         13
       )
       this.warriorSprite.setVisible(false)
@@ -62,10 +73,13 @@ export class TroopEntity extends Phaser.GameObjects.Container {
       scene.events?.on('update', this.onSceneUpdate)
     }
 
-    // 3. 范围指示器
+    // 3. 范围指示器与骑兵战中驰援悬停微光环
     this.rangeIndicator = scene.add.graphics()
     this.addAt(this.rangeIndicator, 0)
     this.hideRangeIndicator()
+
+    this.hoverCueGfx = scene.add.graphics()
+    this.addAt(this.hoverCueGfx, 1)
 
     this.setDepth(12)
     scene.add.existing(this)
@@ -104,6 +118,19 @@ export class TroopEntity extends Phaser.GameObjects.Container {
    */
   hideRangeIndicator(): void {
     this.rangeIndicator.clear()
+  }
+
+  /**
+   * 骑兵交火期悬停驰援提示环（直观告知玩家：可随时拖移驰援换位）
+   */
+  setCombatHoverCue(active: boolean): void {
+    if (!this.hoverCueGfx || !this.hoverCueGfx.scene) return
+    this.hoverCueGfx.clear()
+    if (!active) return
+    this.hoverCueGfx.lineStyle(1.6, 0xc89b3c, 0.92)
+    this.hoverCueGfx.strokeEllipse(0, 10, 32, 10.5)
+    this.hoverCueGfx.lineStyle(1.1, InkColor.cinnabar, 0.72)
+    this.hoverCueGfx.strokeEllipse(0, 10, 38, 13)
   }
 
   private resolveTroopArchetype(type: string): WarriorArchetype {
@@ -224,6 +251,37 @@ export class TroopEntity extends Phaser.GameObjects.Container {
    */
   getDeployedData(): DeployedTroop {
     return this.deployedData
+  }
+
+  /**
+   * 触发骑兵【机动冲锋】强化（战中驰援换位后 3s 攻速 +45%，伴随朱砂金环视觉反馈）
+   */
+  public triggerChargeBuff(nowMs: number, durationMs: number = 3000): void {
+    this.chargeBuffUntilMs = nowMs + durationMs
+    if (this.scene?.add?.graphics && this.scene?.tweens) {
+      const g = this.scene.add.graphics()
+      g.setDepth(19)
+      g.setPosition(Math.round(this.x), Math.round(this.y + 8))
+      g.lineStyle(2.0, 0x9e2b25, 0.9)
+      g.strokeEllipse(0, 0, 34, 12)
+      g.lineStyle(1.2, 0xd4af37, 0.85)
+      g.strokeEllipse(0, 0, 42, 15)
+      this.scene.tweens.add({
+        targets: g,
+        alpha: 0,
+        scaleX: 1.5,
+        scaleY: 1.4,
+        duration: 380,
+        ease: 'Cubic.easeOut',
+        onComplete: () => {
+          if (g.scene) g.destroy()
+        }
+      })
+    }
+  }
+
+  public isChargeBuffActive(nowMs: number): boolean {
+    return nowMs > 0 && nowMs < this.chargeBuffUntilMs
   }
 
   /**

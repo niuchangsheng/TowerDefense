@@ -80,9 +80,10 @@ export class SkillExecutor {
       this.skillManager.triggerCooldown(skillId)
     }
 
-    // 极致去横幅：取消 420px 滑入大横幅轰炸，仅保留武将头顶紧凑书法名号、局部刀气与终极圣兽局部虚影
+    // 极致去横幅：取消 420px 滑入大横幅轰炸，终极阶底层投影圣兽法相（零遮挡），普通阶仅保留紧凑刀气与名号
+    let playedUltimate = false
     if (skill.type === 'active') {
-      this.playFourTierSkillPresentation(hero, casterPos, skill.name)
+      playedUltimate = this.playFourTierSkillPresentation(hero, casterPos, skill.name)
       SoundFX.gong(0.25)
     }
 
@@ -97,8 +98,8 @@ export class SkillExecutor {
     // 根据效果类型执行
     const result = this.executeEffect(skill, effectiveEffect, casterPos, hero, targetPos)
 
-    // 播放技能特效
-    this.playSkillEffect(skill, casterPos, hero, targetPos)
+    // 播放技能特效（若刚播过终极圣兽名号，跳过同位叠字避免头顶重影）
+    this.playSkillEffect(skill, casterPos, hero, targetPos, playedUltimate)
 
     return result
   }
@@ -335,7 +336,8 @@ export class SkillExecutor {
     skill: SkillConfig,
     casterPos: Point,
     hero: HeroEntity,
-    targetPos?: Point
+    targetPos?: Point,
+    suppressTitle: boolean = false
   ): void {
     const effect = skill.effect
     const effectPos = targetPos || casterPos
@@ -347,7 +349,7 @@ export class SkillExecutor {
     switch (effect.type) {
       case 'damageArea': {
         const color = effect.element === 'wood' ? 0x2e7d32 : (effect.element === 'fire' ? 0xe65100 : 0x8e24aa)
-        this.playAreaEffect(effectPos, effect.range || 100, color, skill.name, heroId)
+        this.playAreaEffect(effectPos, effect.range || 100, color, skill.name, heroId, suppressTitle)
         break
       }
 
@@ -367,52 +369,61 @@ export class SkillExecutor {
   }
 
   /**
-   * 播放范围水墨刀气/震波瞬闪（严禁绘制覆盖全射程的巨大攻击范围圆盘，保持战场清爽留白）
+   * 播放范围水墨刀气/震波瞬闪（锚定本地坐标原点防缩放漂移，严禁绘制覆盖全射程的大圆盘）
    */
   private playAreaEffect(
     pos: Point,
     _range: number,
     color: number,
     skillName: string,
-    heroId?: string
+    heroId?: string,
+    suppressTitle: boolean = false
   ): void {
+    const rx = Math.round(pos.x)
+    const ry = Math.round(pos.y)
     const graphics = this.scene.add.graphics()
-    graphics.setDepth(28)
+    graphics.setDepth(24)
+    graphics.setPosition?.(rx, ry)
     const compactR = 42
 
     if (heroId === 'hero_guanyu') {
       // 关羽青龙紧凑刀弧（纯外锋细墨弧，无实心大圆）
       graphics.lineStyle(2.6, color, 0.78)
       graphics.beginPath()
-      graphics.arc(Math.round(pos.x), Math.round(pos.y), compactR, -Math.PI * 0.7, Math.PI * 0.25, false)
+      graphics.arc(0, 0, compactR, -Math.PI * 0.7, Math.PI * 0.25, false)
       graphics.strokePath()
     } else {
       // 紧凑贴地水墨震波椭圆（仅 42px，绝不画全射程大圆圈）
       graphics.lineStyle(2.0, color, 0.72)
       if (typeof graphics.strokeEllipse === 'function') {
-        graphics.strokeEllipse(Math.round(pos.x), Math.round(pos.y + 8), compactR * 2, compactR * 0.72)
+        graphics.strokeEllipse(0, 8, compactR * 2, compactR * 0.72)
       }
     }
 
-    // 轻量战法书法名号（紧凑 15px 宣纸描边）
-    const text = this.scene.add.text(Math.round(pos.x), Math.round(pos.y - 34), `【${skillName}】`, {
-      fontFamily: INK_FONT,
-      fontSize: '15px',
-      color: `#${color.toString(16).padStart(6, '0')}`,
-      stroke: '#faf4e8',
-      strokeThickness: 2.5,
-      fontStyle: 'bold'
-    }).setOrigin(0.5).setDepth(32)
+    const targets: any[] = [graphics]
+    let text: Phaser.GameObjects.Text | null = null
+    if (!suppressTitle) {
+      // 轻量战法书法名号（紧凑 14px 宣纸描边）
+      text = this.scene.add.text(rx, ry - 34, `【${skillName}】`, {
+        fontFamily: INK_FONT,
+        fontSize: '14px',
+        color: `#${color.toString(16).padStart(6, '0')}`,
+        stroke: '#faf4e8',
+        strokeThickness: 2.5,
+        fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(32)
+      targets.push(text)
+    }
 
     this.scene.tweens.add({
-      targets: [graphics, text],
+      targets,
       alpha: 0,
-      scale: 1.08,
-      duration: 420,
+      scale: 1.12,
+      duration: 400,
       ease: 'Sine.easeOut',
       onComplete: () => {
         graphics.destroy()
-        text.destroy()
+        text?.destroy()
       }
     })
   }
@@ -539,13 +550,14 @@ export class SkillExecutor {
     const heroData = hero.getHeroData()
     const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name)
 
-    // Tier 2: 专属神兵八卦起手阵（紧凑贴地椭圆，避免遮挡）
+    // Tier 2: 专属神兵八卦起手阵（锚定脚下原点、depth=7 贴地扩散，零缩放漂移零遮挡）
     if (resonance.isExclusive) {
       const bagua = this.scene.add.graphics()
-      bagua.setDepth(26)
+      bagua.setDepth(7)
+      bagua.setPosition?.(Math.round(casterPos.x), Math.round(casterPos.y + 8))
       bagua.lineStyle(1.8, 0xc89b3c, 0.82)
       if (typeof bagua.strokeEllipse === 'function') {
-        bagua.strokeEllipse(Math.round(casterPos.x), Math.round(casterPos.y + 8), 52, 20)
+        bagua.strokeEllipse(0, 0, 52, 20)
       }
       this.scene.tweens.add({
         targets: bagua,
@@ -557,7 +569,7 @@ export class SkillExecutor {
       })
     }
 
-    // Tier 4: 双 Lv.5 终极大招或 5★ 神将（就地局部圣兽虚影增强，无全屏黑幕与重复卷轴）
+    // Tier 4: 双 Lv.5 终极大招或 5★ 神将（depth=7 无黑底真透明圣兽底层虚影，彻底零遮挡敌军与战局）
     const isUltimateTier =
       resonance.hasDualLv5Ultimate || resonance.gemLevel >= 5 || (heroData.star ?? 1) >= 5
     if (!isUltimateTier) return false
@@ -565,7 +577,7 @@ export class SkillExecutor {
     playSacredBeastUltimate(this.scene, heroData.wuXing, {
       heroName: heroData.name,
       origin: casterPos,
-      depth: 34
+      depth: 7
     })
     return true
   }

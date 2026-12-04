@@ -422,9 +422,13 @@ export class PathRenderer {
       bl: !openLeft && !openBottom ? outerRadius : 0
     }
 
-    // 路肩外晕
+    // 路肩外晕（仅向非连通外侧外扩 4px，杜绝与直道半透明路肩重影接缝）
+    const shL = openLeft ? 0 : 4
+    const shR = openRight ? 0 : 4
+    const shT = openTop ? 0 : 4
+    const shB = openBottom ? 0 : 4
     g.fillStyle(0xb59f7e, 0.24)
-    g.fillRoundedRect(x - 4, y - 4, size + 8, size + 8, {
+    g.fillRoundedRect(x - shL, y - shT, size + shL + shR, size + shT + shB, {
       tl: radii.tl > 0 ? outerRadius + 3 : 0,
       tr: radii.tr > 0 ? outerRadius + 3 : 0,
       br: radii.br > 0 ? outerRadius + 3 : 0,
@@ -536,7 +540,7 @@ export class PathRenderer {
   }
 
   /**
-   * 绘制精致双羽流光行军纹（温雅焦赭小翎箭，克制不抢视觉重心）
+   * 绘制精致双羽飞白行军纹（宋画毛笔轻提双折箭纹，柔和指引流向且告别机械符号感）
    */
   private drawBrushChevron(
     g: Phaser.GameObjects.Graphics,
@@ -547,25 +551,39 @@ export class PathRenderer {
   ): void {
     const cos = Math.cos(dir)
     const sin = Math.sin(dir)
-    const size = 6.5
+    const size = 6.2
 
-    g.lineStyle(1.6, 0x5c442c, alpha)
+    // 前羽主锋（焦赭实笔）
+    const tipX = x + cos * 5.2
+    const tipY = y + sin * 5.2
+    const backLX = x - cos * (size * 0.65) - sin * (size * 0.72)
+    const backLY = y - sin * (size * 0.65) + cos * (size * 0.72)
+    const backRX = x - cos * (size * 0.65) + sin * (size * 0.72)
+    const backRY = y - sin * (size * 0.65) - cos * (size * 0.72)
 
-    const tipX = x + cos * 4.5
-    const tipY = y + sin * 4.5
-    const backLX = x - cos * size - sin * (size * 0.65)
-    const backLY = y - sin * size + cos * (size * 0.65)
-    const backRX = x - cos * size + sin * (size * 0.65)
-    const backRY = y - sin * size - cos * (size * 0.65)
-
+    g.lineStyle(1.7, 0x5c442c, alpha)
     g.beginPath()
     g.moveTo(backLX, backLY)
     g.lineTo(tipX, tipY)
     g.lineTo(backRX, backRY)
     g.strokePath()
 
-    g.fillStyle(0x7c5c3b, alpha * 0.65)
-    g.fillCircle(x - cos * 11, y - sin * 11, 1.7)
+    // 后羽飞白轻影（间隔 6.5px 呼应流动势能）
+    const bx = x - cos * 6.5
+    const by = y - sin * 6.5
+    const bTipX = bx + cos * 3.8
+    const bTipY = by + sin * 3.8
+    const bLX = bx - cos * (size * 0.5) - sin * (size * 0.55)
+    const bLY = by - sin * (size * 0.5) + cos * (size * 0.55)
+    const bRX = bx - cos * (size * 0.5) + sin * (size * 0.55)
+    const bRY = by - sin * (size * 0.5) - cos * (size * 0.55)
+
+    g.lineStyle(1.15, 0x7c5c3b, alpha * 0.56)
+    g.beginPath()
+    g.moveTo(bLX, bLY)
+    g.lineTo(bTipX, bTipY)
+    g.lineTo(bRX, bRY)
+    g.strokePath()
   }
 
   /**

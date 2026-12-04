@@ -193,12 +193,17 @@ export class BattleSystem {
       }
     })
 
-    // 初始化兵种战斗管理
+    // 初始化亲卫四营战斗管理（注入已上阵五虎提供器，支持刀兵【护主战意】）
     this.troopBattleManager = new TroopBattleManager(scene, this.enemyManager)
     this.troopBattleManager.setMilitarySituationManager(this.militarySituationManager)
+    this.troopBattleManager.setDeployedHeroesProvider(() => Array.from(this.deployedHeroEntities.values()))
 
-    // 初始化部署格占位表
-    this.deployGrid = new DeployGrid(levelConfig.map.deployableAreas, levelConfig.map.path)
+    // 初始化部署格占位表（同步排除行军古道与江河水域）
+    this.deployGrid = new DeployGrid(
+      levelConfig.map.deployableAreas,
+      levelConfig.map.path,
+      levelConfig.map.terrainAreas
+    )
 
     this.deployedHeroEntities = new Map()
     this.deployedTroopEntities = new Map()
@@ -362,8 +367,27 @@ export class BattleSystem {
     return { x, y }
   }
 
+  /** 亲卫四营全场编制上限（防止无限铺兵糊屏，保持五虎上将为核心主角） */
+  public static readonly MAX_DEPLOYED_TROOPS = 6
+
+  public getDeployedTroopCount(): number {
+    return this.deployedTroopEntities.size
+  }
+
+  public getMaxTroopCount(): number {
+    return BattleSystem.MAX_DEPLOYED_TROOPS
+  }
+
+  public getTroopBattleManager(): TroopBattleManager {
+    return this.troopBattleManager
+  }
+
+  public getDeployedTroopEntities(): TroopEntity[] {
+    return Array.from(this.deployedTroopEntities.values())
+  }
+
   /**
-   * 放置兵种（占 1 格）
+   * 放置亲卫营兵种（占 1 格，全场限编 6 队）
    */
   placeTroop(troopId: string, cell: GridCell): PlaceTroopResult {
     const troopConfig = getTroopConfig(troopId)
@@ -371,6 +395,13 @@ export class BattleSystem {
       return {
         success: false,
         reason: 'invalidPosition'
+      }
+    }
+
+    if (this.deployedTroopEntities.size >= BattleSystem.MAX_DEPLOYED_TROOPS) {
+      return {
+        success: false,
+        reason: 'troopLimitReached'
       }
     }
 
@@ -1077,9 +1108,7 @@ export class BattleSystem {
   }
 
   /**
-   * 是否处于【波间布阵期】允许自由拖拽换位
-   * 规则：开战前或波次间隔无活跃敌军时，可完全自由拖拽调整 160px 相生阵脉；
-   * 战斗交火期（场上有活跃敌军行军时）锁定武将位置，专注相生反应与战法释放。
+   * 是否处于【波间布阵期】允许全员自由拖拽换位
    */
   public canRepositionUnits(): boolean {
     if (!this.isRunning) return true
@@ -1087,10 +1116,22 @@ export class BattleSystem {
   }
 
   /**
-   * 开始拖拽已部署单位：仅在波间布阵期允许拖拽换位
+   * 指定单位当前是否允许拖拽换位：
+   * - 波间布阵期：全员自由换位；
+   * - 战斗交火期：仅亲卫【骑兵】拥有战中驰援自由换位特权！
+   */
+  public canRepositionUnit(instanceId?: string): boolean {
+    if (this.canRepositionUnits()) return true
+    if (!instanceId) return false
+    const troop = this.deployedTroopEntities.get(instanceId)
+    return Boolean(troop && troop.getTroopData().type === 'cavalry')
+  }
+
+  /**
+   * 开始拖拽已部署单位（波间布阵期全员可拖；交火期仅骑兵可随时驰援换位）
    */
   beginUnitDrag(instanceId: string): GridCell[] | null {
-    if (!this.canRepositionUnits()) {
+    if (!this.canRepositionUnit(instanceId)) {
       return null
     }
     const footprint = this.deployGrid.getFootprint(instanceId)
@@ -1101,7 +1142,7 @@ export class BattleSystem {
   }
 
   /**
-   * 拖拽单位落到目标格
+   * 拖拽单位落到目标格（骑兵战中驰援换位落地触发 3s【机动冲锋】攻速 +45%）
    */
   dropUnitOnCell(instanceId: string, cell: GridCell, _originalFootprint: GridCell[]): MoveUnitResult {
     const heroEntity = this.deployedHeroEntities.get(instanceId)
@@ -1128,6 +1169,16 @@ export class BattleSystem {
       heroEntity.updateDeployedData({ position })
     } else if (troopEntity) {
       troopEntity.updatePosition(position)
+      const orig = _originalFootprint[0]
+      const actuallyMoved = !orig || orig.col !== cell.col || orig.row !== cell.row
+      if (
+        actuallyMoved &&
+        troopEntity.getTroopData().type === 'cavalry' &&
+        this.isRunning &&
+        this.enemyManager.getEnemyCount() > 0
+      ) {
+        troopEntity.triggerChargeBuff(this.elapsedTime, 3000)
+      }
     }
 
     return { success: true }
@@ -1219,6 +1270,10 @@ export class BattleSystem {
       !this.waveManager.isAllWavesComplete() &&
       (this.isEndlessMode() || this.waveManager.getCurrentWave() < this.levelConfig.waves.length)
     )
+  }
+
+  getNextWaveCountdown(): { waiting: boolean; progress: number; remainingSec: number } {
+    return this.waveManager.getNextWaveCountdown()
   }
 
   /**

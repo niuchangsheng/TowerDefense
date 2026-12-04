@@ -79,9 +79,18 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     this.warriorSprite.setScale(scale)
     this.add(this.warriorSprite)
 
-    // 1.1 路线 A：2D 五层程序化骨架（鲜明剪影层级：小兵 0.27 < 精英 0.36 < 五虎上将 0.43 < 统帅 Boss 0.62）
+    // 1.1 路线 A：2D 五层程序化骨架（鲜明剪影层级：轻锐/常规/重甲小兵 0.27 < 精英 0.36 < 五虎上将 0.43 < 统帅 Boss 0.62）
     if (typeof scene?.add?.graphics === 'function') {
-      const archetype: WarriorArchetype = isBoss ? 'lvbu' : isElite ? 'elite' : 'minion'
+      let archetype: WarriorArchetype = 'minion'
+      if (isBoss) {
+        archetype = 'lvbu'
+      } else if (isElite) {
+        archetype = 'elite'
+      } else if (enemy.speed >= 60) {
+        archetype = 'minion_scout'
+      } else if (enemy.defense >= 0.30 || enemy.tenacity >= 0.25) {
+        archetype = 'minion_heavy'
+      }
       this.rigFootOffsetY = isBoss ? 22 : isElite ? 13 : 11
       const rigScale = isBoss ? 0.62 : isElite ? 0.36 : 0.27
       this.warriorRig = new ProceduralWarriorRig(
@@ -97,13 +106,19 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.warriorSprite.setVisible(false)
     }
 
-    // 贴地水墨影 + 精英/Boss 专属朱砂泥金椭圆地纹（摒弃旧版大圆圈，贴合 2D 立像透视）
+    // 贴地水墨影 + 五行矿物底环（0.3s 直观辨识敌军五行属性 + 精英/Boss 朱砂泥金地纹）
     const footG = scene.add.graphics()
     const footY = isBoss ? 17 : isElite ? 11 : 9
+    const wxColor = INK_WUXING[enemy.wuXing]?.border ?? InkColor.inkFaint
     if (typeof footG.fillEllipse === 'function') {
       footG.fillStyle(0x1c1814, isBoss ? 0.26 : 0.14)
       footG.fillEllipse(0, footY, isBoss ? 56 : isElite ? 30 : 22, isBoss ? 18 : isElite ? 10 : 7)
-      if (isElite && typeof footG.strokeEllipse === 'function') {
+      if (!isBoss && !isElite && typeof footG.strokeEllipse === 'function') {
+        footG.lineStyle(1.15, wxColor, 0.62)
+        footG.strokeEllipse(0, footY, 22, 7.2)
+      } else if (isElite && typeof footG.strokeEllipse === 'function') {
+        footG.lineStyle(1.2, wxColor, 0.78)
+        footG.strokeEllipse(0, footY, 28, 9.5)
         footG.lineStyle(1.4, InkColor.cinnabar, 0.68)
         footG.strokeEllipse(0, footY, 34, 11.5)
       } else if (isBoss && typeof footG.strokeEllipse === 'function') {

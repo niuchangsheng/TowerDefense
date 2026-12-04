@@ -38,7 +38,7 @@ export class BattleDamageStatsPanel {
     this.toggleBtnGfx = scene.add.graphics()
     this.redrawToggleButton()
 
-    this.toggleBtnText = inkText(scene, btnCenterX + 2, Math.round(btnH / 2), '战功录 ▸', {
+    this.toggleBtnText = inkText(scene, btnCenterX - 5, Math.round(btnH / 2), '战功录', {
       size: 12,
       color: '#1f1b16',
       bold: true,
@@ -95,11 +95,26 @@ export class BattleDamageStatsPanel {
     g.strokeRoundedRect(this.btnX, 0, w, h, 5)
     g.fillStyle(this.isExpanded ? InkColor.cinnabar : InkColor.inkStrong, 0.94)
     g.fillRoundedRect(this.btnX, 0, 3.5, h, { tl: 5, bl: 5, tr: 0, br: 0 })
+
+    // 右侧矢量水墨折角箭头（与「下波敌情」「藏卷」微标统一锐利风格）
+    const ax = this.btnX + w - 13
+    const ay = Math.round(h / 2)
+    g.lineStyle(1.5, this.isExpanded ? InkColor.cinnabar : InkColor.inkStrong, 0.85)
+    g.beginPath()
+    if (this.isExpanded) {
+      g.moveTo(ax - 3.5, ay - 1.5)
+      g.lineTo(ax, ay + 2.5)
+      g.lineTo(ax + 3.5, ay - 1.5)
+    } else {
+      g.moveTo(ax - 2, ay - 3.5)
+      g.lineTo(ax + 2, ay)
+      g.lineTo(ax - 2, ay + 3.5)
+    }
+    g.strokePath()
   }
 
   public toggle(): void {
     this.isExpanded = !this.isExpanded
-    this.toggleBtnText.setText(this.isExpanded ? '战功录 ▾' : '战功录 ▸')
     this.toggleBtnText.setColor(this.isExpanded ? InkText.cinnabar : '#1f1b16')
     this.redrawToggleButton()
     this.bodyContainer.setVisible(this.isExpanded)

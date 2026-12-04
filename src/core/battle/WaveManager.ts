@@ -188,6 +188,26 @@ export class WaveManager {
   }
 
   /**
+   * 获取下一波自动倒计时进度（waiting=true 表示本波已全部出完正在读秒；progress 从 1 递减至 0）
+   */
+  getNextWaveCountdown(): { waiting: boolean; progress: number; remainingSec: number } {
+    if (!this.isWaitingForNextWave) {
+      return { waiting: false, progress: 0, remainingSec: 0 }
+    }
+    const nextWave = this.waves[this.currentWave]
+    const totalMs = nextWave?.delayBeforeWave ?? 0
+    if (totalMs <= 0) {
+      return { waiting: true, progress: 0, remainingSec: 0 }
+    }
+    const remainMs = Math.max(0, totalMs - this.waitingTimer)
+    return {
+      waiting: true,
+      progress: Math.max(0, Math.min(1, remainMs / totalMs)),
+      remainingSec: Math.ceil(remainMs / 1000)
+    }
+  }
+
+  /**
    * 获取待生成敌人数量
    */
   getPendingEnemyCount(): number {

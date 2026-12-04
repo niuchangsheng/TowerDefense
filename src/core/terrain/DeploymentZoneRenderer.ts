@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { Point, Area } from '@/types'
+import { Point, Area, TerrainArea } from '@/types'
 import { GRID, GridCell, cellAt } from '@/config/constants'
 import { InkColor, InkText, InkFontSize, inkText } from '@/ui/InkTheme'
 
@@ -12,18 +12,23 @@ export class DeploymentZoneRenderer {
   private scene: Phaser.Scene
   private deployableAreas: Area[]
   private pathCells: Set<string>
+  private riverCells: Set<string>
   private zoneGraphics: Phaser.GameObjects.Graphics[]
   private zoneLabels: (Phaser.GameObjects.Container | Phaser.GameObjects.Text)[]
   private highlightedIndex: number | null
   private isHighlightMode: boolean
   private cellHighlightGraphics: Phaser.GameObjects.Graphics
 
-  constructor(scene: Phaser.Scene, deployableAreas: Area[], path?: Point[]) {
+  constructor(scene: Phaser.Scene, deployableAreas: Area[], path?: Point[], terrainAreas?: TerrainArea[]) {
     this.scene = scene
     this.deployableAreas = deployableAreas
     this.pathCells = new Set()
+    this.riverCells = new Set()
     if (path && path.length > 0) {
       this.initPathCells(path)
+    }
+    if (terrainAreas && terrainAreas.length > 0) {
+      this.initRiverCells(terrainAreas)
     }
     this.zoneGraphics = []
     this.zoneLabels = []
@@ -31,6 +36,24 @@ export class DeploymentZoneRenderer {
     this.isHighlightMode = false
     this.cellHighlightGraphics = scene.add.graphics()
     this.cellHighlightGraphics.setDepth(6)
+  }
+
+  private initRiverCells(terrainAreas: TerrainArea[]): void {
+    const rivers = terrainAreas.filter(t => t.type === 'river')
+    if (rivers.length === 0) return
+    for (let r = 0; r < GRID.rows; r++) {
+      const cy = r * GRID.cellSize + GRID.cellSize / 2
+      for (let c = 0; c < GRID.cols; c++) {
+        const cx = c * GRID.cellSize + GRID.cellSize / 2
+        for (const rv of rivers) {
+          const { x, y, width, height } = rv.area
+          if (cx >= x + 4 && cx <= x + width - 4 && cy >= y + 4 && cy <= y + height - 4) {
+            this.riverCells.add(`${c},${r}`)
+            break
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -212,7 +235,7 @@ export class DeploymentZoneRenderer {
     graphics.lineStyle(0.8, InkColor.ink, 0.07)
     for (let r = 2; r < GRID.rows - 2; r++) {
       for (let c = 1; c < GRID.cols - 1; c++) {
-        if (this.pathCells.has(`${c},${r}`)) continue
+        if (this.pathCells.has(`${c},${r}`) || this.riverCells.has(`${c},${r}`)) continue
 
         const x0 = c * gridSize + 2
         const y0 = r * gridSize + 2

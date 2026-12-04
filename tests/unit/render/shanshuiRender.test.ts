@@ -267,10 +267,17 @@ describe('水墨展示引擎三大核心模块 (Shanshui Shader + Cunfa + InkWas
     expect(getSacredBeastByWuXing('water')).toBe('xuanwu')
     expect(getSacredBeastByWuXing('earth')).toBe('qilin')
     expect(Object.keys(SACRED_BEAST_META)).toHaveLength(5)
+    expect(SACRED_BEAST_META.zhuque.heroName).toBe('黄忠')
+    expect(SACRED_BEAST_META.qilin.heroName).toBe('张飞')
 
+    mockScene.add.graphics.mockClear()
     const onDone = vi.fn()
     playSacredBeastUltimate(mockScene, 'qilin', { onComplete: onDone })
     expect(mockScene.add.image).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 'beast_qilin')
+    const createdImg = mockScene.add.image.mock.results[0].value
+    // 圣兽法相必须投影在敌军(10)与武将(15)之下（默认 depth=7），且不再绘制遮屏黑底云团（仅 1 个脚下气环 graphics）
+    expect(createdImg.setDepth).toHaveBeenCalledWith(7)
+    expect(mockScene.add.graphics).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalled()
   })
 })

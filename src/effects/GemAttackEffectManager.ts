@@ -126,11 +126,12 @@ export class GemAttackEffectManager {
   // ==========================================
 
   private playMetalShatterFX(at: Point): void {
-    const g = this.scene.add.graphics().setDepth(33)
-    // 十字破甲斩击线
+    const g = this.scene.add.graphics().setDepth(24)
+    g.setPosition?.(Math.round(at.x), Math.round(at.y))
+    // 十字破甲斩击线（以本地原点锚定，避免缩放漂移）
     g.lineStyle(2, 0xffeb3b, 0.9)
-    g.lineBetween(at.x - 16, at.y - 16, at.x + 16, at.y + 16)
-    g.lineBetween(at.x + 16, at.y - 16, at.x - 16, at.y + 16)
+    g.lineBetween(-16, -16, 16, 16)
+    g.lineBetween(16, -16, -16, 16)
 
     this.scene.tweens.add({
       targets: g,
@@ -186,14 +187,15 @@ export class GemAttackEffectManager {
   // ==========================================
 
   private playWaterFreezeFX(at: Point): void {
-    const g = this.scene.add.graphics().setDepth(33)
+    const g = this.scene.add.graphics().setDepth(24)
+    g.setPosition?.(Math.round(at.x), Math.round(at.y))
     g.lineStyle(1.8, 0x80d8ff, 0.9)
-    // 六芒冰晶
+    // 六芒冰晶（本地原点锚定）
     for (let i = 0; i < 3; i++) {
       const rad = (i * Math.PI) / 3
       const dx = Math.cos(rad) * 16
       const dy = Math.sin(rad) * 16
-      g.lineBetween(at.x - dx, at.y - dy, at.x + dx, at.y + dy)
+      g.lineBetween(-dx, -dy, dx, dy)
     }
 
     this.scene.tweens.add({
@@ -237,18 +239,19 @@ export class GemAttackEffectManager {
     const pos = { x: deadEnemy.x, y: deadEnemy.y }
     const radius = 80
 
-    // 1. 播放红莲业火爆炸光环
-    const lotus = this.scene.add.graphics().setDepth(34)
-    lotus.fillStyle(0xd50000, 0.4)
-    lotus.fillCircle(pos.x, pos.y, 16)
-    lotus.lineStyle(2.5, 0xff7043, 0.9)
-    lotus.strokeCircle(pos.x, pos.y, 20)
+    // 1. 播放红莲业火爆炸光环（贴地底层 depth=9，本地原点锚定，绝不飞离坐标或遮挡敌军血条）
+    const lotus = this.scene.add.graphics().setDepth(9)
+    lotus.setPosition?.(Math.round(pos.x), Math.round(pos.y))
+    lotus.fillStyle(0xd50000, 0.22)
+    lotus.fillCircle(0, 0, 16)
+    lotus.lineStyle(2.2, 0xff7043, 0.85)
+    lotus.strokeCircle(0, 0, 20)
 
     this.scene.tweens.add({
       targets: lotus,
-      scale: radius / 20,
+      scale: Math.min(2.6, radius / 26),
       alpha: 0,
-      duration: 400,
+      duration: 380,
       ease: 'Cubic.easeOut',
       onComplete: () => lotus.destroy()
     })
@@ -279,9 +282,10 @@ export class GemAttackEffectManager {
   // ==========================================
 
   private playEarthStunFX(at: Point): void {
-    const wave = this.scene.add.graphics().setDepth(40)
-    wave.lineStyle(2, 0xb08a52, 0.8)
-    wave.strokeCircle(at.x, at.y, 14)
+    const wave = this.scene.add.graphics().setDepth(9)
+    wave.setPosition?.(Math.round(at.x), Math.round(at.y))
+    wave.lineStyle(2, 0xb08a52, 0.82)
+    wave.strokeCircle(0, 0, 14)
 
     this.scene.tweens.add({
       targets: wave,

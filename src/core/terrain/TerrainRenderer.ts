@@ -53,6 +53,9 @@ export class TerrainRenderer {
   private riverFlowGfx: Phaser.GameObjects.Graphics | null = null
   private riverFlowPhase: number = 0
   private onRiverUpdate?: (_time: number, delta: number) => void
+  private skyGeeseGfx: Phaser.GameObjects.Graphics | null = null
+  private skyGeesePhase: number = 0
+  private onGeeseUpdate?: (_time: number, delta: number) => void
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene
@@ -70,35 +73,61 @@ export class TerrainRenderer {
       this.renderArea(area)
     })
 
+    // 宋画长卷边角轻雅润色（远空墨雁 + 留白边隅淡霭枯苇，低对比绝不抢夺战局焦点）
+    this.renderScrollMarginAccents(areas)
+    if (typeof this.scene?.add?.graphics === 'function') {
+      this.startSkyGeeseAnimation()
+    }
+
     if (this.riverTracks.length > 0 && typeof this.scene?.add?.graphics === 'function') {
       this.startRiverFlowAnimation()
     }
   }
 
   /**
-   * 绘制战术可布阵校场角标（轻盈淡墨界桩 + 极微石纹底影，不破坏留白却让玩家一眼看清可部署与 160px 阵脉要地）
+   * 绘制战术可布阵校场角标（自动避让江河水域并沿河岸拆分，绝不让界桩与格点压在青绿河道之上）
    */
-  renderDeployableZones(areas: Array<{ x: number; y: number; width: number; height: number }>): void {
+  renderDeployableZones(
+    areas: Array<{ x: number; y: number; width: number; height: number }>,
+    terrainAreas?: TerrainArea[]
+  ): void {
     if (!areas || areas.length === 0 || typeof this.scene?.add?.graphics !== 'function') return
     const g = this.scene.add.graphics()
     g.setDepth(2)
 
-    for (const r of areas) {
+    const rivers = (terrainAreas ?? []).filter(t => t.type === 'river').map(t => t.area)
+    const clippedAreas = this.clipZonesAroundRivers(areas, rivers)
+
+    const isInsideRiver = (px: number, py: number): boolean => {
+      for (const rv of rivers) {
+        if (px >= rv.x - 4 && px <= rv.x + rv.width + 4 && py >= rv.y - 4 && py <= rv.y + rv.height + 4) {
+          return true
+        }
+      }
+      return false
+    }
+
+    for (const r of clippedAreas) {
+      if (r.width < 32 || r.height < 32) continue
+
       // 极淡暖青石演武场底色（与宣纸微差，自然托出“可落子”空间感）
-      g.fillStyle(0xb9ad94, 0.13)
+      g.fillStyle(0xb9ad94, 0.12)
       g.fillRoundedRect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 6)
 
-      // 极轻内部虚点矩阵（暗示 40px 落子格位）
-      g.fillStyle(0x6d614e, 0.18)
-      for (let gx = r.x + 20; gx < r.x + r.width - 8; gx += 40) {
-        for (let gy = r.y + 20; gy < r.y + r.height - 8; gy += 40) {
-          g.fillCircle(gx, gy, 1.3)
+      // 极轻内部虚点矩阵（暗示 40px 落子格位，严格跳过河道）
+      g.fillStyle(0x6d614e, 0.17)
+      const startX = Math.ceil((r.x + 20) / 40) * 40 - 20
+      const startY = Math.ceil((r.y + 20) / 40) * 40 - 20
+      for (let gx = startX; gx < r.x + r.width - 8; gx += 40) {
+        for (let gy = startY; gy < r.y + r.height - 8; gy += 40) {
+          if (gx < r.x + 8 || gy < r.y + 8 || isInsideRiver(gx, gy)) continue
+          g.fillCircle(gx, gy, 1.25)
         }
       }
 
-      // 四角宋代画卷界尺角标（L 形焦墨折角 + 微小界桩石）
-      const corner = 11
-      g.lineStyle(1.4, 0x625544, 0.42)
+      // 四角宋代画卷界尺角标（L 形焦墨折角）
+      const corner = Math.min(11, Math.floor(Math.min(r.width, r.height) * 0.25))
+      g.lineStyle(1.35, 0x625544, 0.40)
       // 左上
       g.lineBetween(r.x + 2, r.y + 2 + corner, r.x + 2, r.y + 2)
       g.lineBetween(r.x + 2, r.y + 2, r.x + 2 + corner, r.y + 2)
@@ -114,6 +143,56 @@ export class TerrainRenderer {
     }
 
     this.terrainGroup.add(g)
+  }
+
+  /**
+   * 按河道矩形裁剪校场矩形（沿河岸拆分为两岸独立校场，保留 6px 岸线呼吸留白）
+   */
+  private clipZonesAroundRivers(
+    areas: Array<{ x: number; y: number; width: number; height: number }>,
+    rivers: Array<{ x: number; y: number; width: number; height: number }>
+  ): Array<{ x: number; y: number; width: number; height: number }> {
+    if (rivers.length === 0) return areas
+    let current = areas.map(a => ({ ...a }))
+    const margin = 6
+
+    for (const rv of rivers) {
+      const rx0 = rv.x - margin
+      const rx1 = rv.x + rv.width + margin
+      const ry0 = rv.y - margin
+      const ry1 = rv.y + rv.height + margin
+      const isVerticalRiver = rv.height >= rv.width
+      const next: Array<{ x: number; y: number; width: number; height: number }> = []
+
+      for (const a of current) {
+        const ax0 = a.x
+        const ax1 = a.x + a.width
+        const ay0 = a.y
+        const ay1 = a.y + a.height
+        const intersects = ax0 < rx1 && ax1 > rx0 && ay0 < ry1 && ay1 > ry0
+        if (!intersects) {
+          next.push(a)
+          continue
+        }
+        if (isVerticalRiver) {
+          if (rx0 - ax0 >= 36) {
+            next.push({ x: ax0, y: ay0, width: rx0 - ax0, height: a.height })
+          }
+          if (ax1 - rx1 >= 36) {
+            next.push({ x: rx1, y: ay0, width: ax1 - rx1, height: a.height })
+          }
+        } else {
+          if (ry0 - ay0 >= 36) {
+            next.push({ x: ax0, y: ay0, width: a.width, height: ry0 - ay0 })
+          }
+          if (ay1 - ry1 >= 36) {
+            next.push({ x: ax0, y: ry1, width: a.width, height: ay1 - ry1 })
+          }
+        }
+      }
+      current = next
+    }
+    return current
   }
 
   /**
@@ -855,10 +934,122 @@ export class TerrainRenderer {
   }
 
   /**
+   * 宋画长卷边角留白润色：在无主地形覆盖的左下/右下静隅添淡赭轻霭与稀疏墨苇/苔石，增强古画整幅呼吸感
+   */
+  private renderScrollMarginAccents(areas: TerrainArea[]): void {
+    if (typeof this.scene?.add?.graphics !== 'function') return
+    const nonGrass = areas.filter(a => a.type !== 'grass')
+    const hasFeatureNear = (cx: number, cy: number, radius: number): boolean => {
+      for (const a of nonGrass) {
+        const ax = a.area.x + a.area.width / 2
+        const ay = a.area.y + a.area.height / 2
+        if (Math.hypot(ax - cx, ay - cy) < radius) return true
+      }
+      return false
+    }
+
+    const g = this.scene.add.graphics()
+    g.setDepth(1)
+
+    // 右下静隅（卷一/卷三等常为空白）：添一缕远岚、三两苔石与稀疏芦荻
+    if (!hasFeatureNear(1145, 595, 130)) {
+      g.fillStyle(TERRAIN_INK.ochreWarm, 0.08)
+      g.fillEllipse(1156, 616, 170, 54)
+      g.fillStyle(TERRAIN_INK.forestMoss, 0.11)
+      g.fillEllipse(1176, 608, 118, 34)
+      g.fillStyle(TERRAIN_INK.inkWash, 0.22)
+      g.fillEllipse(1122, 622, 13, 6)
+      g.fillEllipse(1140, 628, 9, 4.5)
+      g.fillEllipse(1204, 616, 11, 5)
+      g.lineStyle(1.1, TERRAIN_INK.forestDark, 0.42)
+      this.drawReedTest(g, 1188, 614)
+      this.drawReedTest(g, 1212, 606)
+      this.drawReedTest(g, 1134, 618)
+    }
+
+    // 左下静隅（避让左下锦囊遗物栏，落在 x=120..220, y=585..640）：若无森林则添轻霭与孤石幽草
+    if (!hasFeatureNear(145, 565, 135)) {
+      g.fillStyle(TERRAIN_INK.ochreWarm, 0.07)
+      g.fillEllipse(158, 610, 148, 46)
+      g.fillStyle(TERRAIN_INK.inkWash, 0.20)
+      g.fillEllipse(136, 614, 11, 5)
+      g.fillEllipse(178, 620, 8, 4)
+      g.lineStyle(1.05, TERRAIN_INK.forestDark, 0.38)
+      this.drawReedTest(g, 146, 612)
+      this.drawReedTest(g, 192, 616)
+    }
+
+    this.terrainGroup.add(g)
+  }
+
+  /**
+   * 远空孤雁慢掠（3 只极淡焦墨人字鸿雁自西向东悠然飞渡，赋予宋画长卷生机而零干扰战局）
+   */
+  private startSkyGeeseAnimation(): void {
+    this.stopSkyGeeseAnimation()
+    this.skyGeeseGfx = this.scene.add.graphics()
+    this.skyGeeseGfx.setDepth(1.5)
+    this.skyGeesePhase = 0.18
+    this.drawSkyGeeseFrame()
+
+    this.onGeeseUpdate = (_time: number, delta: number) => {
+      if (!this.skyGeeseGfx || !this.skyGeeseGfx.scene) return
+      const dt = Math.min(60, Math.max(8, delta))
+      this.skyGeesePhase = (this.skyGeesePhase + dt * 0.000018) % 1
+      this.drawSkyGeeseFrame()
+    }
+    this.scene.events?.on('update', this.onGeeseUpdate)
+  }
+
+  private stopSkyGeeseAnimation(): void {
+    if (this.onGeeseUpdate && this.scene?.events) {
+      this.scene.events.off('update', this.onGeeseUpdate)
+      this.onGeeseUpdate = undefined
+    }
+    if (this.skyGeeseGfx && this.skyGeeseGfx.scene) {
+      this.skyGeeseGfx.destroy()
+    }
+    this.skyGeeseGfx = null
+  }
+
+  private drawSkyGeeseFrame(): void {
+    const g = this.skyGeeseGfx
+    if (!g || !g.scene) return
+    g.clear()
+
+    const baseX = -60 + this.skyGeesePhase * 1400
+    const baseY = 92 + Math.sin(this.skyGeesePhase * Math.PI * 2) * 14
+    const birds = [
+      { dx: 0, dy: 0, s: 1.0, phaseOff: 0 },
+      { dx: -19, dy: -8, s: 0.85, phaseOff: 1.3 },
+      { dx: -34, dy: 6, s: 0.78, phaseOff: 2.6 }
+    ]
+
+    for (const b of birds) {
+      const bx = baseX + b.dx
+      const by = baseY + b.dy
+      if (bx < 40 || bx > 1240) continue
+      const edgeAlpha = Math.min(1, (bx - 40) / 100, (1240 - bx) / 100)
+      const flap = Math.sin(this.skyGeesePhase * 180 + b.phaseOff) * 2.2 * b.s
+      const span = 6.5 * b.s
+
+      g.lineStyle(1.15 * b.s, TERRAIN_INK.inkLine, 0.30 * edgeAlpha)
+      g.beginPath()
+      g.moveTo(bx - span, by - 1.5 * b.s + flap)
+      g.lineTo(bx - span * 0.35, by - 3.2 * b.s + flap * 0.4)
+      g.lineTo(bx, by)
+      g.lineTo(bx + span * 0.35, by - 3.0 * b.s + flap * 0.4)
+      g.lineTo(bx + span, by - 1.2 * b.s + flap)
+      g.strokePath()
+    }
+  }
+
+  /**
    * 清除所有地形与动态流水（安全防护：场景 shutdown 时 Phaser 可能已先行销毁 terrainGroup.children）
    */
   clear(): void {
     this.stopRiverFlowAnimation()
+    this.stopSkyGeeseAnimation()
     this.riverTracks = []
     if (this.terrainGroup && (this.terrainGroup as any).children) {
       this.terrainGroup.clear(true, true)
