@@ -52,7 +52,7 @@ export class HeroEntity extends Phaser.GameObjects.Container {
 
     // 1. 贴地水墨五行阵盘站台（扩大视觉气势：外圈五行矿物金石阵环 + 四方八卦微刻度 + 专属神兵器灵金环）
     const tokenBg = scene.add.graphics()
-    const resonance = EquipmentManager.getInstance().getHeroResonance(hero.id, hero.name)
+    const resonance = EquipmentManager.getInstance().getHeroResonance(hero.id, hero.name, hero.star)
     if (typeof tokenBg.fillEllipse === 'function') {
       tokenBg.fillStyle(0x1c1814, 0.20)
       tokenBg.fillEllipse(0, 10, 36, 13)
@@ -463,23 +463,34 @@ export class HeroEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 获取英雄五维有效属性（包含武道十境、神兵宝石与被动技能加成，严格执行局外总增益 <= +50% 铁律）
+   * 获取英雄五维有效属性（包含武道十境、制式兵械、专属神兵词条、已解锁槽位灵石与被动技能加成，严格执行局外总增益 <= +50% 铁律）
    */
   getEffectiveStats(): HeroStats {
     const levelMult = getStatMultiplier(this.heroData.level)
     const levelBonusRatio = Math.max(0, levelMult - 1)
 
-    const gemBonuses = EquipmentManager.getInstance().getHeroGemStatBonuses(this.heroData.id)
+    const eqBonuses = EquipmentManager.getInstance().getHeroEquipmentStatBonuses(
+      this.heroData.id,
+      this.heroData.star
+    )
+    const weaponFlatRatio =
+      this.heroData.baseStats.attack > 0
+        ? eqBonuses.attackFlat / this.heroData.baseStats.attack
+        : 0
 
-    // 铁律：全局局外数值总增益上限 <= +50%（武道十境最高 +36% + 双 Lv.5 宝石攻击最高 +14% <= +50%）
-    const totalOutAttackBonus = DamageCalculator.clampOutOfBattleBonus(levelBonusRatio + gemBonuses.attackPercent)
-    const totalOutSpeedBonus = DamageCalculator.clampOutOfBattleBonus(gemBonuses.attackSpeedPercent)
+    // 铁律：全局局外数值总增益上限 <= +50%（武道十境 + 兵械/神兵洗练 + 宝石累加严格截断于 <= +50%）
+    const totalOutAttackBonus = DamageCalculator.clampOutOfBattleBonus(
+      levelBonusRatio + eqBonuses.attackPercent + weaponFlatRatio
+    )
+    const totalOutSpeedBonus = DamageCalculator.clampOutOfBattleBonus(eqBonuses.attackSpeedPercent)
 
     const attack = Math.floor(this.heroData.baseStats.attack * (1 + totalOutAttackBonus))
     let attackSpeed = this.heroData.baseStats.attackSpeed * (1 + totalOutSpeedBonus)
-    const attackRange = this.heroData.baseStats.attackRange + Math.min(40, gemBonuses.attackRangeFlat)
-    const critRate = Math.min(1.0, (this.heroData.baseStats.critRate ?? 0.15) + gemBonuses.critRateBonus)
-    const critDamage = (this.heroData.baseStats.critDamage ?? 0.50) + gemBonuses.critDamageBonus
+    const attackRange = Math.round(
+      this.heroData.baseStats.attackRange + Math.min(48, eqBonuses.attackRangeFlat)
+    )
+    const critRate = Math.min(1.0, (this.heroData.baseStats.critRate ?? 0.15) + eqBonuses.critRateBonus)
+    const critDamage = (this.heroData.baseStats.critDamage ?? 0.50) + eqBonuses.critDamageBonus
 
     // 应用局内被动技能加成
     const passiveSkillId = this.heroData.passiveSkillId

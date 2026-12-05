@@ -21,13 +21,50 @@ export class SaveManager {
   }
 
   /**
-   * 绑定装备管理器状态变更自动存档钩子（洗练、装备、卸下、镶嵌、合成、熔炼、锻造等立即存档）
+   * 获取本地日期键（YYYY-MM-DD），用于每日首胜双倍重置
+   */
+  public static getDateKey(now: Date = new Date()): string {
+    const y = now.getFullYear()
+    const m = String(now.getMonth() + 1).padStart(2, '0')
+    const d = String(now.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+
+  /**
+   * 获取 ISO 周键（YYYY-WNN），用于军需坊每周限购重置
+   */
+  public static getWeekKey(now: Date = new Date()): string {
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+    const dayNum = d.getUTCDay() || 7
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum)
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+    const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
+    return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`
+  }
+
+  /**
+   * 战役五卷严格顺序解锁链
+   */
+  public static readonly CAMPAIGN_LEVEL_ORDER: readonly string[] = [
+    'chapter1_level1',
+    'chapter1_level2',
+    'chapter1_level3',
+    'chapter1_level4',
+    'chapter1_level5'
+  ]
+
+  /**
+   * 绑定装备管理器状态变更自动存档钩子与金币交易钩子（洗练、装备、卸下、镶嵌、合成、熔炼、锻造等立即存档）
    */
   private bindEquipmentManagerAutoSave(): void {
     const eqMgr = EquipmentManager.getInstance()
     eqMgr.setOnChangeCallback(() => {
       if (this.isSyncingEquipment) return
       this.saveCurrent()
+    })
+    eqMgr.setGoldHooks({
+      getGold: () => this.getGold(),
+      spendGold: (amount: number) => this.spendGold(amount, false)
     })
   }
 
@@ -219,6 +256,25 @@ export class SaveManager {
       }
       if (!data.levelProgress || !Array.isArray(data.levelProgress)) data.levelProgress = []
       if (!data.chapterProgress || !Array.isArray(data.chapterProgress)) data.chapterProgress = []
+      if (!Array.isArray(data.claimedBioTrials)) data.claimedBioTrials = []
+      if (!data.bioTrialProgress || typeof data.bioTrialProgress !== 'object') data.bioTrialProgress = {}
+      if (typeof data.sharedExpPool !== 'number') data.sharedExpPool = 0
+      if (!Array.isArray(data.seenGuides)) data.seenGuides = []
+
+      // 确保全部 5 位五虎名将在存档中皆有条目（兼容旧存档）
+      const defaultHeroes = createDefaultHeroes()
+      for (const [id, defHero] of defaultHeroes) {
+        if (!data.heroes.some(h => h && h.id === id)) {
+          data.heroes.push({
+            id,
+            level: defHero.level,
+            star: defHero.star,
+            experience: defHero.experience,
+            isUnlocked: defHero.isUnlocked,
+            equipment: { ...defHero.equipment }
+          })
+        }
+      }
 
       // 恢复装备、洗练词条、宝石镶嵌与材料状态到 EquipmentManager
       this.isSyncingEquipment = true
@@ -345,26 +401,32 @@ export class SaveManager {
   }
 
   /**
-   * 初始化默认数据
+   * 初始化默认数据（30 天渐进开局：水木双虎赵云/关羽已解锁，其余三虎随破关解锁，金币 300）
    */
   private initDefaultData(saveData: SaveData): void {
-    // 初始化默认武将
+    // 初始化 5 位五虎名将状态（开局仅赵云/关羽 isUnlocked = true）
     const defaultHeroes = createDefaultHeroes()
     for (const [id, hero] of defaultHeroes) {
-      if (hero.isUnlocked) {
-        saveData.heroes.push({
-          id,
-          level: hero.level,
-          star: hero.star,
-          experience: hero.experience,
-          isUnlocked: true,
-          equipment: hero.equipment
-        })
-      }
+      saveData.heroes.push({
+        id,
+        level: hero.level,
+        star: hero.star,
+        experience: hero.experience,
+        isUnlocked: hero.isUnlocked,
+        equipment: { ...hero.equipment }
+      })
     }
 
-    // 初始化金币
-    saveData.inventory.gold = 1000
+    // 初始军饷金币与成长字段
+    saveData.inventory.gold = 300
+    saveData.sharedExpPool = 0
+    saveData.bioTrialProgress = {}
+    saveData.claimedBioTrials = []
+    saveData.seenGuides = []
+    saveData.dailyFirstWin = {
+      dateKey: SaveManager.getDateKey(),
+      remaining: 2
+    }
 
     // 同步默认装备与宝石状态
     this.syncEquipmentToSaveData(saveData)
@@ -623,5 +685,228 @@ export class SaveManager {
     this.currentSave = save
     this.saveCurrent()
     return isNewRecord
+  }
+
+  // =========================================================
+  // 30 天渐进成长核心接口（金币 / 通用经验 / 武将与关卡解锁 / 传记战绩 / 每日首胜 / 首次引导）
+  // =========================================================
+
+  public getGold(): number {
+    const save = this.ensureSaveInitialized()
+    return save.inventory?.gold ?? 0
+  }
+
+  public addGold(amount: number, autoSave: boolean = true): number {
+    const save = this.ensureSaveInitialized()
+    save.inventory.gold = Math.max(0, (save.inventory.gold ?? 0) + Math.floor(amount))
+    if (autoSave) this.saveCurrent()
+    return save.inventory.gold
+  }
+
+  public spendGold(amount: number, autoSave: boolean = true): boolean {
+    const cost = Math.max(0, Math.floor(amount))
+    const save = this.ensureSaveInitialized()
+    const current = save.inventory.gold ?? 0
+    if (current < cost) return false
+    save.inventory.gold = current - cost
+    if (autoSave) this.saveCurrent()
+    return true
+  }
+
+  public getSharedExpPool(): number {
+    const save = this.ensureSaveInitialized()
+    return save.sharedExpPool ?? 0
+  }
+
+  public addSharedExp(amount: number, autoSave: boolean = true): number {
+    const save = this.ensureSaveInitialized()
+    save.sharedExpPool = Math.max(0, (save.sharedExpPool ?? 0) + Math.floor(amount))
+    if (autoSave) this.saveCurrent()
+    return save.sharedExpPool
+  }
+
+  /**
+   * 消耗通用兵法竹简经验池为指定已解锁武将提升境界经验
+   */
+  public investSharedExpToHero(
+    heroId: string,
+    amount: number
+  ): { success: boolean; spent: number; newLevel: number; leveledUp: boolean; message: string } {
+    const save = this.ensureSaveInitialized()
+    const pool = save.sharedExpPool ?? 0
+    const hero = save.heroes.find(h => h && h.id === heroId)
+    if (!hero || !hero.isUnlocked) {
+      return { success: false, spent: 0, newLevel: 1, leveledUp: false, message: '该武将尚未拜入帐下' }
+    }
+    if (hero.level >= 10) {
+      return { success: false, spent: 0, newLevel: hero.level, leveledUp: false, message: '已臻武道十境大圆满' }
+    }
+    const toSpend = Math.min(pool, Math.max(0, Math.floor(amount)))
+    if (toSpend <= 0) {
+      return { success: false, spent: 0, newLevel: hero.level, leveledUp: false, message: '通用兵法竹简经验不足' }
+    }
+    const prevLevel = hero.level
+    save.sharedExpPool = pool - toSpend
+    hero.experience = (hero.experience || 0) + toSpend
+    hero.level = Math.max(hero.level, calculateLevelFromExp(hero.experience))
+    this.saveCurrent()
+    return {
+      success: true,
+      spent: toSpend,
+      newLevel: hero.level,
+      leveledUp: hero.level > prevLevel,
+      message:
+        hero.level > prevLevel
+          ? `研习兵法 +${toSpend} 经验，境界突破至武道 Lv.${hero.level}！`
+          : `研习兵法 +${toSpend} 经验`
+    }
+  }
+
+  public isHeroUnlocked(heroId: string): boolean {
+    const save = this.ensureSaveInitialized()
+    const entry = save.heroes.find(h => h && h.id === heroId)
+    return Boolean(entry?.isUnlocked)
+  }
+
+  public getHeroStar(heroId: string): number {
+    const save = this.ensureSaveInitialized()
+    const entry = save.heroes.find(h => h && h.id === heroId)
+    return entry?.star ?? 1
+  }
+
+  /**
+   * 解锁指定五虎名将（返回 true 表示本次为首次新解锁）
+   */
+  public unlockHero(heroId: string, autoSave: boolean = true): boolean {
+    const save = this.ensureSaveInitialized()
+    let entry = save.heroes.find(h => h && h.id === heroId)
+    if (!entry) {
+      entry = {
+        id: heroId,
+        level: 1,
+        star: 1,
+        experience: 0,
+        isUnlocked: false,
+        equipment: { weapon: null, artifact: null }
+      }
+      save.heroes.push(entry)
+    }
+    if (entry.isUnlocked) return false
+    entry.isUnlocked = true
+    if (autoSave) this.saveCurrent()
+    return true
+  }
+
+  public isLevelCompleted(levelId: string): boolean {
+    const save = this.ensureSaveInitialized()
+    const entry = save.levelProgress.find(l => l && l.levelId === levelId)
+    return Boolean(entry?.isCompleted || (entry?.highestWave ?? 0) >= 15)
+  }
+
+  /**
+   * 判断战役舆图是否已解锁（卷一常驻解锁，卷二~卷五需先通关前一卷）
+   */
+  public isLevelUnlocked(levelId: string): boolean {
+    const idx = SaveManager.CAMPAIGN_LEVEL_ORDER.indexOf(levelId)
+    if (idx <= 0) return true
+    const prevLevelId = SaveManager.CAMPAIGN_LEVEL_ORDER[idx - 1]
+    return this.isLevelCompleted(prevLevelId)
+  }
+
+  /**
+   * 百战无尽 · 三重烽火是否已解锁（破关卷五《虎牢战温侯》后开放）
+   */
+  public isEndlessUnlocked(): boolean {
+    return this.isLevelCompleted('chapter1_level5')
+  }
+
+  public hasSeenGuide(guideId: string): boolean {
+    const save = this.ensureSaveInitialized()
+    return Array.isArray(save.seenGuides) && save.seenGuides.includes(guideId)
+  }
+
+  public markGuideSeen(guideId: string): void {
+    const save = this.ensureSaveInitialized()
+    if (!Array.isArray(save.seenGuides)) {
+      save.seenGuides = []
+    }
+    if (!save.seenGuides.includes(guideId)) {
+      save.seenGuides.push(guideId)
+      this.saveCurrent()
+    }
+  }
+
+  public getDailyFirstWinRemaining(now: Date = new Date()): number {
+    const save = this.ensureSaveInitialized()
+    const today = SaveManager.getDateKey(now)
+    if (!save.dailyFirstWin || save.dailyFirstWin.dateKey !== today) {
+      save.dailyFirstWin = { dateKey: today, remaining: 2 }
+    }
+    return Math.max(0, save.dailyFirstWin.remaining)
+  }
+
+  public consumeDailyFirstWin(now: Date = new Date(), autoSave: boolean = true): boolean {
+    const save = this.ensureSaveInitialized()
+    const today = SaveManager.getDateKey(now)
+    if (!save.dailyFirstWin || save.dailyFirstWin.dateKey !== today) {
+      save.dailyFirstWin = { dateKey: today, remaining: 2 }
+    }
+    if (save.dailyFirstWin.remaining <= 0) return false
+    save.dailyFirstWin.remaining -= 1
+    if (autoSave) this.saveCurrent()
+    return true
+  }
+
+  public getBioTrialProgress(trialId: string): number {
+    const save = this.ensureSaveInitialized()
+    return save.bioTrialProgress?.[trialId] ?? 0
+  }
+
+  public recordBioTrialProgress(
+    updates: Record<string, { mode: 'add' | 'max'; value: number }>,
+    autoSave: boolean = true
+  ): void {
+    const save = this.ensureSaveInitialized()
+    if (!save.bioTrialProgress) {
+      save.bioTrialProgress = {}
+    }
+    let changed = false
+    for (const [trialId, upd] of Object.entries(updates)) {
+      if (!upd || upd.value <= 0) continue
+      const prev = save.bioTrialProgress[trialId] ?? 0
+      const next = upd.mode === 'add' ? prev + upd.value : Math.max(prev, upd.value)
+      if (next !== prev) {
+        save.bioTrialProgress[trialId] = next
+        changed = true
+      }
+    }
+    if (changed && autoSave) {
+      this.saveCurrent()
+    }
+  }
+
+  public getQuartermasterPurchased(itemId: string, now: Date = new Date()): number {
+    const save = this.ensureSaveInitialized()
+    const weekKey = SaveManager.getWeekKey(now)
+    if (!save.quartermasterQuota || save.quartermasterQuota.weekKey !== weekKey) {
+      save.quartermasterQuota = { weekKey, purchased: {} }
+    }
+    return save.quartermasterQuota.purchased[itemId] ?? 0
+  }
+
+  public recordQuartermasterPurchase(
+    itemId: string,
+    count: number = 1,
+    now: Date = new Date(),
+    autoSave: boolean = true
+  ): void {
+    const save = this.ensureSaveInitialized()
+    const weekKey = SaveManager.getWeekKey(now)
+    if (!save.quartermasterQuota || save.quartermasterQuota.weekKey !== weekKey) {
+      save.quartermasterQuota = { weekKey, purchased: {} }
+    }
+    save.quartermasterQuota.purchased[itemId] =
+      (save.quartermasterQuota.purchased[itemId] ?? 0) + count
+    if (autoSave) this.saveCurrent()
   }
 }

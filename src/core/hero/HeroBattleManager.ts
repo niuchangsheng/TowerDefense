@@ -43,6 +43,17 @@ export class HeroBattleManager {
   private attackFX: CharacterAttackFX
   private weaponFX: WeaponFX
 
+  /** 每名武将远距命中计数（用于黄忠等名将传记试炼真实战绩校验） */
+  private longRangeHitsByHero: Map<string, number> = new Map()
+
+  public getLongRangeHitsByHero(): Record<string, number> {
+    const out: Record<string, number> = {}
+    for (const [k, v] of this.longRangeHitsByHero.entries()) {
+      out[k] = v
+    }
+    return out
+  }
+
   constructor(scene: Phaser.Scene, enemyManager: any) {
     this.scene = scene
     this.deployedHeroes = new Map()
@@ -713,6 +724,12 @@ export class HeroBattleManager {
     const reactionMgr = ElementalReactionManager.getInstance(this.scene, this.enemyManager)
     const enemyKey = ElementalReactionManager.resolveEnemyKey(target)
 
+    // 记录远距精准命中（距离 >= 65% 射程）
+    const hitDist = Math.hypot((target.x ?? 0) - deployedData.position.x, (target.y ?? 0) - deployedData.position.y)
+    if (hitDist >= stats.attackRange * 0.65) {
+      this.longRangeHitsByHero.set(heroData.id, (this.longRangeHitsByHero.get(heroData.id) || 0) + 1)
+    }
+
     // 1. 攻击加成区 (Attack Bonus Bucket：锦囊攻击加成 + 局内临阵晋升阶位加成)
     let attackPercentBonus = (this.augmentManager ? this.augmentManager.getAttackPercentBonus() : 0) +
       (typeof hero.getFieldRankAttackBonus === 'function' ? hero.getFieldRankAttackBonus() : 0)
@@ -1063,7 +1080,7 @@ export class HeroBattleManager {
     if (!target.active || target.getEnemyData().currentHealth <= 0) return
 
     const heroData = hero.getHeroData()
-    const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name)
+    const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name, heroData.star)
     if (resonance.isExclusive && resonance.hasResonance) {
       ArtifactResonanceEffectManager.getInstance(this.scene).triggerResonanceAttack(
         hero,
@@ -1215,5 +1232,6 @@ export class HeroBattleManager {
     this.guanyuAttackCounter.clear()
     this.zhangfeiAttackCounter.clear()
     this.heroStatsMap.clear()
+    this.longRangeHitsByHero.clear()
   }
 }

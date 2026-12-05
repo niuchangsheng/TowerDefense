@@ -80,7 +80,12 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
   })
 
   it('2. 洗练（神兵基础属性洗练、灵石词条淬炼、5级灵石开槽）每次发生均立即触发存档并持久化洗练词条', () => {
-    const qinglong = eqMgr.getOwnedEquipment().find(e => e.equipmentId === 'artifact_qinglong')!
+    // 准备已铸成的青龙偃月刀、灵石与足够玄铁/灵砂，专注验证洗练与开槽的即时持久化
+    const qinglong = eqMgr.addEquipment('artifact_qinglong')!
+    const anyGem = eqMgr.addGem('wood', 2)
+    const lv5Gem = eqMgr.addGem('wood', 5)
+    eqMgr.addRefinedIron(50)
+    eqMgr.addSpiritDust(100)
     expect(qinglong).toBeDefined()
 
     // 2.1 神兵属性预览洗练（消耗百炼玄铁）-> 立即触发存档
@@ -100,7 +105,6 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
     expect(saveMgr.getSaveCount()).toBeGreaterThan(countBeforeApply)
 
     // 2.3 灵石词条淬炼与替换 -> 立即触发存档
-    const anyGem = eqMgr.getOwnedGems()[0]
     const countBeforeGemPreview = saveMgr.getSaveCount()
     const gemPreview = eqMgr.previewReforgeGemAffix(anyGem.id, 0)
     expect(gemPreview.success).toBe(true)
@@ -116,7 +120,6 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
     expect(saveMgr.getSaveCount()).toBeGreaterThan(countBeforeGemApply)
 
     // 2.4 5级灵石开槽 -> 立即触发存档
-    const lv5Gem = eqMgr.getOwnedGems().find(g => g.level === 5)!
     const prevAffixLen = lv5Gem.affixes?.length || 2
     const countBeforeUnlockSlot = saveMgr.getSaveCount()
     const unlockRes = eqMgr.unlockLevel5GemAffixSlot(lv5Gem.id)
@@ -141,7 +144,14 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
   })
 
   it('3. 装备、卸下、镶嵌、合成、熔炼、蒲元铸造每次发生均立即触发存档并恢复佩带与镶嵌状态', () => {
-    const unequippedWeapon = eqMgr.getUnequippedEquipment().find(e => e.type === 'weapon')!
+    const unequippedWeapon = eqMgr.addEquipment('weapon_common_2')!
+    const idleWeapon = eqMgr.addEquipment('weapon_rare_2')!
+    const qinglong = eqMgr.addEquipment('artifact_qinglong')!
+    const woodGem = eqMgr.addGem('wood', 2)
+    eqMgr.addGem('metal', 1)
+    eqMgr.addGem('metal', 1)
+    eqMgr.addGem('metal', 1)
+
     const countBeforeEquip = saveMgr.getSaveCount()
     const eqOk = eqMgr.equipToHero(unequippedWeapon.instanceId, 'hero_zhaoyun', '赵云')
     expect(eqOk).toBe(true)
@@ -157,8 +167,6 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
     eqMgr.equipToHero(unequippedWeapon.instanceId, 'hero_zhaoyun', '赵云')
 
     // 镶嵌宝石到青龙偃月刀
-    const qinglong = eqMgr.getOwnedEquipment().find(e => e.equipmentId === 'artifact_qinglong')!
-    const woodGem = eqMgr.getOwnedGems().find(g => g.wuXing === 'wood')!
     const countBeforeSocket = saveMgr.getSaveCount()
     const socketOk = eqMgr.socketGemToArtifact(qinglong.instanceId, woodGem.id, 'same')
     expect(socketOk).toBe(true)
@@ -171,7 +179,6 @@ describe('全局状态变更实时自动存档验证 (Auto-Save on Settlement, R
     expect(saveMgr.getSaveCount()).toBeGreaterThan(countBeforeSynth)
 
     // 熔炼闲置制式兵械
-    const idleWeapon = eqMgr.getUnequippedEquipment().find(e => e.type === 'weapon')!
     const countBeforeSalvage = saveMgr.getSaveCount()
     const salvageRes = eqMgr.salvageGenericWeapon(idleWeapon.instanceId)
     expect(salvageRes.success).toBe(true)

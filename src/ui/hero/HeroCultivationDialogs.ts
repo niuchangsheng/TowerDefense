@@ -2,6 +2,8 @@ import Phaser from 'phaser'
 import { SoundFX } from '@/effects/SoundFX'
 import { Hero, WuXing, GemAffix } from '@/types'
 import { EquipmentManager } from '@/core/equipment/EquipmentManager'
+import { SaveManager } from '@/core/save/SaveManager'
+import { ProgressionManager } from '@/core/progression/ProgressionManager'
 import {
   MAX_HERO_LEVEL,
   getExpRequiredForLevel,
@@ -187,109 +189,6 @@ const HERO_BEAST_MEDIA: Record<string, { key: string; beastName: string; skillTi
   hero_zhangfei: { key: 'beast_qilin', beastName: '中土玄岳麒麟', skillTitle: '《万夫莫开》' },
   hero_machao: { key: 'beast_baihu', beastName: '西方白虎法相', skillTitle: '《万骑奔雷》' },
   hero_zhaoyun: { key: 'beast_xuanwu', beastName: '北方玄武法相', skillTitle: '《龙胆惊鸿》' }
-}
-
-const BIO_TRIALS_MAP: Record<string, { id: string; title: string; desc: string; reward: number }[]> = {
-  hero_guanyu: [
-    {
-      id: 'guanyu_1',
-      title: '传记一 · 温酒斩华雄',
-      desc: '派遣关羽出战并累计触发 10 次【木·毒】侵蚀',
-      reward: 1
-    },
-    {
-      id: 'guanyu_2',
-      title: '传记二 · 水淹七军',
-      desc: '单局内以关羽触发 5 次水生木【滋养·蔓延】藤蔓定身',
-      reward: 1
-    },
-    {
-      id: 'guanyu_3',
-      title: '传记三 · 威震华夏',
-      desc: '单局内触发 8 次木生火【燎原·焚尽】并击败镇守统帅',
-      reward: 2
-    }
-  ],
-  hero_huangzhong: [
-    {
-      id: 'hz_1',
-      title: '传记一 · 百步穿杨',
-      desc: '派遣黄忠出战并在最远射程命中敌军 15 次',
-      reward: 1
-    },
-    {
-      id: 'hz_2',
-      title: '传记二 · 烈弓焚营',
-      desc: '单局内以黄忠引爆 6 次木生火【燎原·焚尽】火海',
-      reward: 1
-    },
-    {
-      id: 'hz_3',
-      title: '传记三 · 定军斩渊',
-      desc: '单局内以黄忠触发 6 次火生土【熔岩·焦土】并破除统帅铁壁',
-      reward: 2
-    }
-  ],
-  hero_zhangfei: [
-    {
-      id: 'zf_1',
-      title: '传记一 · 当阳怒吼',
-      desc: '派遣张飞出战并累计使 15 名敌军陷入【土·重】削韧',
-      reward: 1
-    },
-    {
-      id: 'zf_2',
-      title: '传记二 · 焦土震岳',
-      desc: '单局内触发 5 次火生土【熔岩·焦土】并打出负重内震',
-      reward: 1
-    },
-    {
-      id: 'zf_3',
-      title: '传记三 · 据水断桥',
-      desc: '单局内触发 6 次土生金【淬刃·锋芒】并守护帅营不失',
-      reward: 2
-    }
-  ],
-  hero_machao: [
-    {
-      id: 'mc_1',
-      title: '传记一 · 西凉锦马超',
-      desc: '派遣马超出战并累计触发 15 次【金·裂】破甲流血',
-      reward: 1
-    },
-    {
-      id: 'mc_2',
-      title: '传记二 · 潼关割袍',
-      desc: '单局内以马超触发 6 次土生金【淬刃·锋芒】剑气迸射',
-      reward: 1
-    },
-    {
-      id: 'mc_3',
-      title: '传记三 · 渭水筑冰城',
-      desc: '单局内触发 6 次金生水【寒芒·碎冰】冻结敌军主力',
-      reward: 2
-    }
-  ],
-  hero_zhaoyun: [
-    {
-      id: 'zy_1',
-      title: '传记一 · 白马银枪',
-      desc: '派遣赵云出战并累计触发 15 次【水·湿】迟滞减速',
-      reward: 1
-    },
-    {
-      id: 'zy_2',
-      title: '传记二 · 汉水拒曹',
-      desc: '单局内以赵云触发 6 次金生水【寒芒·碎冰】绝对冰封',
-      reward: 1
-    },
-    {
-      id: 'zy_3',
-      title: '传记三 · 长坂七进七出',
-      desc: '单局内触发 6 次水生木【滋养·蔓延】并满血通关战役',
-      reward: 2
-    }
-  ]
 }
 
 /**
@@ -1147,27 +1046,88 @@ export function showLevelDetailDialog(
           )
         )
       } else {
-        const label = canSingle
-          ? `◆ 消耗 ${nextCost} 功勋 · 冲开【${nextPt.name}】(Lv.${nextPt.lv}) ◆`
-          : `功勋不足（需 ${nextCost} · 当前 ${hero.experience}，出战通关获取）`
-        dynamicGroup.add(
-          createInkButton(
-            scene,
-            Math.round(rightX + rightW / 2),
-            ctaY,
-            rightW,
-            38,
-            label,
-            {
-              fill: canSingle ? InkColor.cinnabar : 0xf1ece0,
-              hoverFill: canSingle ? 0xb2362e : 0xe8e0ce,
-              textColor: canSingle ? '#fbf7ee' : '#484236',
-              fontSize: 13,
-              stroke: canSingle ? InkColor.cinnabar : InkColor.inkFaint,
-              onClick: () => breakthroughToLevel(nextPt.lv)
-            }
+        const sharedPool = SaveManager.getInstance().getSharedExpPool()
+        const deficit = Math.max(0, nextCost - hero.experience)
+        if (!canSingle && sharedPool > 0 && deficit > 0) {
+          const investAmt = Math.min(sharedPool, deficit)
+          const halfW = 204
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              rightX + Math.round(halfW / 2),
+              ctaY,
+              halfW,
+              38,
+              `研习兵法竹简 +${investAmt}`,
+              {
+                fill: 0x2c5929,
+                hoverFill: 0x3b6b38,
+                textColor: '#fbf7ee',
+                fontSize: 13,
+                stroke: 0x2c5929,
+                onClick: () => {
+                  const res = SaveManager.getInstance().investSharedExpToHero(hero.id, investAmt)
+                  if (res.success) {
+                    SoundFX.stamp(0.32)
+                    hero.experience += res.spent
+                    if (res.newLevel > hero.level) {
+                      hero.level = res.newLevel
+                      selectedLv = Math.min(MAX_HERO_LEVEL, hero.level + 1)
+                    }
+                    ctx.autoSave()
+                    ctx.onHeroUpdated(hero.id)
+                    ctx.showMessage(res.message)
+                    renderView()
+                  } else {
+                    ctx.showMessage(res.message)
+                  }
+                }
+              }
+            )
           )
-        )
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              rightX + rightW - Math.round(halfW / 2),
+              ctaY,
+              halfW,
+              38,
+              `竹简余 ${sharedPool} · 需 ${deficit}`,
+              {
+                fill: 0xf1ece0,
+                hoverFill: 0xf1ece0,
+                textColor: '#484236',
+                fontSize: 12,
+                stroke: InkColor.inkFaint,
+                onClick: () => {
+                  ctx.showMessage(`通用兵法竹简余 ${sharedPool}，点击左侧按钮即可传授经验`)
+                }
+              }
+            )
+          )
+        } else {
+          const label = canSingle
+            ? `◆ 消耗 ${nextCost} 功勋 · 冲开【${nextPt.name}】(Lv.${nextPt.lv}) ◆`
+            : `功勋不足（需 ${nextCost} · 当前 ${hero.experience}，出战通关获取）`
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              Math.round(rightX + rightW / 2),
+              ctaY,
+              rightW,
+              38,
+              label,
+              {
+                fill: canSingle ? InkColor.cinnabar : 0xf1ece0,
+                hoverFill: canSingle ? 0xb2362e : 0xe8e0ce,
+                textColor: canSingle ? '#fbf7ee' : '#484236',
+                fontSize: 13,
+                stroke: canSingle ? InkColor.cinnabar : InkColor.inkFaint,
+                onClick: () => breakthroughToLevel(nextPt.lv)
+              }
+            )
+          )
+        }
       }
     }
 
@@ -1253,9 +1213,9 @@ export function showStarDestinyDetailDialog(
     const curAttachPct = Math.round(getStarAttachmentRate(hero.star) * 100)
     const baseCost = cfg?.deploymentCost ?? 12
 
-    const trials = BIO_TRIALS_MAP[hero.id] || BIO_TRIALS_MAP.hero_guanyu
+    const trials = ProgressionManager.getHeroBioTrials(hero.id)
     const claimableSouls = trials
-      .filter((t) => !ctx.claimedBioTrials.has(t.id))
+      .filter((t) => ProgressionManager.getBioTrialStatus(t).canClaim)
       .reduce((sum, t) => sum + t.reward, 0)
 
     const exclusiveArt = artifacts.find(
@@ -1756,16 +1716,22 @@ export function showStarDestinyDetailDialog(
       const cardGap = 9
       trials.forEach((t, idx) => {
         const ty = bodyTop + 40 + idx * (cardH + cardGap)
-        const claimed = ctx.claimedBioTrials.has(t.id)
+        const status = ProgressionManager.getBioTrialStatus(t)
+        const claimed = ctx.claimedBioTrials.has(t.id) || status.isClaimed
+        const canClaim = !claimed && status.isCompleted
         const cx = rightX + 12
         const cw = rightW - 24
 
         const cG = scene.add.graphics()
-        cG.fillStyle(claimed ? 0xf3efe4 : 0xfffaf2, 0.98)
+        cG.fillStyle(claimed ? 0xf3efe4 : canClaim ? 0xfffaf2 : 0xf7f3e8, 0.98)
         cG.fillRoundedRect(cx, ty, cw, cardH, 5)
-        cG.lineStyle(1.1, claimed ? InkColor.inkFaint : InkColor.cinnabar, claimed ? 0.42 : 0.65)
+        cG.lineStyle(
+          1.1,
+          claimed ? InkColor.inkFaint : canClaim ? InkColor.cinnabar : 0x9c9281,
+          claimed ? 0.42 : canClaim ? 0.72 : 0.48
+        )
         cG.strokeRoundedRect(cx, ty, cw, cardH, 5)
-        cG.fillStyle(claimed ? 0x3b6b38 : InkColor.cinnabar, 0.92)
+        cG.fillStyle(claimed ? 0x3b6b38 : canClaim ? InkColor.cinnabar : 0x7c7466, 0.92)
         cG.fillRoundedRect(cx, ty, 4, cardH, { tl: 5, bl: 5, tr: 0, br: 0 })
         dynamicGroup.add(cG)
 
@@ -1802,9 +1768,36 @@ export function showStarDestinyDetailDialog(
           })
         )
 
+        // 真实战绩进度条（左下角）
+        const progBarW = 148
+        const progRatio = Math.min(1, status.target > 0 ? status.progress / status.target : 0)
+        const pBarG = scene.add.graphics()
+        pBarG.fillStyle(0xe5dfd0, 0.95)
+        pBarG.fillRoundedRect(cx + 14, ty + cardH - 21, progBarW, 7, 3)
+        if (progRatio > 0) {
+          pBarG.fillStyle(claimed || status.isCompleted ? 0x3b6b38 : InkColor.cinnabar, 0.92)
+          pBarG.fillRoundedRect(cx + 14, ty + cardH - 21, Math.max(6, Math.round(progBarW * progRatio)), 7, 3)
+        }
+        dynamicGroup.add(pBarG)
+        dynamicGroup.add(
+          inkText(
+            scene,
+            cx + 14 + progBarW + 8,
+            ty + cardH - 18,
+            `${status.progress}/${status.target}`,
+            {
+              size: 12,
+              color: claimed || status.isCompleted ? '#2c5929' : '#484236',
+              bold: true,
+              originX: 0,
+              originY: 0.5
+            }
+          )
+        )
+
         if (claimed) {
           dynamicGroup.add(
-            inkText(scene, cx + cw - 12, ty + cardH - 16, '✓ 将魂已入库', {
+            inkText(scene, cx + cw - 12, ty + cardH - 17, '✓ 将魂已入库', {
               size: 12,
               color: '#2c5929',
               bold: true,
@@ -1812,7 +1805,7 @@ export function showStarDestinyDetailDialog(
               originY: 0.5
             })
           )
-        } else {
+        } else if (canClaim) {
           dynamicGroup.add(
             createInkButton(scene, cx + cw - 54, ty + cardH - 18, 86, 24, `领取 +${t.reward} 魂`, {
               fill: InkColor.cinnabar,
@@ -1829,6 +1822,16 @@ export function showStarDestinyDetailDialog(
                 ctx.showMessage(`传记达成！获赠【${hero.name}专属将魂 ×${t.reward}】`)
                 renderView()
               }
+            })
+          )
+        } else {
+          dynamicGroup.add(
+            inkText(scene, cx + cw - 12, ty + cardH - 17, '需实战达成', {
+              size: 12,
+              color: '#484236',
+              bold: true,
+              originX: 1,
+              originY: 0.5
             })
           )
         }
@@ -2187,7 +2190,7 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
   const stats = ctx.getEffectiveStats(hero)
   const pal = WUXING_PALETTE[hero.wuXing]
   const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
-  const gemBonuses = equipmentManager.getHeroGemStatBonuses(hero.id)
+  const gemBonuses = equipmentManager.getHeroGemStatBonuses(hero.id, hero.star)
 
   const atkOutPct =
     hero.baseStats.attack > 0

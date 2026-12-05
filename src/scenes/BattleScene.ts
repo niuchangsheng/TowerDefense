@@ -11,6 +11,8 @@ import { WuxingBaguaArray, BaguaHeroNode, BaguaFormationLink } from '@/render'
 import { GridCell, cellAt, cellCenter } from '@/config/constants'
 import { troops } from '@/data/troops'
 import { SaveManager } from '@/core/save/SaveManager'
+import { getHeroUnlockCondition } from '@/data/heroes'
+import { showProgressionGuideIfUnseen } from '@/ui/ProgressionGuideOverlay'
 import { SoundFX } from '@/effects/SoundFX'
 import { HeroEntity } from '@/entities/HeroEntity'
 import { TroopEntity } from '@/entities/TroopEntity'
@@ -229,8 +231,10 @@ export default class BattleScene extends Phaser.Scene {
     } else if (isEndless) {
       this.startWave = SaveManager.getInstance().getEndlessCurrentWave()
     } else {
-      const savedMapWave = SaveManager.getInstance().getMapHighestWave(this.levelId)
-      this.startWave = savedMapWave >= 15 ? Math.max(16, savedMapWave) : 1
+      const saveMgr = SaveManager.getInstance()
+      const savedMapWave = saveMgr.getMapHighestWave(this.levelId)
+      this.startWave =
+        saveMgr.isEndlessUnlocked() && savedMapWave >= 15 ? Math.max(16, savedMapWave) : 1
     }
     console.log(`BattleScene: 进入关卡 ${this.levelId} (${this.currentLevelConfig.name}), 起始波次: ${this.startWave}`)
   }
@@ -386,6 +390,13 @@ export default class BattleScene extends Phaser.Scene {
 
     // 9. 开启战前部署环节（待部署完毕后玩家再行点击出兵）
     this.initDeploymentPhase()
+
+    // 10. 首次出征弹出宋明水墨布防引导（介绍水木双虎 160px 相生阵脉与亲卫四营）
+    this.time.delayedCall(260, () => {
+      if (this.scene.isActive()) {
+        showProgressionGuideIfUnseen(this, 'guide_first_battle_leyline')
+      }
+    })
 
     console.log('BattleScene: 战斗系统与战前部署环节初始化完成')
   }
@@ -1212,6 +1223,43 @@ export default class BattleScene extends Phaser.Scene {
     const currentCost = this.battleSystem.getState().currentCost
 
     for (const [heroId, item] of this.dockHeroItems) {
+      const unlocked = Boolean(item.hero.isUnlocked)
+      if (!unlocked) {
+        const sig = 'locked'
+        if (sig === item.lastStateSig) continue
+        item.lastStateSig = sig
+
+        const g = item.cardBg
+        g.clear()
+        const cx = item.cardX - item.cardW / 2
+        const cy = item.cardY - item.cardH / 2
+        g.fillStyle(0xe5dfd2, 0.9)
+        g.fillRoundedRect(cx, cy, item.cardW, item.cardH, 5)
+        g.fillStyle(0x7c7466, 0.72)
+        g.fillRoundedRect(cx, cy, item.cardW, 3.5, { tl: 5, tr: 5, bl: 0, br: 0 })
+        g.lineStyle(1.0, InkColor.inkFaint, 0.45)
+        g.strokeRoundedRect(cx, cy, item.cardW, item.cardH, 5)
+
+        item.image.setAlpha(0.28)
+        item.image.setTint(0x6e6659)
+        item.nameText.setAlpha(0.65)
+        item.rankBadgeText.setText('封')
+        item.rankBadgeText.setColor('#484236')
+        item.rankBadgeText.setVisible(true)
+        const cond = getHeroUnlockCondition(heroId)
+        const shortUnlock = cond
+          ? cond.levelId === 'chapter1_level1'
+            ? '通卷一解'
+            : cond.levelId === 'chapter1_level2'
+              ? '通卷二解'
+              : '通卷三解'
+          : '待解锁'
+        item.costText.setText(shortUnlock)
+        item.costText.setColor('#484236')
+        item.costText.setAlpha(0.95)
+        continue
+      }
+
       const deployed = this.battleSystem.isHeroDeployed(heroId)
       const entity = deployed ? this.battleSystem.getDeployedHeroEntityById(heroId) : null
       const rank = entity ? entity.getFieldRank() : 0
@@ -2742,12 +2790,20 @@ export default class BattleScene extends Phaser.Scene {
     this.deployDock.add(nameText)
     this.deployDock.add(costText)
 
-    // 整卡交互热区：未上阵拖动部署；已上阵点击直接临阵升阶！
+    // 整卡交互热区：未解锁提示破关卷次；未上阵拖动部署；已上阵点击直接临阵升阶！
     const cardHit = this.add.rectangle(rx, ry, cardW, cardH, 0xffffff, 0.001)
     cardHit.setInteractive({ useHandCursor: true })
-    cardHit.on('pointerover', () => heroImage.setScale(heroImage.scaleX * 1.08))
+    cardHit.on('pointerover', () => {
+      if (hero.isUnlocked) heroImage.setScale(heroImage.scaleX * 1.08)
+    })
     cardHit.on('pointerout', () => heroImage.setDisplaySize(32, 32))
     cardHit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!hero.isUnlocked) {
+        const cond = getHeroUnlockCondition(hero.id)
+        inkToast(this, cond ? `【${hero.name}】${cond.unlockDesc}` : `【${hero.name}】尚未拜入帐下`, 96)
+        SoundFX.bowSnap(0.18)
+        return
+      }
       if (this.battleSystem.isHeroDeployed(hero.id)) {
         this.handlePromoteHero(hero.id)
         return
@@ -2911,8 +2967,14 @@ export default class BattleScene extends Phaser.Scene {
       }
     })
 
-    // 第 15 波通关抉择：【凯旋班师】 vs 【乘胜北伐 (Wave 16+)】
+    // 第 15 波通关抉择：百战无尽已解封或破关卷五时弹出【凯旋班师 vs 乘胜北伐】，否则直接凯旋结算解锁下一卷与新虎将
     this.battleSystem.onCampaignWave15Choice(() => {
+      const endlessReady =
+        SaveManager.getInstance().isEndlessUnlocked() || this.levelId === 'chapter1_level5'
+      if (!endlessReady) {
+        this.battleSystem.confirmCampaignVictory()
+        return
+      }
       this.showCampaignWave15ChoiceModal()
     })
 

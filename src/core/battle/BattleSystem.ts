@@ -28,7 +28,7 @@ import { getEnemyConfig } from '@/data/enemies'
 import { getTroopConfig } from '@/data/troops'
 import { getStarDeploymentCostReduction } from '@/data/heroes'
 import { SaveManager } from '@/core/save/SaveManager'
-import { calculateLevelFromExp } from '@/data/heroes/levelConfig'
+import { ProgressionManager } from '@/core/progression/ProgressionManager'
 import { AugmentManager } from '@/core/augment/AugmentManager'
 import { ElementalReactionManager } from '@/core/elemental/ElementalReactionManager'
 import { WuXing } from '@/types/wuxing.types'
@@ -175,6 +175,7 @@ export class BattleSystem {
 
     // 监听五行相生反应触发，按【相生共鸣取优法则】80%/20% 拆算归属与协同记次，并响应《草船借箭》
     const reactionMgr = ElementalReactionManager.getInstance(scene, this.enemyManager)
+    reactionMgr.resetTelemetry()
     reactionMgr.setOnReactionTriggered((rxRes) => {
       this.heroBattleManager.recordReactionContribution(rxRes)
       if (this.augmentManager.hasSpecialAugment('aug_grass_boats')) {
@@ -717,10 +718,17 @@ export class BattleSystem {
         }
       }
 
-      // 第 5 波先锋统帅温柔调校：此时玩家仅 3~4 将，避免重甲曹仁形成前期卡关断崖
+      // 第 5 波先锋统帅温柔调校：此时玩家仅 2~4 将，避免重甲曹仁形成前期卡关断崖
       if (currentWave === 5 && config.type === 'boss') {
         healthMult *= 0.72
       }
+
+      // 30 天阶梯成长前期三卷平滑系数（卷一 2 虎 0.72x / 卷二 3 虎 0.85x / 卷三 4 虎 0.93x / 卷四五 1.0x）
+      const campaignScale = ProgressionManager.getCampaignDifficultyHealthScale(
+        this.levelConfig.id,
+        this.isEndlessMode()
+      )
+      healthMult *= campaignScale
 
       const spawnOptions: EnemySpawnOptions = {
         healthMultiplier: healthMult,
@@ -866,8 +874,7 @@ export class BattleSystem {
   public continueToEndlessNorthExpedition(): void {
     this.awaitingCampaignWave15Choice = false
 
-    // 先发放首通经验并保存战役通关记录
-    this.rewardExperienceToHeroes()
+    // 保存战役通关进度与已解锁武将状态（经验与战利品统一由最终结算场景发放，避免双倍经验重复入账）
     this.updateSaveManagerHeroes()
     const campaignVictoryResult = this.endBattle()
     campaignVictoryResult.isVictory = true
@@ -889,7 +896,7 @@ export class BattleSystem {
     this.battleState.status = 'victory'
     this.isRunning = false
 
-    this.rewardExperienceToHeroes()
+    // 经验与战利品由 SettlementScene -> ProgressionManager.applySettlementResult 单一权威发放，彻底杜绝双倍经验重复发
     this.updateSaveManagerHeroes()
 
     const result = this.endBattle()
@@ -902,29 +909,6 @@ export class BattleSystem {
     }
   }
 
-  private rewardExperienceToHeroes(): void {
-    const expReward = this.levelConfig.rewards?.experience || 0
-    if (expReward === 0) return
-
-    const deployedHeroIds = Array.from(this.deployedHeroEntities.values())
-      .map(entity => entity.getHeroData().id)
-
-    if (deployedHeroIds.length === 0) return
-
-    const expPerHero = Math.floor(expReward / deployedHeroIds.length)
-
-    for (const heroId of deployedHeroIds) {
-      const heroConfig = this.heroConfigs.get(heroId)
-      if (!heroConfig) continue
-
-      heroConfig.experience += expPerHero
-      const newLevel = calculateLevelFromExp(heroConfig.experience)
-      if (newLevel > heroConfig.level) {
-        heroConfig.level = newLevel
-      }
-    }
-  }
-
   private updateSaveManagerHeroes(): void {
     const saveManager = SaveManager.getInstance()
     const currentSave = saveManager.getCurrentSave()
@@ -933,22 +917,25 @@ export class BattleSystem {
       saveManager.createNewSave(1)
     }
 
-    const updatedHeroes = Array.from(this.heroConfigs.values())
-      .filter(hero => hero.isUnlocked)
-      .map(hero => ({
-        id: hero.id,
-        level: hero.level,
-        star: hero.star,
-        experience: hero.experience,
-        isUnlocked: hero.isUnlocked,
-        equipment: hero.equipment
-      }))
-
     const save = saveManager.getCurrentSave() || saveManager.loadFromSlot(1)
-    if (save) {
-      save.heroes = updatedHeroes
-      saveManager.setCurrentSave(save)
+    if (!save) return
+
+    // 完整保留全部 5 位五虎名将（含尚未解锁状态），防止只写已解锁武将导致其余武将条目丢失
+    const existingMap = new Map((save.heroes || []).filter(Boolean).map(h => [h.id, h]))
+    for (const hero of this.heroConfigs.values()) {
+      const prev = existingMap.get(hero.id)
+      existingMap.set(hero.id, {
+        id: hero.id,
+        level: Math.max(prev?.level ?? 1, hero.level),
+        star: Math.max(prev?.star ?? 1, hero.star),
+        experience: Math.max(prev?.experience ?? 0, hero.experience),
+        isUnlocked: Boolean(prev?.isUnlocked || hero.isUnlocked),
+        equipment: hero.equipment
+      })
     }
+
+    save.heroes = Array.from(existingMap.values())
+    saveManager.setCurrentSave(save)
   }
 
   /**
@@ -997,6 +984,9 @@ export class BattleSystem {
       isNewRecord = saveManager.updateEndlessRecord(highestWave, this.totalKills, this.levelConfig.id)
     }
 
+    const reactionTelemetry = ElementalReactionManager.getInstance().getBattleTelemetry()
+    const longRangeHitsByHero = this.heroBattleManager.getLongRangeHitsByHero()
+
     return {
       levelId: this.levelConfig.id,
       isVictory: this.battleState.status === 'victory',
@@ -1018,7 +1008,13 @@ export class BattleSystem {
         highestWave,
         isEndless,
         isNewRecord,
-        heroStats: this.heroBattleManager.getHeroBattleStats()
+        heroStats: this.heroBattleManager.getHeroBattleStats(),
+        battleMetrics: {
+          statusApplications: reactionTelemetry.statusApplications,
+          reactionTriggers: reactionTelemetry.reactionTriggers,
+          longRangeHitsByHero,
+          aegisBrokenTotal: reactionTelemetry.aegisBrokenTotal
+        }
       }
     }
   }

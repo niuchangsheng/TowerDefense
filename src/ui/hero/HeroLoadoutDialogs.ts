@@ -6,7 +6,7 @@ import {
   WuXing,
   Gem
 } from '@/types'
-import { EquipmentInstance } from '@/core/equipment/EquipmentManager'
+import { EquipmentInstance, EquipmentManager } from '@/core/equipment/EquipmentManager'
 import { getGemName } from '@/data/equipment/gems'
 import { artifacts } from '@/data/equipment'
 import { WUXING_PALETTE } from '@/data/mechanics'
@@ -454,17 +454,24 @@ export function renderLoadoutGemCard(
     })
     panel.add([changeBtn, removeBtn])
   } else {
+    const starGate = EquipmentManager.canSocketSlotByStar(slotType, hero.star)
     const availCount = equipmentManager
       .getOwnedGems()
       .filter((g) => g.wuXing === slotWuXing).length
 
     panel.add(
-      inkText(scene, Math.round(x + w / 2), isSpacious ? y + 54 : y + 44, '暂未镶嵌灵石', {
-        size: 13,
-        color: '#484236',
-        bold: true,
-        originX: 0.5
-      })
+      inkText(
+        scene,
+        Math.round(x + w / 2),
+        isSpacious ? y + 54 : y + 44,
+        starGate.allowed ? '暂未镶嵌灵石' : `需升至 ${starGate.requiredStar}★ 开启`,
+        {
+          size: 13,
+          color: '#484236',
+          bold: true,
+          originX: 0.5
+        }
+      )
     )
 
     const socketBtn = createInkButton(
@@ -473,14 +480,28 @@ export function renderLoadoutGemCard(
       y + h - 19,
       w - 22,
       isSpacious ? 25 : 22,
-      availCount > 0 ? `＋ 镶嵌 (${availCount}颗可用)` : '＋ 镶嵌 / 获取',
+      !starGate.allowed
+        ? `封 · ${starGate.requiredStar}★开窍`
+        : availCount > 0
+          ? `＋ 镶嵌 (${availCount}颗可用)`
+          : '＋ 镶嵌 / 获取',
       {
-        fill: availCount > 0 ? InkColor.cinnabar : 0xefe9db,
-        hoverFill: availCount > 0 ? 0xb2362e : 0xfcf9f2,
-        textColor: availCount > 0 ? '#fbf7ee' : '#1f1b16',
+        fill: !starGate.allowed ? 0xe5dfd0 : availCount > 0 ? InkColor.cinnabar : 0xefe9db,
+        hoverFill: !starGate.allowed ? 0xe5dfd0 : availCount > 0 ? 0xb2362e : 0xfcf9f2,
+        textColor: !starGate.allowed ? '#484236' : availCount > 0 ? '#fbf7ee' : '#1f1b16',
         fontSize: 12,
-        stroke: availCount > 0 ? InkColor.cinnabar : InkColor.inkFaint,
-        onClick: () => showHeroGemSocketDialog(ctx, hero, artifact, slotType, slotWuXing)
+        stroke: !starGate.allowed
+          ? InkColor.inkFaint
+          : availCount > 0
+            ? InkColor.cinnabar
+            : InkColor.inkFaint,
+        onClick: () => {
+          if (!starGate.allowed) {
+            ctx.showMessage(starGate.reason || `需晋升至 ${starGate.requiredStar}★ 打通此槽`)
+            return
+          }
+          showHeroGemSocketDialog(ctx, hero, artifact, slotType, slotWuXing)
+        }
       }
     )
     panel.add(socketBtn)
@@ -619,7 +640,17 @@ export function showHeroGemSocketDialog(
         fontSize: 12,
         stroke: InkColor.cinnabar,
         onClick: () => {
-          equipmentManager.socketGemToArtifact(artifact.instanceId, g.id, slotType)
+          const ok = equipmentManager.socketGemToArtifact(
+            artifact.instanceId,
+            g.id,
+            slotType,
+            hero.star
+          )
+          if (!ok) {
+            const gate = EquipmentManager.canSocketSlotByStar(slotType, hero.star)
+            ctx.showMessage(gate.reason || '灵石镶嵌失败')
+            return
+          }
           ctx.autoSave()
           closeAll()
           ctx.onHeroUpdated(hero.id)

@@ -1,11 +1,16 @@
 import Phaser from 'phaser'
 import { BattleResult, Rarity, WuXing } from '@/types'
 import { SaveManager } from '@/core/save/SaveManager'
-import { EquipmentManager } from '@/core/equipment/EquipmentManager'
 import { EndlessModeManager } from '@/core/level/EndlessModeManager'
+import {
+  ProgressionManager,
+  SettlementRewardBundle,
+  SettlementApplicationReport
+} from '@/core/progression/ProgressionManager'
+import { showProgressionGuideQueue } from '@/ui/ProgressionGuideOverlay'
 import { getHeroConfig } from '@/data/heroes'
 import { getBattlefieldMapMeta, BattlefieldLoreMeta } from '@/data/levels'
-import { artifacts, getWeaponsByRarity } from '@/data/equipment'
+import { artifacts } from '@/data/equipment'
 import { getGemName } from '@/data/equipment/gems'
 import { WUXING_PALETTE } from '@/data/mechanics'
 import { GemIconRenderer } from '@/rendering/GemIconRenderer'
@@ -20,25 +25,6 @@ import {
   inkText,
   createInkButton
 } from '@/ui/InkTheme'
-
-/**
- * 结算奖励数据
- */
-interface SettlementReward {
-  gold: number
-  experience: number
-  equipment: { id: string; name: string; rarity: Rarity }[]
-  gems: { wuXing: string; level: number }[]
-  soulStones: { heroId: string; heroName: string; amount: number }[]
-  divineMaterial?: {
-    id: string
-    name: string
-    weaponId?: string
-    weaponName: string
-    heroName: string
-    wuXing?: WuXing
-  }
-}
 
 interface RewardDisplayRow {
   kind: 'gold' | 'equip' | 'gem' | 'soul'
@@ -67,7 +53,8 @@ export default class SettlementScene extends Phaser.Scene {
   private static readonly RIGHT_W = 542 // 590 + 16 + 542 = 1148
 
   private battleResult!: BattleResult
-  private rewards!: SettlementReward
+  private rewards!: SettlementRewardBundle
+  private settlementReport!: SettlementApplicationReport
   private saveManager: SaveManager
   private shanshuiBg: ShanshuiShaderHandle | null = null
 
@@ -92,155 +79,16 @@ export default class SettlementScene extends Phaser.Scene {
         experience: 0
       }
     }
-    this.rewards = this.calculateRewards()
-  }
-
-  private calculateRewards(): SettlementReward {
-    const isEndless = Boolean(
-      this.battleResult.stats?.isEndless || this.battleResult.levelId.includes('endless')
+    this.rewards = ProgressionManager.calculateSettlementRewards(this.battleResult, this.saveManager)
+    this.settlementReport = ProgressionManager.applySettlementResult(
+      this.battleResult,
+      this.rewards,
+      this.saveManager
     )
-    const mapMeta = getBattlefieldMapMeta(this.battleResult.levelId)
-
-    if (isEndless) {
-      const waves = this.battleResult.wavesCompleted || 0
-      const gold = waves * 60 + Math.floor(waves * waves * 1.5)
-      const experience = waves * 35 + Math.floor(waves * waves)
-
-      const endlessRewards: SettlementReward = {
-        gold,
-        experience,
-        equipment: [],
-        gems: [],
-        soulStones: [],
-        divineMaterial: mapMeta
-          ? {
-              id: mapMeta.divineMaterialId,
-              name: mapMeta.divineMaterialName,
-              weaponId: mapMeta.targetArtifactId,
-              weaponName: mapMeta.exclusiveWeaponName,
-              heroName: mapMeta.targetHeroName,
-              wuXing: mapMeta.guardianBossElement
-            }
-          : undefined
-      }
-
-      // 每 5 波获 1 件装备（高波次掉落高阶）
-      const equipCount = Math.floor(waves / 5)
-      for (let i = 0; i < equipCount; i++) {
-        let rarity: Rarity = 'common'
-        const roll = Math.random() + waves * 0.01
-        if (roll > 1.3) rarity = 'legendary'
-        else if (roll > 1.0) rarity = 'epic'
-        else if (roll > 0.6) rarity = 'rare'
-        const pool = this.getEquipmentPool(rarity)
-        if (pool.length > 0) {
-          const eq = pool[Math.floor(Math.random() * pool.length)]
-          endlessRewards.equipment.push(eq)
-        }
-      }
-
-      // 每 4 波获 1 颗宝石（70% 顺天本命五行 / 30% 异行奇石）
-      const gemCount = Math.max(1, Math.floor(waves / 4))
-      const wuXings: WuXing[] = ['metal', 'wood', 'water', 'fire', 'earth']
-      for (let i = 0; i < gemCount; i++) {
-        const useTargetElement = mapMeta && Math.random() < 0.7
-        const gemWuXing = useTargetElement
-          ? mapMeta.guardianBossElement
-          : wuXings[Math.floor(Math.random() * wuXings.length)]
-        let maxLvl = 1
-        if (waves >= 25) maxLvl = 3
-        else if (waves >= 12) maxLvl = 2
-        const gemLevel = Math.min(3, Math.ceil(Math.random() * maxLvl))
-        endlessRewards.gems.push({ wuXing: gemWuXing, level: gemLevel })
-      }
-
-      // 每 5 波获本图对应武将将魂（定向刷取，无废品）
-      const heroStoneCount = Math.max(1, Math.floor(waves / 5))
-      const targetHeroId = mapMeta ? mapMeta.targetHeroId : 'hero_guanyu'
-      const heroConfig = getHeroConfig(targetHeroId)
-      if (heroConfig) {
-        endlessRewards.soulStones.push({
-          heroId: targetHeroId,
-          heroName: heroConfig.name,
-          amount: heroStoneCount
-        })
-      }
-
-      return endlessRewards
-    }
-
-    const baseRewards = this.battleResult.rewards
-
-    const rewards: SettlementReward = {
-      gold: baseRewards.gold || 0,
-      experience: baseRewards.experience || 0,
-      equipment: [],
-      gems: [],
-      soulStones: []
-    }
-
-    // 70% 顺天本命五行 / 30% 异行奇石掉落规则
-    if (this.battleResult.isVictory || Math.random() < 0.5) {
-      const wuXings: WuXing[] = ['metal', 'wood', 'water', 'fire', 'earth']
-      const useTargetElement = mapMeta && Math.random() < 0.7
-      const gemWuXing = useTargetElement
-        ? mapMeta.guardianBossElement
-        : wuXings[Math.floor(Math.random() * wuXings.length)]
-      const gemLevel = this.battleResult.isVictory ? 2 : 1
-      rewards.gems.push({ wuXing: gemWuXing, level: gemLevel })
-    }
-
-    // 通关 15 波战役：100% 必掉本卷镇守统帅对应的【宿命神兵主材】与【专属将魂】
-    if (this.battleResult.isVictory) {
-      if (mapMeta) {
-        rewards.divineMaterial = {
-          id: mapMeta.divineMaterialId,
-          name: mapMeta.divineMaterialName,
-          weaponId: mapMeta.targetArtifactId,
-          weaponName: mapMeta.exclusiveWeaponName,
-          heroName: mapMeta.targetHeroName,
-          wuXing: mapMeta.guardianBossElement
-        }
-        rewards.soulStones.push({
-          heroId: mapMeta.targetHeroId,
-          heroName: mapMeta.targetHeroName,
-          amount: 1
-        })
-      } else {
-        const heroes = ['hero_guanyu', 'hero_huangzhong', 'hero_zhangfei', 'hero_machao', 'hero_zhaoyun']
-        const heroId = heroes[Math.floor(Math.random() * heroes.length)]
-        const heroConfig = getHeroConfig(heroId)
-        if (heroConfig) {
-          rewards.soulStones.push({
-            heroId,
-            heroName: heroConfig.name,
-            amount: 1
-          })
-        }
-      }
-    }
-
-    // 根据剩余生命加成金币
-    const healthBonus = Math.floor(rewards.gold * (this.battleResult.remainingHealth / 20) * 0.5)
-    rewards.gold += healthBonus
-
-    return rewards
-  }
-
-  private getEquipmentPool(rarity: Rarity): { id: string; name: string; rarity: Rarity }[] {
-    return getWeaponsByRarity(rarity).map((w) => ({ id: w.id, name: w.name, rarity: w.rarity }))
-  }
-
-  private isLastLevelOfChapter(): boolean {
-    return this.battleResult.levelId.includes('_level5')
   }
 
   private getNextLevelId(): string | null {
-    if (this.isLastLevelOfChapter()) return null
-    const parts = this.battleResult.levelId.split('_')
-    const chapter = parts[0]
-    const levelNum = parseInt(parts[1].replace('level', ''), 10)
-    return `${chapter}_level${levelNum + 1}`
+    return ProgressionManager.getNextCampaignLevelId(this.battleResult.levelId)
   }
 
   private formatTime(ms: number): string {
@@ -302,11 +150,17 @@ export default class SettlementScene extends Phaser.Scene {
       this.createDefeatTacticsAndLootPanel(rightX, bodyY, SettlementScene.RIGHT_W, bodyH, mapMeta)
     }
 
-    // 4. 自动持久化奖励与进度
-    this.saveRewards()
-
-    // 5. 底部对称主次操作栏
+    // 4. 底部对称主次操作栏（奖励已在 init 通过 ProgressionManager.applySettlementResult 单一权威落盘）
     this.createButtons()
+
+    // 5. 若本局触发首次功能/新虎将/无尽/神兵解锁，延迟 260ms 顺序弹出宋明水墨首次引导
+    if (this.settlementReport?.pendingGuideIds?.length > 0) {
+      this.time.delayedCall(260, () => {
+        if (this.scene.isActive()) {
+          showProgressionGuideQueue(this, this.settlementReport.pendingGuideIds)
+        }
+      })
+    }
   }
 
   /**
@@ -837,14 +691,31 @@ export default class SettlementScene extends Phaser.Scene {
     if (this.rewards.gold > 0) {
       rows.push({
         kind: 'gold',
-        tag: '军饷',
-        name: '军饷铜钱',
-        sub: '用于招募整备与工坊铸炼',
+        tag: this.rewards.firstWinDoubled ? '首胜×2' : '军饷',
+        name: this.rewards.firstWinDoubled ? '军饷铜钱（每日首胜双倍）' : '军饷铜钱',
+        sub: '用于蒲元铸剑工费与军需坊每周补给',
         qty: `×${this.rewards.gold}`,
         accent: 0x8f6b18,
         hex: '#78520e',
         fill: 0xf4ecd8,
         sealChar: '饷'
+      })
+    }
+
+    if (this.rewards.sharedExperience > 0 || this.rewards.refinedIron > 0) {
+      const subParts: string[] = []
+      if (this.rewards.refinedIron > 0) subParts.push(`百炼玄铁 ×${this.rewards.refinedIron}`)
+      if (this.rewards.sharedExperience > 0) subParts.push(`兵法竹简 +${this.rewards.sharedExperience} 经验`)
+      rows.push({
+        kind: 'equip',
+        tag: '军资',
+        name: '百炼玄铁 · 兵法竹简',
+        sub: subParts.join('  ·  '),
+        qty: this.rewards.refinedIron > 0 ? `+${this.rewards.refinedIron}铁` : `+${this.rewards.sharedExperience}简`,
+        accent: 0x2c5929,
+        hex: '#2c5929',
+        fill: 0xeaf0e3,
+        sealChar: '简'
       })
     }
 
@@ -955,11 +826,13 @@ export default class SettlementScene extends Phaser.Scene {
       originY: 0.5
     })
 
-    // 右上朱砂犒赏印
+    // 右上朱砂犒赏印 / 观星首胜双倍标
+    const badgeLabel = this.rewards.firstWinDoubled ? '首胜双倍' : '犒赏'
+    const badgeW = this.rewards.firstWinDoubled ? 68 : 42
     const sG = this.add.graphics()
-    sG.fillStyle(InkColor.cinnabar, 0.95)
-    sG.fillRoundedRect(x + w - 58, y + 14, 42, 20, 4)
-    inkText(this, x + w - 37, y + 24, '犒赏', {
+    sG.fillStyle(this.rewards.firstWinDoubled ? 0x8f6b18 : InkColor.cinnabar, 0.95)
+    sG.fillRoundedRect(x + w - 16 - badgeW, y + 14, badgeW, 20, 4)
+    inkText(this, x + w - 16 - Math.round(badgeW / 2), y + 24, badgeLabel, {
       size: 12,
       color: '#fbf7ee',
       bold: true,
@@ -1020,14 +893,18 @@ export default class SettlementScene extends Phaser.Scene {
       bG.fillStyle(InkColor.cinnabar, 0.95)
       bG.fillRoundedRect(cx + 70, curY + 12, bw, 20, 4)
 
-      inkText(this, cx + 70 + bw + 8, curY + 22, `${dm.name} ×1`, {
+      const dmAmt = dm.amount || 1
+      inkText(this, cx + 70 + bw + 8, curY + 22, `${dm.name} ×${dmAmt}`, {
         size: 14,
         color: InkText.cinnabar,
         bold: true,
         originX: 0,
         originY: 0.5
       })
-      inkText(this, cx + 70, curY + 50, `可定向铸造《${dm.weaponName}》 · ${dm.heroName}本命神兵`, {
+      const unlockNotice = this.settlementReport?.newlyUnlockedHeroName
+        ? `新将【${this.settlementReport.newlyUnlockedHeroName}】已拜入帐下 · 满3主材铸《${dm.weaponName}》`
+        : `集齐 3 枚可铸《${dm.weaponName}》 · ${dm.heroName}本命神兵`
+      inkText(this, cx + 70, curY + 50, unlockNotice, {
         size: 12,
         color: '#383228',
         bold: true,
@@ -1336,72 +1213,8 @@ export default class SettlementScene extends Phaser.Scene {
     })
   }
 
-  private saveRewards(): void {
-    const saveData = this.saveManager.getCurrentSave()
-    if (!saveData) return
-
-    const isVictory = Boolean(this.battleResult.isVictory)
-    const wavesCompleted = this.battleResult.wavesCompleted || 0
-
-    saveData.inventory.gold += this.rewards.gold
-
-    const deployedHeroIds = this.battleResult.deployedHeroIds || []
-    const expPerHero = this.rewards.experience
-    for (const heroId of deployedHeroIds) {
-      const heroData = saveData.heroes.find((h) => h.id === heroId)
-      if (heroData) {
-        heroData.experience += expPerHero
-      }
-    }
-
-    const eqMgr = EquipmentManager.getInstance()
-    for (const equip of this.rewards.equipment) {
-      eqMgr.addEquipment(equip.id)
-    }
-
-    if (this.rewards.divineMaterial) {
-      eqMgr.addDivineMaterial(this.rewards.divineMaterial.id, 1)
-    }
-
-    const minRollPct = EndlessModeManager.getGemMinRollPercentile(wavesCompleted)
-    for (const gem of this.rewards.gems) {
-      eqMgr.addGem(gem.wuXing as WuXing, gem.level, minRollPct)
-    }
-
-    for (const stone of this.rewards.soulStones) {
-      const existing = saveData.inventory.soulStones.find((s) => s.heroId === stone.heroId)
-      if (existing) {
-        existing.amount += stone.amount
-      } else {
-        saveData.inventory.soulStones.push({
-          heroId: stone.heroId,
-          amount: stone.amount
-        })
-      }
-    }
-
-    const stars = this.calculateStars()
-    const levelProgress = saveData.levelProgress.find(
-      (l) => l.levelId === this.battleResult.levelId
-    )
-    if (levelProgress) {
-      levelProgress.isCompleted = levelProgress.isCompleted || isVictory
-      levelProgress.starsAchieved = Math.max(levelProgress.starsAchieved, stars)
-      levelProgress.highestWave = Math.max(levelProgress.highestWave || 0, wavesCompleted)
-    } else {
-      saveData.levelProgress.push({
-        levelId: this.battleResult.levelId,
-        isCompleted: isVictory,
-        starsAchieved: stars,
-        highestWave: wavesCompleted
-      })
-    }
-
-    this.saveManager.saveCurrent()
-  }
-
   /**
-   * 底部对称操作栏（零 Emoji、主次清晰）
+   * 底部对称操作栏（零 Emoji、主次清晰，百战无尽严格于破关卷五后解封）
    */
   private createButtons(): void {
     const width = this.cameras.main.width
@@ -1412,8 +1225,10 @@ export default class SettlementScene extends Phaser.Scene {
     const isEndless = Boolean(
       this.battleResult.stats?.isEndless || targetLevelId.includes('endless')
     )
+    const endlessUnlocked = this.saveManager.isEndlessUnlocked()
     const isConquered =
-      isEndless || this.battleResult.isVictory || (this.battleResult.wavesCompleted || 0) >= 15
+      endlessUnlocked &&
+      (isEndless || this.battleResult.isVictory || (this.battleResult.wavesCompleted || 0) >= 15)
     const resumeWave = Math.max(
       16,
       this.saveManager.getMapHighestWave(targetLevelId),
@@ -1474,13 +1289,17 @@ export default class SettlementScene extends Phaser.Scene {
         }
       })
 
+      const midLabel = endlessUnlocked
+        ? `乘胜无尽（第 ${resumeWave} 波）`
+        : '再刷本卷 · 集主材'
+      const midStartWave = endlessUnlocked ? resumeWave : 1
       createInkButton(
         this,
         Math.round(width / 2),
         buttonY,
         192,
         42,
-        `乘胜无尽（第 ${resumeWave} 波）`,
+        midLabel,
         {
           fill: InkColor.inkStrong,
           hoverFill: InkColor.ink,
@@ -1489,7 +1308,7 @@ export default class SettlementScene extends Phaser.Scene {
           stroke: InkColor.inkStrong,
           onClick: () => {
             SoundFX.stamp(0.35)
-            this.scene.start('BattleScene', { levelId: targetLevelId, startWave: resumeWave })
+            this.scene.start('BattleScene', { levelId: targetLevelId, startWave: midStartWave })
           }
         }
       )

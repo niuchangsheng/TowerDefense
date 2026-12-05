@@ -3,7 +3,7 @@ import { getSkill } from '@/data/skills'
 import { AUGMENT_POOL } from '@/data/augments'
 import { SoundFX } from '@/effects/SoundFX'
 import { Hero, WuXing, WuXingGeneratedBy, GemAffix } from '@/types'
-import { EquipmentManager, EquipmentInstance } from '@/core/equipment/EquipmentManager'
+import { EquipmentManager } from '@/core/equipment/EquipmentManager'
 import { GEM_STAT_LABELS } from '@/data/equipment/gems'
 import { artifacts } from '@/data/equipment'
 import { WUXING_PALETTE } from '@/data/mechanics'
@@ -13,10 +13,16 @@ import {
   getStarAttachmentRate,
   getStarDeploymentCostReduction,
   getHeroConfig,
+  getHeroUnlockCondition,
   STAR_DESTINY_NODES
 } from '@/data/heroes'
 import { DamageCalculator } from '@/core/battle/DamageCalculator'
 import { SaveManager } from '@/core/save/SaveManager'
+import { ProgressionManager } from '@/core/progression/ProgressionManager'
+import {
+  showProgressionGuideIfUnseen,
+  showProgressionGuideQueue
+} from '@/ui/ProgressionGuideOverlay'
 import {
   InkColor,
   InkText,
@@ -168,11 +174,31 @@ export default class HeroListScene extends Phaser.Scene {
       this.scene.start(this.returnScene || 'TitleScene')
     })
 
+    const allHeroes = Array.from(this.heroes.values())
     const targetHero =
       (this.initialHeroId && this.heroes.get(this.initialHeroId)) ||
-      Array.from(this.heroes.values())[0]
+      allHeroes.find((h) => h.isUnlocked) ||
+      allHeroes[0]
     if (targetHero) {
       this.selectHero(targetHero.id)
+    }
+
+    // 首次进入聚贤录时检查是否触发【兵法竹简】或【名将列传可领】水墨引导
+    const saveMgr = SaveManager.getInstance()
+    const guidesToCheck: string[] = []
+    const unlockedCount = allHeroes.filter((h) => h.isUnlocked).length
+    if (saveMgr.getSharedExpPool() > 0 && unlockedCount >= 3) {
+      guidesToCheck.push('guide_shared_exp_pool')
+    }
+    if (allHeroes.some((h) => h.isUnlocked && ProgressionManager.getHeroClaimableBioTrialCount(h.id, saveMgr) > 0)) {
+      guidesToCheck.push('guide_bio_trial_ready')
+    }
+    if (guidesToCheck.length > 0) {
+      this.time.delayedCall(220, () => {
+        if (this.scene.isActive()) {
+          showProgressionGuideQueue(this, guidesToCheck)
+        }
+      })
     }
   }
 
@@ -269,6 +295,30 @@ export default class HeroListScene extends Phaser.Scene {
     )
 
     this.headerContainer.add([sealG, sealText, titleText, subText, decoG])
+
+    // 右上角：通用兵法竹简经验池徽章
+    const sharedPool = SaveManager.getInstance().getSharedExpPool()
+    const poolW = 192
+    const poolX = Math.round(width / 2 - poolW - 26)
+    const poolG = this.add.graphics()
+    poolG.fillStyle(sharedPool > 0 ? 0xeaf0e3 : 0xf2ede0, 0.96)
+    poolG.fillRoundedRect(poolX, -15, poolW, 30, 5)
+    poolG.lineStyle(1.2, sharedPool > 0 ? 0x2c5929 : InkColor.inkFaint, 0.72)
+    poolG.strokeRoundedRect(poolX, -15, poolW, 30, 5)
+    const poolTxt = inkText(
+      this,
+      poolX + Math.round(poolW / 2),
+      0,
+      `兵法竹简 · ${sharedPool} 经验`,
+      {
+        size: 12,
+        color: sharedPool > 0 ? '#2c5929' : '#484236',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      }
+    )
+    this.headerContainer.add([poolG, poolTxt])
   }
 
   private getDialogContext(): HeroDialogContext {
@@ -516,14 +566,34 @@ export default class HeroListScene extends Phaser.Scene {
       })
     )
 
-    // Row 3：仅保留「可操作决策提醒」（可升星 / 空槽待装 / 已武装），杜绝重复状态堆砌
+    // Row 3：未解锁提示破关条件；已解锁提示可操作决策（可升星 / 传记可领魂 / 空槽 / 已武装）
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
     const soulStones = this.getSoulStones(hero.id)
     const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
-    const canUpgrade = hero.star < 5 && soulStones >= required
+    const canUpgrade = hero.isUnlocked && hero.star < 5 && soulStones >= required
+    const claimableBio = hero.isUnlocked
+      ? ProgressionManager.getHeroClaimableBioTrialCount(hero.id)
+      : 0
     const hasEmptyEquip = !heroEquip.weapon || !heroEquip.artifact
 
-    if (canUpgrade) {
+    if (!hero.isUnlocked) {
+      const unlockCond = getHeroUnlockCondition(hero.id)
+      const shortLock = unlockCond
+        ? `封 · 破${unlockCond.scrollTitle.slice(0, 2)}拜入帐下`
+        : '封 · 尚未拜入帐下'
+      const lockTxt = inkText(this, textX + 7, 80, shortLock, {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      const lockW = Math.round(lockTxt.width + 14)
+      const lockG = this.add.graphics()
+      lockG.fillStyle(0xe5dfd0, 0.96)
+      lockG.fillRoundedRect(textX, 70, lockW, 20, 3)
+      card.add([lockG, lockTxt])
+    } else if (canUpgrade) {
       const upTxt = inkText(this, textX + 8, 80, '◆ 可点亮命星', {
         size: 12,
         color: '#fbf7ee',
@@ -536,6 +606,19 @@ export default class HeroListScene extends Phaser.Scene {
       upG.fillStyle(InkColor.cinnabar, 0.96)
       upG.fillRoundedRect(textX, 70, upW, 20, 3)
       card.add([upG, upTxt])
+    } else if (claimableBio > 0) {
+      const bioTxt = inkText(this, textX + 8, 80, `◆ 传记可领魂 (${claimableBio})`, {
+        size: 12,
+        color: '#fbf7ee',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      const bioW = Math.round(bioTxt.width + 16)
+      const bioG = this.add.graphics()
+      bioG.fillStyle(0x8f6b18, 0.96)
+      bioG.fillRoundedRect(textX, 70, bioW, 20, 3)
+      card.add([bioG, bioTxt])
     } else if (hasEmptyEquip) {
       const tipStr = !heroEquip.artifact ? '未佩本命神兵' : '制式兵械槽空'
       const tipTxt = inkText(this, textX + 7, 80, tipStr, {
@@ -679,7 +762,7 @@ export default class HeroListScene extends Phaser.Scene {
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
     const artifactInst = heroEquip.artifact
     const evo = artifactInst
-      ? this.equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId)
+      ? this.equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId, hero.star)
       : null
     const isExclusiveEquipped = Boolean(
       artifactInst &&
@@ -899,6 +982,11 @@ export default class HeroListScene extends Phaser.Scene {
     starHit.on('pointerout', () => drawStarCard(false))
     starHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.22)
+      if (!hero.isUnlocked) {
+        const cond = getHeroUnlockCondition(hero.id)
+        this.showMessage(cond ? `【${hero.name}】${cond.unlockDesc}` : `【${hero.name}】尚未拜入帐下`)
+        return
+      }
       this.showStarDestinyDetailDialog(hero)
     })
     starCard.add(starHit)
@@ -964,6 +1052,11 @@ export default class HeroListScene extends Phaser.Scene {
     realmHit.on('pointerout', () => drawRealmCard(false))
     realmHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.22)
+      if (!hero.isUnlocked) {
+        const cond = getHeroUnlockCondition(hero.id)
+        this.showMessage(cond ? `【${hero.name}】${cond.unlockDesc}` : `【${hero.name}】尚未拜入帐下`)
+        return
+      }
       this.showLevelDetailDialog(hero)
     })
     realmCard.add(realmHit)
@@ -1262,7 +1355,7 @@ export default class HeroListScene extends Phaser.Scene {
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
     const artifact = heroEquip.artifact
     const evo = artifact
-      ? this.equipmentManager.getArtifactEvolutionStage(artifact.instanceId)
+      ? this.equipmentManager.getArtifactEvolutionStage(artifact.instanceId, hero.star)
       : null
     const ctx = this.getDialogContext()
 
@@ -1433,7 +1526,7 @@ export default class HeroListScene extends Phaser.Scene {
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
     const artifactInst = heroEquip.artifact
     const evo = artifactInst
-      ? this.equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId)
+      ? this.equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId, hero.star)
       : null
     const isExclusiveEquipped = Boolean(
       artifactInst &&
@@ -1810,78 +1903,23 @@ export default class HeroListScene extends Phaser.Scene {
     critDamage: number
   } {
     const levelBonus = getLevelStatBonus(hero.level)
-    const gemBonuses = this.equipmentManager.getHeroGemStatBonuses(hero.id)
-    const heroEquipment = this.equipmentManager.getHeroEquipment(hero.id)
+    const eqBonuses = this.equipmentManager.getHeroEquipmentStatBonuses(hero.id, hero.star)
 
-    let flatEquipAtk = 0
-    let flatEquipSpd = 0
-    let flatEquipRng = 0
-    let pctEquipAtk = 0
-    let pctEquipSpd = 0
-    let pctEquipRng = 0
-    let equipCritRate = 0
-    let equipCritDmg = 0
-
-    const accumulateEquip = (inst: EquipmentInstance | null) => {
-      if (!inst) return
-      if (inst.type === 'artifact') {
-        const affixes = this.equipmentManager.ensureArtifactStatAffixes(inst)
-        for (const af of affixes) {
-          if (af.stat === 'attack') pctEquipAtk += af.value
-          else if (af.stat === 'attackSpeed') pctEquipSpd += af.value
-          else if (af.stat === 'attackRange') pctEquipRng += af.value
-          else if (af.stat === 'critRate') equipCritRate += af.value
-          else if (af.stat === 'critDamage') equipCritDmg += af.value
-        }
-        return
-      }
-      const d = this.equipmentManager.getEquipmentDetail(inst.instanceId) as any
-      if (!d) return
-      if (d.bonuses) {
-        flatEquipAtk += d.bonuses.attack || 0
-        flatEquipSpd += d.bonuses.attackSpeed || 0
-        flatEquipRng += d.bonuses.attackRange || 0
-      }
-      if (d.bonus) {
-        pctEquipAtk += d.bonus.attackPercent || 0
-        pctEquipSpd += d.bonus.attackSpeedPercent || 0
-        pctEquipRng += d.bonus.attackRangePercent || 0
-        equipCritRate += d.bonus.critRateBonus || 0
-        equipCritDmg += d.bonus.critDamageBonus || 0
-      }
-    }
-
-    accumulateEquip(heroEquipment.weapon)
-    accumulateEquip(heroEquipment.artifact)
-
-    const equipAtkPct =
-      pctEquipAtk + (hero.baseStats.attack > 0 ? flatEquipAtk / hero.baseStats.attack : 0)
+    const weaponFlatRatio =
+      hero.baseStats.attack > 0 ? eqBonuses.attackFlat / hero.baseStats.attack : 0
     const totalOutAtkBonus = DamageCalculator.clampOutOfBattleBonus(
-      levelBonus + gemBonuses.attackPercent + equipAtkPct
+      levelBonus + eqBonuses.attackPercent + weaponFlatRatio
     )
     const attack = Math.floor(hero.baseStats.attack * (1 + totalOutAtkBonus))
 
-    const equipSpdPct =
-      pctEquipSpd + (hero.baseStats.attackSpeed > 0 ? flatEquipSpd / hero.baseStats.attackSpeed : 0)
-    const totalOutSpdBonus = DamageCalculator.clampOutOfBattleBonus(
-      gemBonuses.attackSpeedPercent + equipSpdPct
-    )
+    const totalOutSpdBonus = DamageCalculator.clampOutOfBattleBonus(eqBonuses.attackSpeedPercent)
     const attackSpeed = Number((hero.baseStats.attackSpeed * (1 + totalOutSpdBonus)).toFixed(2))
 
-    const equipRngPct =
-      pctEquipRng +
-      (hero.baseStats.attackRange > 0
-        ? (flatEquipRng + gemBonuses.attackRangeFlat) / hero.baseStats.attackRange
-        : 0)
-    const totalOutRngBonus = DamageCalculator.clampOutOfBattleBonus(equipRngPct)
-    const attackRange = Math.floor(hero.baseStats.attackRange * (1 + totalOutRngBonus))
-
-    const critRate = Math.min(
-      0.85,
-      (hero.baseStats.critRate ?? 0.1) + gemBonuses.critRateBonus + equipCritRate
+    const attackRange = Math.round(
+      hero.baseStats.attackRange + Math.min(48, eqBonuses.attackRangeFlat)
     )
-    const critDamage =
-      (hero.baseStats.critDamage ?? 0.5) + gemBonuses.critDamageBonus + equipCritDmg
+    const critRate = Math.min(1.0, (hero.baseStats.critRate ?? 0.15) + eqBonuses.critRateBonus)
+    const critDamage = (hero.baseStats.critDamage ?? 0.5) + eqBonuses.critDamageBonus
 
     return { attack, attackSpeed, attackRange, critRate, critDamage }
   }
@@ -1941,6 +1979,22 @@ export default class HeroListScene extends Phaser.Scene {
 
     const node = STAR_DESTINY_NODES.find((n) => n.star === hero?.star)
     this.showMessage(`点亮 ${hero?.star}★【${node?.title || '命星'}】！`)
+
+    // 首次突破 2★/3★/4★/5★ 星阶时，立即弹出对应首次功能解锁水墨引导
+    const starGuideMap: Record<number, string> = {
+      2: 'guide_star2_same_socket',
+      3: 'guide_star3_trait',
+      4: 'guide_star4_gen_socket',
+      5: 'guide_star5_ultimate'
+    }
+    const starGuideId = hero ? starGuideMap[hero.star] : undefined
+    if (starGuideId) {
+      this.time.delayedCall(260, () => {
+        if (this.scene.isActive()) {
+          showProgressionGuideIfUnseen(this, starGuideId)
+        }
+      })
+    }
   }
 
   private showMessage(msg: string): void {

@@ -559,7 +559,7 @@ export class SkillExecutor {
   private playFourTierSkillPresentation(hero: HeroEntity, casterPos: Point, _skillName: string): boolean {
     if (!this.scene || !this.scene.add || !this.scene.tweens) return false
     const heroData = hero.getHeroData()
-    const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name)
+    const resonance = EquipmentManager.getInstance().getHeroResonance(heroData.id, heroData.name, heroData.star)
 
     // Tier 2: 专属神兵八卦起手阵（锚定脚下原点、depth=7 贴地扩散，零缩放漂移零遮挡）
     if (resonance.isExclusive) {
@@ -580,9 +580,9 @@ export class SkillExecutor {
       })
     }
 
-    // Tier 4: 双 Lv.5 终极大招或 5★ 神将（depth=7 无黑底真透明圣兽底层虚影，彻底零遮挡敌军与战局）
+    // Tier 4: 双 Lv.5 终极大招或 5★ 专属本命神将（depth=7 无黑底真透明圣兽底层虚影，彻底零遮挡敌军与战局）
     const isUltimateTier =
-      resonance.hasDualLv5Ultimate || resonance.gemLevel >= 5 || (heroData.star ?? 1) >= 5
+      resonance.hasDualLv5Ultimate || ((heroData.star ?? 1) >= 5 && resonance.isExclusive)
     if (!isUltimateTier) return false
 
     playSacredBeastUltimate(this.scene, heroData.wuXing, {

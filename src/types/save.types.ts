@@ -51,6 +51,27 @@ export interface SaveData {
   // 已领取的名将传记试炼ID列表
   claimedBioTrials?: string[]
 
+  // 名将传记试炼真实战绩进度（trialId -> 累计/最佳达标数值）
+  bioTrialProgress?: Record<string, number>
+
+  // 兵法竹简通用经验池（战斗结算汇入，可由主公自由研习分配给任意已解锁武将）
+  sharedExpPool?: number
+
+  // 已阅览的首次功能解锁引导ID列表（确保每个新功能首次解锁只弹出一次水墨引导）
+  seenGuides?: string[]
+
+  // 观星每日首胜双倍（每日 2 次结算资源双倍）
+  dailyFirstWin?: {
+    dateKey: string
+    remaining: number
+  }
+
+  // 军需坊每周金币限购记录（weekKey 如 '2026-W49'）
+  quartermasterQuota?: {
+    weekKey: string
+    purchased: Record<string, number>
+  }
+
   // 关卡进度（合并记录 15 波破关与百战无尽最高波次）
   levelProgress: {
     levelId: string
@@ -97,12 +118,15 @@ export function createDefaultSaveData(slotId: number = 0): SaveData {
       equipmentInstances: [],
       artifactSockets: {},
       gems: [],
-      gold: 0,
-      spiritDust: 60,
-      refinedIron: 120,
+      gold: 300,
+      spiritDust: 0,
+      refinedIron: 15,
       divineMaterials: {}
     },
     claimedBioTrials: [],
+    bioTrialProgress: {},
+    sharedExpPool: 0,
+    seenGuides: [],
     levelProgress: [],
     chapterProgress: []
   }

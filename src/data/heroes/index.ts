@@ -50,8 +50,8 @@ export const STAR_DESTINY_NODES: StarDestinyNode[] = [
     title: '初露锋芒',
     attachRatePct: 25,
     attachmentRate: 0.25,
-    socketPermission: '可佩戴兵器/本命神兵（激活神兵技能变化），宝石孔位尚未开窍',
-    unlockDesc: '解锁武将【原始主动战法】与基础被动，五虎开局全员无门槛上阵'
+    socketPermission: '可佩戴制式兵械或本命神兵（激活神兵技能变化），宝石孔位尚未开窍',
+    unlockDesc: '解锁武将【原始主动战法】与基础被动，初入战阵即可随军出征'
   },
   {
     star: 2,
@@ -218,12 +218,61 @@ export function getHeroConfig(id: string): HeroConfig | undefined {
 }
 
 /**
- * 创建初始英雄实例（一期五虎上将开局全员解锁，初始皆为 1★ 武道一境）
+ * 开局初始拜入帐下的两位相生虎将（水生木：赵云 + 关羽，开局即可体验 160px 阵脉连线与相生反应）
+ */
+export const STARTER_UNLOCKED_HERO_IDS: readonly string[] = ['hero_zhaoyun', 'hero_guanyu']
+
+/**
+ * 其余三虎的战役破关解锁映射（严格构成「破卷→收虎→以新虎相生克下卷统帅」的 30 天阶梯链路）
+ */
+export interface HeroUnlockCondition {
+  heroId: string
+  levelId: string
+  scrollTitle: string
+  bossName: string
+  guideId: string
+  unlockDesc: string
+}
+
+export const HERO_UNLOCK_CONDITIONS: Record<string, HeroUnlockCondition> = {
+  hero_huangzhong: {
+    heroId: 'hero_huangzhong',
+    levelId: 'chapter1_level1',
+    scrollTitle: '卷一《巨鹿破黄巾》',
+    bossName: '张角',
+    guideId: 'guide_hero_unlock_huangzhong',
+    unlockDesc: '破关卷一《巨鹿破黄巾》击败张角后拜入帐下'
+  },
+  hero_machao: {
+    heroId: 'hero_machao',
+    levelId: 'chapter1_level2',
+    scrollTitle: '卷二《樊城破八门》',
+    bossName: '曹仁',
+    guideId: 'guide_hero_unlock_machao',
+    unlockDesc: '破关卷二《樊城破八门》击败曹仁后拜入帐下'
+  },
+  hero_zhangfei: {
+    heroId: 'hero_zhangfei',
+    levelId: 'chapter1_level3',
+    scrollTitle: '卷三《合淝威逍遥》',
+    bossName: '张辽',
+    guideId: 'guide_hero_unlock_zhangfei',
+    unlockDesc: '破关卷三《合淝威逍遥》击败张辽后拜入帐下'
+  }
+}
+
+export function getHeroUnlockCondition(heroId: string): HeroUnlockCondition | undefined {
+  return HERO_UNLOCK_CONDITIONS[heroId]
+}
+
+/**
+ * 创建初始英雄实例（30天渐进成长：开局解锁水木双虎赵云/关羽，其余三虎随卷一~卷三破关依次拜入帐下）
  */
 export function createDefaultHeroes(): Map<string, Hero> {
   const heroes = new Map<string, Hero>()
 
   for (const config of heroConfigs) {
+    const isStarter = STARTER_UNLOCKED_HERO_IDS.includes(config.id)
     const hero: Hero = {
       ...config,
       level: 1,
@@ -233,7 +282,7 @@ export function createDefaultHeroes(): Map<string, Hero> {
         weapon: null,
         artifact: null
       },
-      isUnlocked: true
+      isUnlocked: isStarter
     }
 
     heroes.set(hero.id, hero)

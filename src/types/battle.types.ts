@@ -56,6 +56,12 @@ export interface BattleResult {
     isEndless: boolean
     isNewRecord?: boolean
     heroStats?: HeroBattleStatEntry[]
+    battleMetrics?: {
+      statusApplications: Record<string, number>
+      reactionTriggers: Record<string, number>
+      longRangeHitsByHero: Record<string, number>
+      aegisBrokenTotal: number
+    }
   }
 }
 

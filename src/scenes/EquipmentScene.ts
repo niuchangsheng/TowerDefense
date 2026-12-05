@@ -44,8 +44,10 @@ import {
   showGemSynthesisPanel,
   showPuyuanForgeDialog,
   showWorkshopGemSocketDialog,
-  showGemCompendiumMatrixDialog
+  showGemCompendiumMatrixDialog,
+  showQuartermasterDialog
 } from '@/ui/equipment'
+import { showProgressionGuideQueue } from '@/ui/ProgressionGuideOverlay'
 
 export interface EquipmentSceneInitData {
   returnScene?: string
@@ -226,6 +228,28 @@ export default class EquipmentScene extends Phaser.Scene {
     } else if (this.pendingOpenSynthesis) {
       this.pendingOpenSynthesis = false
       this.showGemSynthesisPanel()
+    } else {
+      // 检查是否首次具备铸剑/三合一炼石/军需坊条件，弹出对应水墨首次引导
+      const guides: string[] = []
+      if (this.equipmentManager.getTotalDivineMaterialsCount() > 0) {
+        guides.push('guide_forge_artifact')
+      }
+      const canAnySynth = (['metal', 'wood', 'water', 'fire', 'earth'] as WuXing[]).some((wx) =>
+        [1, 2, 3, 4].some((lv) => this.equipmentManager.canSynthesize(wx, lv))
+      )
+      if (canAnySynth) {
+        guides.push('guide_gem_synthesis')
+      }
+      if (SaveManager.getInstance().getGold() >= 450) {
+        guides.push('guide_quartermaster')
+      }
+      if (guides.length > 0) {
+        this.time.delayedCall(220, () => {
+          if (this.scene.isActive()) {
+            showProgressionGuideQueue(this, guides)
+          }
+        })
+      }
     }
   }
 
@@ -452,9 +476,9 @@ export default class EquipmentScene extends Phaser.Scene {
       this.toolbarContainer!.add(btn)
     })
 
-    // ===== 右侧：三大工坊功能钮 =====
-    const forgeLabel = idleWeaponCount > 0 ? `蒲元熔炉 · 可熔${idleWeaponCount}` : '蒲元熔炉'
-    const forgeW = idleWeaponCount > 0 ? 132 : 102
+    // ===== 右侧：四大工坊功能钮（蒲元熔炉 / 军需坊 / 三才升阶 / 灵石鉴） =====
+    const forgeLabel = idleWeaponCount > 0 ? `蒲元熔炉·熔${idleWeaponCount}` : '蒲元熔炉'
+    const forgeW = idleWeaponCount > 0 ? 116 : 94
     const actions: Array<{
       label: string
       w: number
@@ -472,15 +496,22 @@ export default class EquipmentScene extends Phaser.Scene {
         onClick: () => this.showPuyuanForgeDialog()
       },
       {
+        label: '军需坊',
+        w: 76,
+        accent: 0x2c5929,
+        textHex: '#2c5929',
+        onClick: () => this.showQuartermasterDialog()
+      },
+      {
         label: '三才升阶',
-        w: 94,
+        w: 84,
         accent: InkColor.cinnabar,
         textHex: InkText.cinnabar,
         onClick: () => this.showGemSynthesisPanel()
       },
       {
-        label: '灵石鉴 5×5',
-        w: 102,
+        label: '灵石鉴',
+        w: 72,
         accent: 0x295b7a,
         textHex: '#1d4663',
         onClick: () => this.showGemCompendiumMatrixDialog()
@@ -504,14 +535,15 @@ export default class EquipmentScene extends Phaser.Scene {
       rightCursor -= act.w + 8
     })
 
-    // ===== 中间：工坊资材清册 =====
+    // ===== 中间：工坊资材清册（军饷金币 + 百炼玄铁 + 宿命主材 + 五行灵砂） =====
+    const gold = SaveManager.getInstance().getGold()
     const iron = this.equipmentManager.getRefinedIron()
     const matCount = this.equipmentManager.getTotalDivineMaterialsCount()
     const dust = this.equipmentManager.getSpiritDust()
 
     const resLeft = this.detailX
     const resRight = rightCursor - 10
-    const resW = Math.max(240, resRight - resLeft)
+    const resW = Math.max(260, resRight - resLeft)
     const resG = this.add.graphics()
     resG.fillStyle(0xfaf6ec, 0.96)
     resG.fillRoundedRect(resLeft, barY - 16, resW, 32, 5)
@@ -520,9 +552,10 @@ export default class EquipmentScene extends Phaser.Scene {
     this.toolbarContainer.add(resG)
 
     const items = [
-      { dot: 0x454d54, label: `百炼铁 ${iron}`, color: '#1f1b16' },
-      { dot: 0x8f6b18, label: `神材 ${matCount}/5`, color: matCount > 0 ? '#78520e' : '#3d362c' },
-      { dot: 0x295b7a, label: `灵砂 ${dust}`, color: '#1d4663' }
+      { dot: 0xa0782f, label: `金 ${gold}`, color: '#78520e' },
+      { dot: 0x454d54, label: `铁 ${iron}`, color: '#1f1b16' },
+      { dot: 0x9e2a22, label: `材 ${matCount}`, color: matCount > 0 ? InkText.cinnabar : '#484236' },
+      { dot: 0x295b7a, label: `砂 ${dust}`, color: '#1d4663' }
     ]
 
     const cellW = Math.floor(resW / items.length)
@@ -1462,7 +1495,7 @@ export default class EquipmentScene extends Phaser.Scene {
     const resCfg = detail.exclusiveResonance
     const heroId = resCfg?.heroId || detail.exclusiveHeroes?.[1]
     const ownerStar = this.getOwnerHeroStar(heroId)
-    const evo = this.equipmentManager.getArtifactEvolutionStage(equip.instanceId)
+    const evo = this.equipmentManager.getArtifactEvolutionStage(equip.instanceId, ownerStar)
     const { sameGem, generatingGem } = evo
 
     const { h, pad } = this.resetDetailPanelFrame(samePal.color)
@@ -2902,6 +2935,10 @@ export default class EquipmentScene extends Phaser.Scene {
 
   private showPuyuanForgeDialog(): void {
     showPuyuanForgeDialog(this, this.getWorkshopHost())
+  }
+
+  private showQuartermasterDialog(): void {
+    showQuartermasterDialog(this, this.getWorkshopHost())
   }
 
   private showGemCompendiumMatrixDialog(): void {

@@ -52,6 +52,10 @@ export class EquipmentManager {
   private equipmentCounter: number = 0
   private isSuppressingSave: number = 0
   private onChangeCallback?: () => void
+  private goldHooks?: {
+    getGold: () => number
+    spendGold: (amount: number) => boolean
+  }
 
   constructor() {
     this.isSuppressingSave++
@@ -59,6 +63,32 @@ export class EquipmentManager {
       this.initDefaultEquipment()
     } finally {
       this.isSuppressingSave--
+    }
+  }
+
+  /**
+   * 注册金币查询与扣除钩子（由 SaveManager 绑定，确保蒲元铸剑坊等操作真实校验与扣除金币）
+   */
+  public setGoldHooks(hooks?: { getGold: () => number; spendGold: (amount: number) => boolean }): void {
+    this.goldHooks = hooks
+  }
+
+  /**
+   * 检查武将星级是否已打通指定神兵宝石槽位（2★同源槽 / 4★相生槽）
+   */
+  public static canSocketSlotByStar(
+    slotType: 'same' | 'generating',
+    heroStar: number
+  ): { allowed: boolean; requiredStar: number; reason?: string } {
+    const requiredStar = slotType === 'same' ? 2 : 4
+    if (heroStar >= requiredStar) {
+      return { allowed: true, requiredStar }
+    }
+    const slotLabel = slotType === 'same' ? '同源宝石槽' : '相生宝石槽'
+    return {
+      allowed: false,
+      requiredStar,
+      reason: `需武将晋升至 ${requiredStar}★ 方可打通【${slotLabel}】（当前 ${heroStar}★）`
     }
   }
 
@@ -80,86 +110,68 @@ export class EquipmentManager {
   }
 
   /**
-   * 初始化默认装备（五虎上将本命神兵全员齐备 + 通用制式过渡兵器 + 五行灵石）
+   * 初始化 30 天渐进开局装备（初出茅庐：仅佩带 2 把制式过渡兵械，神兵与灵石需随征战铸造收集）
    */
   private initDefaultEquipment(): void {
-    // 1. 通用制式兵器（前期过渡 · 可随时熔炼为【百炼玄铁】）
-    this.addEquipment('weapon_common_1') // 百炼环首刀
-    this.addEquipment('weapon_common_2') // 硬木强弓
-    this.addEquipment('weapon_rare_1')   // 精铁长枪
+    // 初始水木双虎佩带过渡兵械（赵云·精铁长枪，关羽·百炼环首刀），其余神兵/灵石/主材均为 0
+    const ironSpear = this.addEquipment('weapon_rare_1') // 精铁长枪（+12攻, +8%攻速）
+    const ringBlade = this.addEquipment('weapon_common_1') // 百炼环首刀（+5攻）
 
-    // 2. 五虎上将专属本命神兵（一生仅需铸造 1 把）
-    const qinglong = this.addEquipment('artifact_qinglong')   // 关羽·青龙偃月刀(木)
-    const shemao = this.addEquipment('artifact_shemao')       // 张飞·丈八蛇矛(土)
-    const longdan = this.addEquipment('artifact_longdan')     // 赵云·龙胆亮银枪(水)
-    const sherigong = this.addEquipment('artifact_sherigong') // 黄忠·宝雕射日弓(火)
-    const zhanjin = this.addEquipment('artifact_zhanjin')     // 马超·虎头湛金枪(金)
-
-    // 3. 初始五行灵石（包含满级神品供体验双槽三才共鸣与终极大招，以及多颗同级原石供体验三合一主石继承）
-    // 金系灵石（3颗Lv.1供体验三合一合成）
-    this.addGem('metal', 1, 0.5, ['attack', 'critDamage'])
-    this.addGem('metal', 1, 0.1, ['attackRange', 'critRate'])
-    this.addGem('metal', 1, 0.2, ['attackSpeed', 'attack'])
-    this.addGem('metal', 3, 0.4, ['attack', 'critRate'])
-    const gemMetal5 = this.addGem('metal', 5, 0.65, ['attack', 'critDamage']) // 白虎神髓 (金·马超同源)
-    this.addGem('metal', 5, 0.55, ['attackSpeed', 'critRate'])               // 白虎神髓 (金·供赵云相生槽体验)
-
-    // 木系灵石（3颗Lv.1供体验三合一合成）
-    this.addGem('wood', 1, 0.6, ['attack', 'attack'])
-    this.addGem('wood', 1, 0.2, ['attackRange', 'attackSpeed'])
-    this.addGem('wood', 1, 0.1, ['critRate', 'attackRange'])
-    this.addGem('wood', 3, 0.45, ['attack', 'attackRange'])
-    const gemWood5 = this.addGem('wood', 5, 0.75, ['attack', 'critRate'])    // 青龙圣珠 (木·关羽同源)
-    this.addGem('wood', 5, 0.50, ['attack', 'attackRange'])                  // 青龙圣珠 (木·供黄忠相生槽体验)
-
-    // 水系灵石
-    this.addGem('water', 1, 0.3, ['attackSpeed', 'critRate'])
-    this.addGem('water', 2, 0.4, ['attackSpeed', 'attack'])
-    this.addGem('water', 3, 0.5, ['attackSpeed', 'critDamage'])
-    const gemWater5 = this.addGem('water', 5, 0.70, ['attackSpeed', 'critRate']) // 玄武神珠 (水·赵云同源)
-    const gemWater5Gen = this.addGem('water', 5, 0.60, ['attack', 'attackSpeed']) // 玄武神珠 (水·关羽相生水生木)
-
-    // 火系灵石
-    this.addGem('fire', 1, 0.35, ['attack', 'critDamage'])
-    this.addGem('fire', 2, 0.45, ['attack', 'attackRange'])
-    this.addGem('fire', 3, 0.50, ['critRate', 'critDamage'])
-    const gemFire5 = this.addGem('fire', 5, 0.70, ['attack', 'critDamage'])  // 朱雀神髓 (火·黄忠同源)
-    this.addGem('fire', 5, 0.55, ['attack', 'critRate'])                     // 朱雀神髓 (火·供张飞相生槽体验)
-
-    // 土系灵石
-    this.addGem('earth', 1, 0.3, ['attack', 'critDamage'])
-    this.addGem('earth', 2, 0.4, ['critRate', 'critDamage'])
-    this.addGem('earth', 3, 0.5, ['attack', 'critDamage'])
-    const gemEarth5 = this.addGem('earth', 5, 0.68, ['attack', 'critDamage']) // 麒麟圣玉 (土·张飞同源)
-    this.addGem('earth', 5, 0.52, ['attack', 'critRate'])                     // 麒麟圣玉 (土·供马超相生槽体验)
-
-    // 5. 预装五虎上将本命神兵：
-    // (1) 关羽：青龙偃月刀 + 同源槽 Lv.5【青龙圣珠(木)】+ 相生槽 Lv.5【玄武神珠(水)】（开局直接呈现第⑥阶双Lv.5终极大招觉醒状态！）
-    if (qinglong && gemWood5 && gemWater5Gen) {
-      this.socketGemToArtifact(qinglong.instanceId, gemWater5Gen.id)
-      this.socketGemToArtifact(qinglong.instanceId, gemWood5.id)
-      this.equipToHero(qinglong.instanceId, 'hero_guanyu', '关羽')
+    if (ironSpear) {
+      this.equipToHero(ironSpear.instanceId, 'hero_zhaoyun', '赵云')
     }
-    // (2) 张飞：丈八蛇矛 + 同源槽 Lv.5【麒麟圣玉(土)】
-    if (shemao && gemEarth5) {
-      this.socketGemToArtifact(shemao.instanceId, gemEarth5.id)
-      this.equipToHero(shemao.instanceId, 'hero_zhangfei', '张飞')
+    if (ringBlade) {
+      this.equipToHero(ringBlade.instanceId, 'hero_guanyu', '关羽')
     }
-    // (3) 赵云：龙胆亮银枪 + 同源槽 Lv.5【玄武神珠(水)】
-    if (longdan && gemWater5) {
-      this.socketGemToArtifact(longdan.instanceId, gemWater5.id)
-      this.equipToHero(longdan.instanceId, 'hero_zhaoyun', '赵云')
+  }
+
+  /**
+   * 可选开发/演示用全满配预设（仅限调试或专项测试显式调用，绝不作为新存档默认状态）
+   */
+  public loadDevShowcasePreset(): void {
+    this.isSuppressingSave++
+    try {
+      this.reset()
+      const qinglong = this.addEquipment('artifact_qinglong')
+      const shemao = this.addEquipment('artifact_shemao')
+      const longdan = this.addEquipment('artifact_longdan')
+      const sherigong = this.addEquipment('artifact_sherigong')
+      const zhanjin = this.addEquipment('artifact_zhanjin')
+
+      const gemWood5 = this.addGem('wood', 5, 0.75, ['attack', 'critRate'])
+      const gemWater5Gen = this.addGem('water', 5, 0.60, ['attack', 'attackSpeed'])
+      const gemEarth5 = this.addGem('earth', 5, 0.68, ['attack', 'critDamage'])
+      const gemWater5 = this.addGem('water', 5, 0.70, ['attackSpeed', 'critRate'])
+      const gemFire5 = this.addGem('fire', 5, 0.70, ['attack', 'critDamage'])
+      const gemMetal5 = this.addGem('metal', 5, 0.65, ['attack', 'critDamage'])
+
+      if (qinglong && gemWood5 && gemWater5Gen) {
+        this.socketGemToArtifact(qinglong.instanceId, gemWater5Gen.id, 'generating')
+        this.socketGemToArtifact(qinglong.instanceId, gemWood5.id, 'same')
+        this.equipToHero(qinglong.instanceId, 'hero_guanyu', '关羽')
+      }
+      if (shemao && gemEarth5) {
+        this.socketGemToArtifact(shemao.instanceId, gemEarth5.id, 'same')
+        this.equipToHero(shemao.instanceId, 'hero_zhangfei', '张飞')
+      }
+      if (longdan && gemWater5) {
+        this.socketGemToArtifact(longdan.instanceId, gemWater5.id, 'same')
+        this.equipToHero(longdan.instanceId, 'hero_zhaoyun', '赵云')
+      }
+      if (sherigong && gemFire5) {
+        this.socketGemToArtifact(sherigong.instanceId, gemFire5.id, 'same')
+        this.equipToHero(sherigong.instanceId, 'hero_huangzhong', '黄忠')
+      }
+      if (zhanjin && gemMetal5) {
+        this.socketGemToArtifact(zhanjin.instanceId, gemMetal5.id, 'same')
+        this.equipToHero(zhanjin.instanceId, 'hero_machao', '马超')
+      }
+      this.spiritDust = 200
+      this.refinedIron = 120
+    } finally {
+      this.isSuppressingSave--
     }
-    // (4) 黄忠：宝雕射日弓 + 同源槽 Lv.5【朱雀神髓(火)】
-    if (sherigong && gemFire5) {
-      this.socketGemToArtifact(sherigong.instanceId, gemFire5.id)
-      this.equipToHero(sherigong.instanceId, 'hero_huangzhong', '黄忠')
-    }
-    // (5) 马超：虎头湛金枪 + 同源槽 Lv.5【白虎神髓(金)】
-    if (zhanjin && gemMetal5) {
-      this.socketGemToArtifact(zhanjin.instanceId, gemMetal5.id)
-      this.equipToHero(zhanjin.instanceId, 'hero_machao', '马超')
-    }
+    this.notifyStateChanged()
   }
 
   /**
@@ -383,8 +395,9 @@ export class EquipmentManager {
 
   /**
    * 获取武将当前装备的神器五行相生与专属器灵共鸣状态
+   * @param heroStar 若传入武将当前星级，则严格执行 2★同源槽 / 4★相生槽 / 5★双Lv.5终极大招星级门禁
    */
-  getHeroResonance(heroId: string, heroName?: string): HeroResonanceInfo {
+  getHeroResonance(heroId: string, heroName?: string, heroStar?: number): HeroResonanceInfo {
     const equip = this.getHeroEquipment(heroId)
     if (!equip.artifact) {
       return {
@@ -418,11 +431,20 @@ export class EquipmentManager {
     }
 
     const gem = resolveGem(artifact.gemSocket?.currentGem)
-    const sameGem = resolveGem(artifact.gemSocket?.sameGem) || (gem && gem.wuXing === artifact.gemSocket?.requiredWuXing ? gem : null)
-    const generatingGem = resolveGem(artifact.gemSocket?.generatingGem) || (gem && WuXingGenerate[gem.wuXing] === artifact.gemSocket?.requiredWuXing ? gem : null)
+    const rawSameGem = resolveGem(artifact.gemSocket?.sameGem) || (gem && gem.wuXing === artifact.gemSocket?.requiredWuXing ? gem : null)
+    const rawGenGem = resolveGem(artifact.gemSocket?.generatingGem) || (gem && WuXingGenerate[gem.wuXing] === artifact.gemSocket?.requiredWuXing ? gem : null)
+
+    const sameAllowed = heroStar === undefined ? true : heroStar >= 2
+    const genAllowed = heroStar === undefined ? true : heroStar >= 4
+    const ultStarAllowed = heroStar === undefined ? true : heroStar >= 5
+
+    const sameGem = sameAllowed ? rawSameGem : null
+    const generatingGem = genAllowed ? rawGenGem : null
 
     let resonanceType: ResonanceType = 'none'
-    const activeGem = gem || sameGem || generatingGem
+    const activeGem = (gem && (gem.id === sameGem?.id || gem.id === generatingGem?.id))
+      ? gem
+      : (sameGem || generatingGem)
     if (activeGem && artifact.gemSocket?.requiredWuXing) {
       const baseWuXing = artifact.gemSocket.requiredWuXing
       if (activeGem.wuXing === baseWuXing) {
@@ -437,7 +459,8 @@ export class EquipmentManager {
     const hasResonance = isExclusive && (resonanceType !== 'none' || !!sameGem || !!generatingGem)
     const sameGemLevel = sameGem ? sameGem.level : 0
     const generatingGemLevel = generatingGem ? generatingGem.level : 0
-    const hasDualLv5Ultimate = isExclusive && sameGemLevel === 5 && generatingGemLevel === 5
+    const hasDualLv5Ultimate =
+      isExclusive && ultStarAllowed && sameGemLevel === 5 && generatingGemLevel === 5
 
     return {
       isExclusive,
@@ -498,7 +521,7 @@ export class EquipmentManager {
   /**
    * 获取神兵 6 阶进化状态（严格对齐设计文档 §4.4《神兵系统与武将技能变化规则》）
    */
-  public getArtifactEvolutionStage(artifactInstanceId: string): {
+  public getArtifactEvolutionStage(artifactInstanceId: string, heroStar?: number): {
     stageIndex: 1 | 2 | 3 | 4 | 5 | 6
     stageBadge: string
     stageTitle: string
@@ -526,10 +549,14 @@ export class EquipmentManager {
     )
     const isNonOwnerEquipped = !!(isEquipped && !isExclusiveOwnerEquipped)
 
-    const hasSameEffect = isExclusiveOwnerEquipped && !!sameGem
-    const hasGeneratingEffect = isExclusiveOwnerEquipped && !!generatingGem
+    const sameStarOk = heroStar === undefined ? true : heroStar >= 2
+    const genStarOk = heroStar === undefined ? true : heroStar >= 4
+    const ultStarOk = heroStar === undefined ? true : heroStar >= 5
+
+    const hasSameEffect = isExclusiveOwnerEquipped && sameStarOk && !!sameGem
+    const hasGeneratingEffect = isExclusiveOwnerEquipped && genStarOk && !!generatingGem
     const hasDualLv5Ultimate =
-      isExclusiveOwnerEquipped && sameGem?.level === 5 && generatingGem?.level === 5
+      isExclusiveOwnerEquipped && ultStarOk && sameGem?.level === 5 && generatingGem?.level === 5
 
     if (!isEquipped) {
       return {
@@ -636,7 +663,7 @@ export class EquipmentManager {
   /**
    * 计算武将所佩戴神器镶嵌宝石提供的五大基础属性增益
    */
-  getHeroGemStatBonuses(heroId: string): {
+  getHeroGemStatBonuses(heroId: string, heroStar?: number): {
     attackPercent: number
     attackRangeFlat: number
     attackRangePercent: number
@@ -656,10 +683,20 @@ export class EquipmentManager {
     if (!equip.artifact) return bonuses
 
     const { sameGem, generatingGem, currentGem } = this.getArtifactSocketedGems(equip.artifact.instanceId)
+    const sameAllowed = heroStar === undefined ? true : heroStar >= 2
+    const genAllowed = heroStar === undefined ? true : heroStar >= 4
+
     const activeGems = new Map<string, Gem>()
-    if (sameGem) activeGems.set(sameGem.id, sameGem)
-    if (generatingGem) activeGems.set(generatingGem.id, generatingGem)
-    if (currentGem) activeGems.set(currentGem.id, currentGem)
+    if (sameGem && sameAllowed) activeGems.set(sameGem.id, sameGem)
+    if (generatingGem && genAllowed) activeGems.set(generatingGem.id, generatingGem)
+    if (currentGem && activeGems.size === 0 && (sameAllowed || genAllowed)) {
+      if (
+        (sameGem && currentGem.id === sameGem.id && sameAllowed) ||
+        (generatingGem && currentGem.id === generatingGem.id && genAllowed)
+      ) {
+        activeGems.set(currentGem.id, currentGem)
+      }
+    }
 
     for (const gem of activeGems.values()) {
       if (!gem.affixes) continue
@@ -691,6 +728,80 @@ export class EquipmentManager {
     }
 
     return bonuses
+  }
+
+  /**
+   * 统一计算武将全套装备（通用制式兵械 + 专属神兵 5 条洗练词条 + 已解锁槽位灵石）提供的五维属性增益
+   * 战斗引擎（HeroEntity）与名将录面板共享此唯一口径，彻底消除通用兵械与神兵洗练“白板无效”缺陷
+   */
+  getHeroEquipmentStatBonuses(heroId: string, heroStar?: number): {
+    attackFlat: number
+    attackPercent: number
+    attackRangeFlat: number
+    attackRangePercent: number
+    attackSpeedPercent: number
+    critRateBonus: number
+    critDamageBonus: number
+  } {
+    const gemBonuses = this.getHeroGemStatBonuses(heroId, heroStar)
+    const totals = {
+      attackFlat: 0,
+      attackPercent: gemBonuses.attackPercent,
+      attackRangeFlat: gemBonuses.attackRangeFlat,
+      attackRangePercent: gemBonuses.attackRangePercent,
+      attackSpeedPercent: gemBonuses.attackSpeedPercent,
+      critRateBonus: gemBonuses.critRateBonus,
+      critDamageBonus: gemBonuses.critDamageBonus
+    }
+
+    const equip = this.getHeroEquipment(heroId)
+
+    // 1. 通用制式兵械基础面板加成（前期过渡主力增益）
+    if (equip.weapon) {
+      const weaponDetail = getWeapon(equip.weapon.equipmentId)
+      if (weaponDetail?.bonuses) {
+        if (weaponDetail.bonuses.attack) {
+          totals.attackFlat += weaponDetail.bonuses.attack
+        }
+        if (weaponDetail.bonuses.attackSpeed) {
+          totals.attackSpeedPercent += weaponDetail.bonuses.attackSpeed
+        }
+        if (weaponDetail.bonuses.attackRange) {
+          totals.attackRangeFlat += weaponDetail.bonuses.attackRange
+        }
+      }
+    }
+
+    // 2. 神兵 5 条基础属性词条（可消耗百炼玄铁洗练，铸成即生效）
+    if (equip.artifact) {
+      const affixes = this.ensureArtifactStatAffixes(equip.artifact)
+      for (const affix of affixes) {
+        switch (affix.stat) {
+          case 'attack':
+            totals.attackPercent += affix.value
+            break
+          case 'attackSpeed':
+            totals.attackSpeedPercent += affix.value
+            break
+          case 'attackRange':
+            if (affix.isPercentage) {
+              totals.attackRangePercent += affix.value
+              totals.attackRangeFlat += Math.round(160 * affix.value)
+            } else {
+              totals.attackRangeFlat += affix.value
+            }
+            break
+          case 'critRate':
+            totals.critRateBonus += affix.value
+            break
+          case 'critDamage':
+            totals.critDamageBonus += affix.value
+            break
+        }
+      }
+    }
+
+    return totals
   }
 
   /**
@@ -922,11 +1033,13 @@ export class EquipmentManager {
 
   /**
    * 镶嵌宝石到神器（支持指定 2★ 同源槽 'same' 或 4★ 相生槽 'generating'，自动从旧神器卸下避免分身）
+   * @param heroStar 可选：若传入佩戴武将星级，则严格执行 2★同源槽 / 4★相生槽 星级门禁
    */
   socketGemToArtifact(
     artifactInstanceId: string,
     gemId: string,
-    targetSlot?: 'same' | 'generating'
+    targetSlot?: 'same' | 'generating',
+    heroStar?: number
   ): boolean {
     const artifactInstance = this.ownedEquipment.get(artifactInstanceId)
     const gem = this.ownedGems.get(gemId)
@@ -956,6 +1069,18 @@ export class EquipmentManager {
     if (!allowed.includes(gem.wuXing)) {
       console.warn(`宝石五行不匹配: 神器需[${allowed.map(w => WuXingNames[w]).join('/')}]系宝石, 当前为[${WuXingNames[gem.wuXing]}]`)
       return false
+    }
+
+    const resolvedSlot: 'same' | 'generating' =
+      targetSlot || (isSameWuXing ? 'same' : 'generating')
+
+    // 若传入武将星级，强制执行 2★同源槽 / 4★相生槽 门禁
+    if (typeof heroStar === 'number') {
+      const gate = EquipmentManager.canSocketSlotByStar(resolvedSlot, heroStar)
+      if (!gate.allowed) {
+        console.warn(gate.reason)
+        return false
+      }
     }
 
     // 若该宝石此前镶嵌在其他神器槽位上，先将其从旧位置卸下（保证同一颗宝石实例唯一镶嵌）
@@ -1033,23 +1158,18 @@ export class EquipmentManager {
   }
 
   // =========================================================
-  // 蒲元铸剑坊（神兵宿命主材 + 百炼玄铁 + 100% 定向锻造 · 一生仅需铸造 1 把）
+  // 蒲元铸剑坊（神兵宿命主材 ×3 + 百炼玄铁 ×60 + 金币 ×800 定向锻造 · 一生仅需铸造 1 把）
   // =========================================================
 
-  private divineMaterials: Map<string, number> = new Map([
-    ['mat_wood_zhangjiao', 1],
-    ['mat_metal_caoren', 1],
-    ['mat_water_zhangliao', 1],
-    ['mat_earth_dongzhuo', 1],
-    ['mat_fire_lvbu', 1]
-  ])
+  private divineMaterials: Map<string, number> = new Map()
 
-  private spiritDust: number = 200
-  private refinedIron: number = 120
+  private spiritDust: number = 0
+  private refinedIron: number = 15
 
   public static readonly DIVINE_FORGE_RECIPES: ReadonlyArray<{
     materialId: string
     materialName: string
+    materialCost: number
     mapTitle: string
     bossName: string
     artifactId: string
@@ -1063,6 +1183,7 @@ export class EquipmentManager {
     {
       materialId: 'mat_wood_zhangjiao',
       materialName: '太平青木髓',
+      materialCost: 3,
       mapTitle: '卷一《巨鹿破黄巾》',
       bossName: '张角（木·梅雨瘴林）',
       artifactId: 'artifact_qinglong',
@@ -1071,11 +1192,12 @@ export class EquipmentManager {
       heroName: '关羽',
       wuXing: 'wood',
       goldCost: 800,
-      ironCost: 20
+      ironCost: 60
     },
     {
       materialId: 'mat_metal_caoren',
       materialName: '八门庚金铁',
+      materialCost: 3,
       mapTitle: '卷二《樊城破八门》',
       bossName: '曹仁（金·朔风凛冽）',
       artifactId: 'artifact_zhanjin',
@@ -1084,11 +1206,12 @@ export class EquipmentManager {
       heroName: '马超',
       wuXing: 'metal',
       goldCost: 800,
-      ironCost: 20
+      ironCost: 60
     },
     {
       materialId: 'mat_water_zhangliao',
       materialName: '逍遥寒泉玉',
+      materialCost: 3,
       mapTitle: '卷三《合淝威逍遥》',
       bossName: '张辽（水·寒潮暴雪）',
       artifactId: 'artifact_longdan',
@@ -1097,11 +1220,12 @@ export class EquipmentManager {
       heroName: '赵云',
       wuXing: 'water',
       goldCost: 800,
-      ironCost: 20
+      ironCost: 60
     },
     {
       materialId: 'mat_earth_dongzhuo',
       materialName: '西凉镇岳铜',
+      materialCost: 3,
       mapTitle: '卷四《焚城讨董卓》',
       bossName: '董卓（土·黄沙漫天）',
       artifactId: 'artifact_shemao',
@@ -1110,11 +1234,12 @@ export class EquipmentManager {
       heroName: '张飞',
       wuXing: 'earth',
       goldCost: 800,
-      ironCost: 20
+      ironCost: 60
     },
     {
       materialId: 'mat_fire_lvbu',
       materialName: '赤兔焚天晶',
+      materialCost: 3,
       mapTitle: '卷五《虎牢战温侯》',
       bossName: '吕布（火·赤地焚风）',
       artifactId: 'artifact_sherigong',
@@ -1123,7 +1248,7 @@ export class EquipmentManager {
       heroName: '黄忠',
       wuXing: 'fire',
       goldCost: 800,
-      ironCost: 20
+      ironCost: 60
     }
   ]
 
@@ -1227,9 +1352,12 @@ export class EquipmentManager {
   }
 
   /**
-   * 蒲元铸剑坊：消耗 1 个统帅宿命主材 + 百炼玄铁，100% 定向锻造对应五虎本命神兵（一生仅需铸造 1 把）
+   * 蒲元铸剑坊：消耗 3 个统帅宿命主材 + 60 百炼玄铁 + 800 金币，100% 定向锻造对应五虎本命神兵（一生仅需铸造 1 把）
    */
-  public forgeExclusiveArtifact(materialId: string): {
+  public forgeExclusiveArtifact(
+    materialId: string,
+    goldOverride?: { getGold: () => number; spendGold: (amount: number) => boolean }
+  ): {
     success: boolean
     alreadyOwned?: boolean
     instance?: EquipmentInstance
@@ -1247,23 +1375,44 @@ export class EquipmentManager {
       }
     }
     const count = this.getDivineMaterialCount(materialId)
-    if (count < 1) {
+    const matCost = recipe.materialCost || 3
+    if (count < matCost) {
       return {
         success: false,
-        message: `缺少宿命主材【${recipe.materialName}】（击败【${recipe.bossName}】必掉）`
+        message: `宿命主材【${recipe.materialName}】不足（需 ${matCost}，当前 ${count}，击败【${recipe.bossName}】必掉）`
       }
     }
     if (this.refinedIron < recipe.ironCost) {
       return {
         success: false,
-        message: `【百炼玄铁】不足（需 ${recipe.ironCost}，当前 ${this.refinedIron}，可熔炼过渡兵械获取）`
+        message: `【百炼玄铁】不足（需 ${recipe.ironCost}，当前 ${this.refinedIron}，可熔炼过渡兵械或在军需坊兑换）`
+      }
+    }
+
+    const activeGoldHooks = goldOverride || this.goldHooks
+    if (activeGoldHooks && recipe.goldCost > 0) {
+      const curGold = activeGoldHooks.getGold()
+      if (curGold < recipe.goldCost) {
+        return {
+          success: false,
+          message: `【军饷金币】不足（铸造工费需 ${recipe.goldCost} 金，当前 ${curGold} 金）`
+        }
       }
     }
 
     this.isSuppressingSave++
     let inst: EquipmentInstance | null = null
     try {
-      this.divineMaterials.set(materialId, count - 1)
+      if (activeGoldHooks && recipe.goldCost > 0) {
+        const spent = activeGoldHooks.spendGold(recipe.goldCost)
+        if (!spent) {
+          return {
+            success: false,
+            message: `【军饷金币】扣除失败（需 ${recipe.goldCost} 金）`
+          }
+        }
+      }
+      this.divineMaterials.set(materialId, count - matCost)
       this.refinedIron -= recipe.ironCost
       inst = this.addEquipment(recipe.artifactId)
       if (inst) {
@@ -1277,7 +1426,7 @@ export class EquipmentManager {
       return {
         success: true,
         instance: inst,
-        message: `蒲元神工！成功铸造《${recipe.artifactName}》并认主【${recipe.heroName}】！`
+        message: `蒲元神工！消耗主材×${matCost}、玄铁×${recipe.ironCost}、${recipe.goldCost}金，铸成《${recipe.artifactName}》并认主【${recipe.heroName}】！`
       }
     }
     return { success: false, message: '铸造失败' }
@@ -1596,7 +1745,7 @@ export class EquipmentManager {
         this.equipmentCounter = Math.max(this.equipmentCounter, maxCounter)
       }
 
-      if (inventory.gems && inventory.gems.length > 0) {
+      if (Array.isArray(inventory.gems)) {
         this.ownedGems.clear()
         for (const g of inventory.gems) {
           const restoredGem: Gem = {
@@ -1656,15 +1805,9 @@ export class EquipmentManager {
       this.ownedEquipment.clear()
       this.ownedGems.clear()
       this.equipmentCounter = 0
-      this.spiritDust = 200
-      this.refinedIron = 120
-      this.divineMaterials = new Map([
-        ['mat_wood_zhangjiao', 1],
-        ['mat_metal_caoren', 1],
-        ['mat_water_zhangliao', 1],
-        ['mat_earth_dongzhuo', 1],
-        ['mat_fire_lvbu', 1]
-      ])
+      this.spiritDust = 0
+      this.refinedIron = 15
+      this.divineMaterials = new Map()
       this.initDefaultEquipment()
     } finally {
       this.isSuppressingSave--

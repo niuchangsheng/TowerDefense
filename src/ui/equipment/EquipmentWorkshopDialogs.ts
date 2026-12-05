@@ -1,5 +1,8 @@
 import Phaser from 'phaser'
 import { EquipmentManager, EquipmentInstance } from '@/core/equipment/EquipmentManager'
+import { SaveManager } from '@/core/save/SaveManager'
+import { ProgressionManager, QUARTERMASTER_CATALOG } from '@/core/progression/ProgressionManager'
+import { showProgressionGuideIfUnseen } from '@/ui/ProgressionGuideOverlay'
 import {
   getGemName,
   getAffixPercentile,
@@ -1745,11 +1748,14 @@ export function showPuyuanForgeDialog(
       const rowH = 78
       const rowGap = 9
 
+      const goldCount = SaveManager.getInstance().getGold()
       recipes.forEach((r, idx) => {
         const ry = bodyTop + idx * (rowH + rowGap)
         const isOwned = host.equipmentManager.hasOwnedEquipmentId(r.artifactId)
         const matCount = host.equipmentManager.getDivineMaterialCount(r.materialId)
-        const canForge = !isOwned && matCount >= 1 && ironCount >= r.ironCost
+        const matCost = r.materialCost || 3
+        const canForge =
+          !isOwned && matCount >= matCost && ironCount >= r.ironCost && goldCount >= r.goldCost
         const isSel = selectedArtifactId === r.artifactId
         const pal = WUXING_PALETTE[r.wuXing]
         const artCfg = artifacts.find((a) => a.id === r.artifactId)
@@ -1796,7 +1802,7 @@ export function showPuyuanForgeDialog(
           })
         )
 
-        const stLbl = isOwned ? '✓ 已铸成' : canForge ? '◆ 可铸造' : `主材 ${matCount}/1`
+        const stLbl = isOwned ? '✓ 已铸成' : canForge ? '◆ 可铸造' : `主材 ${matCount}/${matCost}`
         const stCol = isOwned ? '#2c5929' : canForge ? InkText.cinnabar : '#484236'
         const stFill = isOwned ? 0xeaf0e3 : canForge ? 0xf6ece8 : 0xf1ece0
         const sG = scene.add.graphics()
@@ -1832,9 +1838,12 @@ export function showPuyuanForgeDialog(
       const pal = WUXING_PALETTE[r.wuXing]
       const isOwned = host.equipmentManager.hasOwnedEquipmentId(r.artifactId)
       const matCount = host.equipmentManager.getDivineMaterialCount(r.materialId)
-      const hasMat = matCount >= 1
+      const matCost = r.materialCost || 3
+      const curGold = SaveManager.getInstance().getGold()
+      const hasMat = matCount >= matCost
       const hasIron = ironCount >= r.ironCost
-      const canForge = !isOwned && hasMat && hasIron
+      const hasGold = curGold >= r.goldCost
+      const canForge = !isOwned && hasMat && hasIron && hasGold
       const bossClean = r.bossName.replace(/\s*\([^)]*\)/g, '').trim()
 
       // 上区：深宣铸剑祭坛（h = 170）
@@ -1903,25 +1912,31 @@ export function showPuyuanForgeDialog(
         )
       )
 
-      // 2 座锻材基座（宿命主材 + 百炼玄铁）
-      const pedW = 190
+      // 3 座锻材基座（宿命主材 ×3 + 百炼玄铁 ×60 + 军饷金币 ×800）
+      const pedW = 126
       const pedH = 68
       const pedY = bodyTop + 80
       ;[
         {
-          title: '宿命主材（必掉）',
-          val: r.materialName,
-          qty: `${matCount} / 1`,
+          title: '宿命主材',
+          val: r.materialName.slice(0, 5),
+          qty: `${matCount}/${matCost}`,
           ok: isOwned || hasMat
         },
         {
-          title: '百炼玄铁（熔兵得）',
-          val: `消耗 ${r.ironCost} 玄铁`,
+          title: '百炼玄铁',
+          val: `需 ${r.ironCost} 铁`,
           qty: `存 ${ironCount}`,
           ok: isOwned || hasIron
+        },
+        {
+          title: '铸剑工费',
+          val: `需 ${r.goldCost} 金`,
+          qty: `存 ${curGold}`,
+          ok: isOwned || hasGold
         }
       ].forEach((ped, idx) => {
-        const px = infoL + idx * (pedW + 10)
+        const px = infoL + idx * (pedW + 6)
         const pg = scene.add.graphics()
         pg.fillStyle(ped.ok ? 0x1e2c1d : 0x2c201b, 0.96)
         pg.fillRoundedRect(px, pedY, pedW, pedH, 5)
@@ -2117,7 +2132,7 @@ export function showPuyuanForgeDialog(
             ctaY,
             rw,
             38,
-            `◆ 消耗【${r.materialName}】与 ${r.ironCost} 玄铁 · 开炉铸成《${r.artifactName}》 ◆`,
+            `◆ 消耗主材×${matCost} · ${r.ironCost}玄铁 · ${r.goldCost}金 · 铸成《${r.artifactName}》 ◆`,
             {
               fill: InkColor.cinnabar,
               hoverFill: 0xb2362e,
@@ -2173,8 +2188,10 @@ export function showPuyuanForgeDialog(
             Math.round(rx + rw / 2),
             ctaY,
             !hasMat
-              ? `尚未取得宿命主材【${r.materialName}】 · 击败第 15 波统帅【${bossClean}】必掉`
-              : `百炼玄铁不足（需 ${r.ironCost} · 存 ${ironCount}），可熔炼闲置兵械获取`,
+              ? `宿命主材不足（${matCount}/${matCost}） · 击败第 15 波统帅【${bossClean}】必掉（首通×2）`
+              : !hasIron
+                ? `百炼玄铁不足（需 ${r.ironCost} · 存 ${ironCount}），可熔炼兵械或在军需坊兑换`
+                : `军饷金币不足（铸剑工费需 ${r.goldCost} 金 · 存 ${curGold} 金）`,
             { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
           )
         )
@@ -2744,10 +2761,19 @@ export function showWorkshopGemSocketDialog(
               fontSize: 12,
               stroke: InkColor.cinnabar,
               onClick: () => {
+                const detailArt = host.equipmentManager.getEquipmentDetail(artifact.instanceId) as any
+                const ownerHeroId =
+                  artifact.equippedHeroId ||
+                  detailArt?.exclusiveResonance?.heroId ||
+                  detailArt?.exclusiveHeroes?.[1]
+                const heroStar = ownerHeroId
+                  ? SaveManager.getInstance().getHeroStar(ownerHeroId)
+                  : undefined
                 const ok = host.equipmentManager.socketGemToArtifact(
                   artifact.instanceId,
                   gem.id,
-                  slotType
+                  slotType,
+                  heroStar
                 )
                 if (ok) {
                   SoundFX.stamp(0.42)
@@ -2755,6 +2781,9 @@ export function showWorkshopGemSocketDialog(
                   host.renderHeaderResources()
                   host.selectEquipment(artifact)
                   closeAll()
+                } else if (typeof heroStar === 'number') {
+                  const gate = EquipmentManager.canSocketSlotByStar(slotType, heroStar)
+                  host.showMessage(gate.reason || '灵石镶嵌失败')
                 }
               }
             })
@@ -2851,4 +2880,178 @@ export function showWorkshopGemSocketDialog(
   }
 
   renderPicker()
+}
+
+/**
+ * 军需坊 · 每周金币限购弹窗（为军饷金币提供定向补齐灵石、玄铁、灵砂、将魂的策略回收阀）
+ */
+export function showQuartermasterDialog(
+  scene: Phaser.Scene,
+  host: EquipmentWorkshopHost
+): void {
+  const dialogW = 860
+  const dialogH = 548
+  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
+    stroke: 0x8f6b18,
+    strokeWidth: 2
+  })
+  const closeAll = () => {
+    overlay.destroy()
+    panel.destroy()
+  }
+
+  const dynamicGroup = scene.add.container(0, 0)
+  panel.add(dynamicGroup)
+
+  const renderContent = () => {
+    dynamicGroup.removeAll(true)
+    const saveMgr = SaveManager.getInstance()
+    const gold = saveMgr.getGold()
+    const iron = host.equipmentManager.getRefinedIron()
+    const dust = host.equipmentManager.getSpiritDust()
+
+    renderWorkshopHeader(scene, dynamicGroup, dialogW, {
+      sealChar: '坊',
+      sealColor: 0x8f6b18,
+      title: '军需补给坊 · 每周金币限购',
+      pills: [
+        { text: `军饷 ${gold} 金`, fill: 0xf4ecd8, border: 0xa0782f, hex: '#78520e' },
+        { text: `玄铁 ${iron} · 灵砂 ${dust}`, fill: 0xefe9db, border: InkColor.inkFaint, hex: '#383228' }
+      ],
+      onClose: closeAll
+    })
+
+    dynamicGroup.add(
+      inkText(
+        scene,
+        24,
+        74,
+        '◆ 每周一自动刷新限购 · 定向补齐三合一缺口灵石、玄铁、灵砂与虎将将魂（每把神兵铸造另需 800 金）',
+        {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        }
+      )
+    )
+
+    const colW = 398
+    const colGap = 16
+    const rowH = 92
+    const rowGap = 10
+    const startX = 24
+    const startY = 94
+
+    QUARTERMASTER_CATALOG.forEach((item, idx) => {
+      const col = idx % 2
+      const row = Math.floor(idx / 2)
+      const cx = startX + col * (colW + colGap)
+      const cy = startY + row * (rowH + rowGap)
+
+      const bought = saveMgr.getQuartermasterPurchased(item.id)
+      const remaining = Math.max(0, item.weeklyLimit - bought)
+      const canBuy = remaining > 0 && gold >= item.goldCost
+      const pal = item.wuXing ? WUXING_PALETTE[item.wuXing] : null
+      const accent = pal ? pal.color : item.category === 'soul' ? InkColor.cinnabar : 0x8f6b18
+
+      const cG = scene.add.graphics()
+      cG.fillStyle(remaining > 0 ? 0xfcf9f2 : 0xf1ece0, 0.98)
+      cG.fillRoundedRect(cx, cy, colW, rowH, 6)
+      cG.lineStyle(1.1, remaining > 0 ? accent : InkColor.inkFaint, remaining > 0 ? 0.62 : 0.4)
+      cG.strokeRoundedRect(cx, cy, colW, rowH, 6)
+      cG.fillStyle(accent, remaining > 0 ? 0.92 : 0.45)
+      cG.fillRoundedRect(cx, cy, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      dynamicGroup.add(cG)
+
+      const sealChar = pal ? pal.char : item.category === 'soul' ? '魂' : item.ironAmount ? '铁' : '砂'
+      const sG = scene.add.graphics()
+      sG.fillStyle(accent, 0.94)
+      sG.fillRoundedRect(cx + 14, cy + 16, 36, 36, 5)
+      dynamicGroup.add(sG)
+      dynamicGroup.add(
+        inkText(scene, cx + 32, cy + 34, sealChar, {
+          size: 17,
+          variant: 'calligraphy',
+          color: '#fbf7ee',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      dynamicGroup.add(
+        inkText(scene, cx + 60, cy + 20, item.name, {
+          size: 13,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, cx + colW - 14, cy + 20, `本周余 ${remaining}/${item.weeklyLimit}`, {
+          size: 12,
+          color: remaining > 0 ? '#2c5929' : '#484236',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+      )
+      dynamicGroup.add(
+        inkText(scene, cx + 60, cy + 36, item.desc, {
+          size: 12,
+          color: '#383228',
+          wrapWidth: colW - 166,
+          lineSpacing: 2,
+          originX: 0,
+          originY: 0
+        })
+      )
+
+      dynamicGroup.add(
+        createInkButton(
+          scene,
+          cx + colW - 52,
+          cy + rowH - 24,
+          86,
+          28,
+          remaining <= 0 ? '已售罄' : `${item.goldCost} 金购`,
+          {
+            fill: canBuy ? InkColor.cinnabar : 0xe5dfd0,
+            hoverFill: canBuy ? 0xb53a32 : 0xe5dfd0,
+            textColor: canBuy ? '#fbf7ee' : '#484236',
+            fontSize: 12,
+            stroke: canBuy ? InkColor.cinnabar : InkColor.inkFaint,
+            onClick: () => {
+              const res = ProgressionManager.purchaseQuartermasterItem(item.id, saveMgr)
+              host.showMessage(res.message)
+              if (res.success) {
+                SoundFX.stamp(0.35)
+                host.renderHeaderResources()
+                renderContent()
+              } else {
+                SoundFX.bowSnap(0.18)
+              }
+            }
+          }
+        )
+      )
+    })
+
+    dynamicGroup.add(
+      createInkButton(scene, Math.round(dialogW / 2), dialogH - 26, 128, 30, '关闭军需坊', {
+        fill: 0xf1ece0,
+        hoverFill: 0xfcf9f2,
+        textColor: '#1f1b16',
+        fontSize: 12,
+        stroke: InkColor.inkFaint,
+        onClick: closeAll
+      })
+    )
+  }
+
+  renderContent()
+  showProgressionGuideIfUnseen(scene, 'guide_quartermaster')
 }

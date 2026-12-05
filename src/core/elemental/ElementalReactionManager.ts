@@ -117,6 +117,29 @@ export class ElementalReactionManager {
   /** 相生反应触发时的全局统计回调（用于战功榜 80%/20% 伤害拆算与双将协同记次） */
   private onReactionTriggeredCallback?: (result: ElementalReactionResult) => void
 
+  /** 本局五行状态附着与相生反应实时遥测（供名将传记试炼真实战绩校验） */
+  private statusApplyCounts: Record<string, number> = {}
+  private reactionTriggerCounts: Record<string, number> = {}
+  private totalAegisBroken: number = 0
+
+  public resetTelemetry(): void {
+    this.statusApplyCounts = {}
+    this.reactionTriggerCounts = {}
+    this.totalAegisBroken = 0
+  }
+
+  public getBattleTelemetry(): {
+    statusApplications: Record<string, number>
+    reactionTriggers: Record<string, number>
+    aegisBrokenTotal: number
+  } {
+    return {
+      statusApplications: { ...this.statusApplyCounts },
+      reactionTriggers: { ...this.reactionTriggerCounts },
+      aegisBrokenTotal: this.totalAegisBroken
+    }
+  }
+
   constructor(scene?: Phaser.Scene, enemyManager?: EnemyManager) {
     this.scene = scene
     this.enemyManager = enemyManager
@@ -532,6 +555,9 @@ export class ElementalReactionManager {
         break
     }
 
+    // 记录基础状态附着遥测（供名将传记试炼真实校验）
+    this.statusApplyCounts[statusType] = (this.statusApplyCounts[statusType] || 0) + 1
+
     let enemyStatuses = this.multiStatusMap.get(enemyId)
     if (!enemyStatuses) {
       enemyStatuses = new Map()
@@ -786,6 +812,12 @@ export class ElementalReactionManager {
       fx.damageText(targetPos, result.extraDamage, { color: result.color, offsetX: 10 })
     }
 
+    // 记录相生反应与破铁壁遥测（供名将传记试炼真实校验）
+    this.reactionTriggerCounts[reaction] = (this.reactionTriggerCounts[reaction] || 0) + 1
+    if (aegisBrokenCount > 0) {
+      this.totalAegisBroken += aegisBrokenCount
+    }
+
     // 播放第 3 层反馈：双印合璧 0.25s 极简两字金石印章碰撞
     playDualSealReactionBanner(this.scene, targetPos, existingStatus.wuXing, _newWuXing, reaction)
 
@@ -913,6 +945,7 @@ export class ElementalReactionManager {
     this.reactionDamageMultiplier = 1.0
     this.vaporizeShockwaveEnabled = false
     this.battleClockMs = null
+    this.resetTelemetry()
   }
 }
 

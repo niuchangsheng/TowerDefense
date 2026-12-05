@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
 import { SaveManager } from '@/core/save/SaveManager'
+import { ProgressionManager } from '@/core/progression/ProgressionManager'
+import { getHeroConfig } from '@/data/heroes'
 import {
   getAllChapters,
   getChapterLevels,
@@ -306,6 +308,39 @@ export default class LevelSelectScene extends Phaser.Scene {
     })
 
     header.add([g, titleTxt, sealTxt, subTxt])
+
+    // 右上角：观星每日首胜双倍 + 无尽解锁态铭牌
+    const remFirstWin = this.saveManager.getDailyFirstWinRemaining()
+    const endlessReady = this.saveManager.isEndlessUnlocked()
+    const badgeW = 196
+    const badgeX = Math.round(width - badgeW - 22)
+    const badgeY = 20
+    const bG = this.add.graphics()
+    bG.setDepth(12)
+    bG.fillStyle(remFirstWin > 0 ? 0xf6ecd8 : 0xefe9db, 0.96)
+    bG.fillRoundedRect(badgeX, badgeY, badgeW, 40, 5)
+    bG.lineStyle(1.3, remFirstWin > 0 ? 0xa0782f : InkColor.inkFaint, 0.8)
+    bG.strokeRoundedRect(badgeX, badgeY, badgeW, 40, 5)
+    inkText(this, badgeX + Math.round(badgeW / 2), badgeY + 13, `观星首胜双倍 · 余 ${remFirstWin}/2 次`, {
+      size: 12,
+      color: remFirstWin > 0 ? '#78520e' : InkText.faint,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    inkText(
+      this,
+      badgeX + Math.round(badgeW / 2),
+      badgeY + 29,
+      endlessReady ? '百战无尽 · 已解封' : '破关卷五解封 · 百战无尽',
+      {
+        size: 12,
+        color: endlessReady ? InkText.cinnabar : '#484236',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      }
+    ).setDepth(12)
   }
 
   // ==========================================
@@ -315,25 +350,12 @@ export default class LevelSelectScene extends Phaser.Scene {
   private loadProgress(): void {
     const completedSet = new Set<string>()
     try {
-      const collectFromSave = (save: { levelProgress?: Array<{ levelId: string; isCompleted?: boolean; highestWave?: number }> } | null) => {
-        if (!save || !Array.isArray(save.levelProgress)) return
+      const save = this.saveManager.getCurrentSave()
+      if (save && Array.isArray(save.levelProgress)) {
         for (const l of save.levelProgress) {
           if (l && (l.isCompleted || (l.highestWave && l.highestWave >= 15))) {
             completedSet.add(l.levelId)
           }
-        }
-      }
-
-      collectFromSave(this.saveManager.getCurrentSave())
-      for (let i = 0; i <= 3; i++) {
-        if (this.saveManager.hasSave(i)) {
-          collectFromSave(this.saveManager.loadFromSlot(i))
-        }
-      }
-
-      for (const lvl of this.getAllScrollLevels()) {
-        if (this.saveManager.getMapHighestWave(lvl.id) >= 15) {
-          completedSet.add(lvl.id)
         }
       }
     } catch (err) {
@@ -353,11 +375,17 @@ export default class LevelSelectScene extends Phaser.Scene {
     const levels = this.getAllScrollLevels()
     if (levels.length === 0) return
 
-    if (this.selectedLevelId && levels.some(l => l.id === this.selectedLevelId)) {
+    if (
+      this.selectedLevelId &&
+      levels.some(l => l.id === this.selectedLevelId) &&
+      this.saveManager.isLevelUnlocked(this.selectedLevelId)
+    ) {
       return
     }
 
-    const firstPending = levels.find(l => !this.completedLevels.includes(l.id))
+    const firstPending = levels.find(
+      l => this.saveManager.isLevelUnlocked(l.id) && !this.completedLevels.includes(l.id)
+    )
     this.selectedLevelId = firstPending ? firstPending.id : levels[0].id
   }
 
@@ -671,19 +699,55 @@ export default class LevelSelectScene extends Phaser.Scene {
     })
     container.add([dropHeader, heroWeaponTxt, matSoulTxt])
 
-    // --- 锚点 4：地脚唯一破关/无尽篆刻钤印（无 Emoji，纯正金石朱印 vs 淡墨题签） ---
+    // --- 锚点 4：地脚唯一破关/解锁/无尽篆刻钤印（严格顺序解封 + 首通新将预告） ---
+    const isUnlocked = this.saveManager.isLevelUnlocked(level.id)
+    const endlessUnlocked = this.saveManager.isEndlessUnlocked()
+    const heroUnlockInfo = ProgressionManager.getHeroUnlockedByLevel(level.id)
+    const pendingHeroUnlock =
+      heroUnlockInfo && !this.saveManager.isHeroUnlocked(heroUnlockInfo.heroId)
+        ? getHeroConfig(heroUnlockInfo.heroId)
+        : undefined
+
+    if (!isUnlocked) {
+      container.setAlpha(0.76)
+      const lockSeal = this.add.graphics()
+      lockSeal.fillStyle(0x3a352a, 0.94)
+      lockSeal.fillRoundedRect(w / 2 - 38, -h / 2 + 12, 24, 24, 3)
+      lockSeal.lineStyle(1, 0xf6f0e4, 0.7)
+      lockSeal.strokeRect(w / 2 - 36, -h / 2 + 14, 20, 20)
+      const lockChar = inkText(this, w / 2 - 26, -h / 2 + 24, '封', {
+        size: 12,
+        variant: 'calligraphy',
+        color: '#f8f4ea',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      container.add([lockSeal, lockChar])
+    }
+
     const resumeWave = Math.max(16, mapBestWave)
     const footerY = h / 2 - 26
     const footerW = w - 24
     const footerH = 28
     const footerG = this.add.graphics()
 
-    if (isCompleted) {
+    if (!isUnlocked) {
+      footerG.fillStyle(0xe5dfd0, 0.95)
+      footerG.fillRoundedRect(-footerW / 2, footerY - footerH / 2, footerW, footerH, 2)
+      footerG.lineStyle(1, InkColor.inkFaint, 0.7)
+      footerG.strokeRect(-footerW / 2, footerY - footerH / 2, footerW, footerH)
+    } else if (isCompleted) {
       // 已破关：朱砂横匾金石印章（阴刻白文）
       footerG.fillStyle(InkColor.cinnabar, isSelected ? 0.94 : 0.84)
       footerG.fillRoundedRect(-footerW / 2, footerY - footerH / 2, footerW, footerH, 2)
       footerG.lineStyle(1, 0xf6f0e4, 0.65)
       footerG.strokeRect(-footerW / 2 + 2.5, footerY - footerH / 2 + 2.5, footerW - 5, footerH - 5)
+    } else if (pendingHeroUnlock) {
+      footerG.fillStyle(0x78520e, isSelected ? 0.94 : 0.85)
+      footerG.fillRoundedRect(-footerW / 2, footerY - footerH / 2, footerW, footerH, 2)
+      footerG.lineStyle(1, 0xf5dfa2, 0.75)
+      footerG.strokeRect(-footerW / 2 + 2, footerY - footerH / 2 + 2, footerW - 4, footerH - 4)
     } else {
       // 未破关：宣纸墨框题签
       footerG.fillStyle(InkColor.paperDeep, 0.9)
@@ -692,13 +756,21 @@ export default class LevelSelectScene extends Phaser.Scene {
       footerG.strokeRect(-footerW / 2, footerY - footerH / 2, footerW, footerH)
     }
 
-    const statusStr = isCompleted
-      ? `已破关 · 无尽第 ${resumeWave} 波`
-      : '未破关 · 自第 1 波起'
+    const statusStr = !isUnlocked
+      ? '未解封 · 需先破前卷'
+      : isCompleted
+        ? endlessUnlocked
+          ? `已破关 · 无尽第 ${resumeWave} 波`
+          : '已破关 · 可复刷主材将魂'
+        : pendingHeroUnlock
+          ? `首通解锁 · 虎将${pendingHeroUnlock.name}`
+          : level.id === 'chapter1_level5'
+            ? '首通解封 · 百战无尽'
+            : '未破关 · 自第 1 波起'
 
     const footerTxt = inkText(this, 0, footerY, statusStr, {
       size: 12,
-      color: isCompleted ? '#f8f4ea' : InkText.ink,
+      color: !isUnlocked ? InkText.faint : isCompleted || pendingHeroUnlock ? '#f8f4ea' : InkText.ink,
       bold: true,
       originX: 0.5,
       originY: 0.5
@@ -870,19 +942,29 @@ export default class LevelSelectScene extends Phaser.Scene {
     const btnH = 54
 
     const savedWave = this.saveManager.getMapHighestWave(selectedLevel.id)
+    const isUnlocked = this.saveManager.isLevelUnlocked(selectedLevel.id)
     const isCompleted = this.completedLevels.includes(selectedLevel.id) || savedWave >= 15
-    const resumeWave = isCompleted ? Math.max(16, savedWave) : 1
+    const endlessUnlocked = this.saveManager.isEndlessUnlocked()
+    const canEnterEndless = isCompleted && endlessUnlocked
+    const resumeWave = canEnterEndless ? Math.max(16, savedWave) : 1
     const meta = getBattlefieldMapMeta(selectedLevel.id)
     const shortName = meta ? meta.shortLabel : selectedLevel.name
 
-    const btnContainer = this.add.container(centerX, btnY)
+    const btnContainer = this.add.container(
+      canEnterEndless ? Math.round(centerX - 96) : Math.round(centerX),
+      btnY
+    )
     this.bottomBarContainer.add(btnContainer)
 
     const bg = this.add.graphics()
     const drawCommandSeal = (hover: boolean) => {
       bg.clear()
-      const fillColor = hover ? 0xb53a32 : InkColor.cinnabar
-      const goldColor = hover ? 0xd4af37 : 0xa0782f
+      const fillColor = !isUnlocked
+        ? 0x5c5549
+        : hover
+          ? 0xb53a32
+          : InkColor.cinnabar
+      const goldColor = !isUnlocked ? 0x9c9281 : hover ? 0xd4af37 : 0xa0782f
 
       // 印泥微晕阴影
       bg.fillStyle(InkColor.inkStrong, 0.18)
@@ -921,13 +1003,31 @@ export default class LevelSelectScene extends Phaser.Scene {
     drawCommandSeal(false)
     btnContainer.add(bg)
 
-    const mainLabel = isCompleted
-      ? `◆  再 战 烽 火 · ${shortName}  ◆`
-      : `◆  点 将 出 征 · ${shortName}  ◆`
+    const heroUnlockInfo = ProgressionManager.getHeroUnlockedByLevel(selectedLevel.id)
+    const pendingHero =
+      heroUnlockInfo && !this.saveManager.isHeroUnlocked(heroUnlockInfo.heroId)
+        ? getHeroConfig(heroUnlockInfo.heroId)
+        : undefined
 
-    const subLabel = isCompleted
-      ? `· 本卷已破关 · 接续上次折戟处自第 ${resumeWave} 波起征 ·`
-      : '· 本卷尚未破关 · 自第 1 波起征（破15波入无尽） ·'
+    const mainLabel = !isUnlocked
+      ? `◆  卷 轴 未 启 · ${shortName}  ◆`
+      : canEnterEndless
+        ? `◆  再 战 烽 火 · ${shortName}  ◆`
+        : isCompleted
+          ? `◆  重 征 复 刷 · ${shortName}  ◆`
+          : `◆  点 将 出 征 · ${shortName}  ◆`
+
+    const subLabel = !isUnlocked
+      ? '· 请先破关前一卷古战场后解封此卷 ·'
+      : canEnterEndless
+        ? `· 百战无尽已解封 · 自第 ${resumeWave} 波起征高阶灵石 ·`
+        : isCompleted
+          ? '· 本卷已破关 · 复刷必掉宿命主材与将魂（破卷五开无尽） ·'
+          : pendingHero
+            ? `· 首通必掉双倍主材，并解锁五虎上将【${pendingHero.name}】 ·`
+            : selectedLevel.id === 'chapter1_level5'
+              ? '· 击败吕布破关卷五，正式解封【百战无尽 · 三重烽火】 ·'
+              : '· 自第 1 波起征 · 破关 15 波迎战守关统帅 ·'
 
     const mainTxt = inkText(this, 0, -7, mainLabel, {
       size: 20,
@@ -946,36 +1046,80 @@ export default class LevelSelectScene extends Phaser.Scene {
     btnContainer.add([mainTxt, subTxt])
 
     btnContainer.setSize(btnW, btnH)
-    btnContainer.setInteractive({ useHandCursor: true })
+    if (isUnlocked) {
+      btnContainer.setInteractive({ useHandCursor: true })
 
-    btnContainer.on('pointerover', () => {
-      drawCommandSeal(true)
-      this.tweens.add({
-        targets: btnContainer,
-        scaleX: 1.025,
-        scaleY: 1.025,
-        duration: 140,
-        ease: 'Sine.easeOut'
+      btnContainer.on('pointerover', () => {
+        drawCommandSeal(true)
+        this.tweens.add({
+          targets: btnContainer,
+          scaleX: 1.025,
+          scaleY: 1.025,
+          duration: 140,
+          ease: 'Sine.easeOut'
+        })
+        SoundFX.whoosh(0.16)
       })
-      SoundFX.whoosh(0.16)
-    })
 
-    btnContainer.on('pointerout', () => {
-      drawCommandSeal(false)
-      this.tweens.add({
-        targets: btnContainer,
-        scaleX: 1,
-        scaleY: 1,
-        duration: 160,
-        ease: 'Sine.easeOut'
+      btnContainer.on('pointerout', () => {
+        drawCommandSeal(false)
+        this.tweens.add({
+          targets: btnContainer,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 160,
+          ease: 'Sine.easeOut'
+        })
       })
-    })
 
-    btnContainer.on('pointerdown', () => {
-      SoundFX.gong(0.35)
-      SoundFX.stamp(0.5)
-      this.startLevel(selectedLevel.id, resumeWave)
-    })
+      btnContainer.on('pointerdown', () => {
+        SoundFX.gong(0.35)
+        SoundFX.stamp(0.5)
+        this.startLevel(selectedLevel.id, resumeWave)
+      })
+    }
+
+    // 若百战无尽已解封且本卷已破关，右侧并排提供「复刷战役（第1波）」辅钮，兼顾刷主材与冲无尽
+    if (canEnterEndless) {
+      const sideW = 176
+      const sideX = Math.round(centerX + btnW / 2 - 96 + 14 + sideW / 2)
+      const sideBtn = this.add.container(sideX, btnY)
+      const sG = this.add.graphics()
+      const drawSide = (hover: boolean) => {
+        sG.clear()
+        sG.fillStyle(hover ? 0xfcf9f2 : 0xf1ece0, 0.98)
+        sG.fillRoundedRect(-sideW / 2, -btnH / 2, sideW, btnH, 5)
+        sG.lineStyle(1.6, hover ? InkColor.cinnabar : InkColor.inkStrong, 0.85)
+        sG.strokeRoundedRect(-sideW / 2, -btnH / 2, sideW, btnH, 5)
+      }
+      drawSide(false)
+      sideBtn.add([
+        sG,
+        inkText(this, 0, -7, '复刷战役 · 第1波', {
+          size: 14,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        }),
+        inkText(this, 0, 12, '稳刷主材与传记试炼', {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      ])
+      sideBtn.setSize(sideW, btnH)
+      sideBtn.setInteractive({ useHandCursor: true })
+      sideBtn.on('pointerover', () => drawSide(true))
+      sideBtn.on('pointerout', () => drawSide(false))
+      sideBtn.on('pointerdown', () => {
+        SoundFX.stamp(0.35)
+        this.startLevel(selectedLevel.id, 1)
+      })
+      this.bottomBarContainer.add(sideBtn)
+    }
   }
 
   /**
