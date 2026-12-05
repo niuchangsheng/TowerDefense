@@ -64,9 +64,52 @@ export interface ActiveElementalStatus {
   wuXing: WuXing
   remainingMs: number
   totalMs: number
+  expiresAtMs?: number
   stacks: number
   attackerAttack?: number
   attackerHeroId?: string
   damagePerSec?: number
+}
+
+/**
+ * 敌人当前并存的五大相生反应独立状态槽（与五大基础状态槽共同组成 10 槽全共存体系）
+ */
+export interface ActiveReactionStatus {
+  reactionType: ElementalReactionType
+  reactionName: string
+  remainingMs: number
+  totalMs: number
+  expiresAtMs: number
+  baseAttack: number
+  leylineBoosted: boolean
+  primaryHeroId?: string
+  assistHeroId?: string
+}
+
+/**
+ * 敌军实体 10 槽独立状态实时快照（用于测试验证与派生汇总审计）
+ */
+export interface EnemyStatusSnapshot {
+  baseStatuses: {
+    bleed: { active: boolean; remainingMs: number; defenseReduction: number; bleedDmgPerStep: number; stationaryFullRate: boolean }
+    armorBreak: { active: boolean; remainingMs: number; defenseReduction: number }
+    parasite: { active: boolean; remainingMs: number; layers: number; percentPerSec: number; healingReduction: number }
+    wet: { active: boolean; remainingMs: number; slowPercent: number }
+    burn: { active: boolean; remainingMs: number; damagePerSec: number }
+    heavy: { active: boolean; remainingMs: number; tenacityReduction: number; fortitudeReduction: number }
+  }
+  reactionStatuses: {
+    magma: { active: boolean; remainingMs: number; tenacityReduction: number; fortitudeReduction: number; dotDamagePerSec: number }
+    stun: { active: boolean; remainingMs: number }
+    freeze: { active: boolean; remainingMs: number }
+  }
+  derived: {
+    defenseReductionRatio: number
+    tenacityReductionRatio: number
+    fortitudeReductionRatio: number
+    slowPercent: number
+    isHardCC: boolean
+    ccImmunityRemainingMs: number
+  }
 }
 

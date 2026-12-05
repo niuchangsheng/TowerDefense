@@ -962,16 +962,19 @@ export default class BattleScene extends Phaser.Scene {
       const rankTag = rank > 0 ? ` · ${['', 'Ⅰ阶', 'Ⅱ阶', 'Ⅲ阶'][rank]}` : ''
       accentHex = wuxing.border
       accentText = wuxing.text
-      const partner = this.battleSystem.getHeroBattleManager().getHeroLeylinePartner(unit.getDeployedData().instanceId)
+      const partners = this.battleSystem.getHeroBattleManager().getHeroLeylinePartners(unit.getDeployedData().instanceId)
       title = `${hero.name} · ${hero.star ?? 1}★${rankTag}  [${wuxing.label}]`
       const effAtk = Math.round(stats.attack * (1 + unit.getFieldRankAttackBonus()))
       const effSpd = stats.attackSpeed * (1 + unit.getFieldRankSpeedBonus())
       const critR = Math.round((stats.critRate ?? 0.1) * 100)
       const critD = Math.round((stats.critDamage ?? 0.5) * 100)
       line = `攻 ${effAtk} · 速 ${effSpd.toFixed(1)}/s · 程 ${stats.attackRange} · 暴 ${critR}%/+${critD}%`
-      if (partner) {
-        const rx = getGeneratingReactionPreviewTitle(hero.wuXing, partner.getHeroData().wuXing)
-        leylineLine = `阵脉搭档：${partner.getHeroData().name}${rx ? `（${rx}）` : ''}`
+      if (partners.length > 0) {
+        const partnerLabels = partners.map(p => {
+          const rx = getGeneratingReactionPreviewTitle(hero.wuXing, p.getHeroData().wuXing)
+          return `${p.getHeroData().name}${rx ? `(${rx})` : ''}`
+        })
+        leylineLine = `阵脉搭档：${partnerLabels.join(' · ')}`
       }
     } else {
       const troop = unit.getTroopData()

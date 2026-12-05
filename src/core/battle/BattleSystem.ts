@@ -523,6 +523,7 @@ export class BattleSystem {
 
     const scaledDelta = deltaTime * this.timeScale
     this.elapsedTime += scaledDelta
+    ElementalReactionManager.getInstance().syncBattleClock(this.elapsedTime)
 
     if (this.deployCooldownRemaining > 0) {
       this.deployCooldownRemaining = Math.max(0, this.deployCooldownRemaining - scaledDelta)
@@ -566,7 +567,7 @@ export class BattleSystem {
       // 梅雨瘴林（wood_rain）：敌军每秒恢复 1.0% 最大生命（受【木·毒】禁疗压制）
       if (
         weatherEnemyMod.hpRegenPerSec > 0 &&
-        !reactionMgr.hasStatus(eData.id, 'parasite')
+        !reactionMgr.hasStatus(ElementalReactionManager.resolveEnemyKey(enemy), 'parasite')
       ) {
         const healAmt = eData.maxHealth * weatherEnemyMod.hpRegenPerSec * (scaledDelta / 1000)
         eData.currentHealth = Math.min(eData.maxHealth, eData.currentHealth + healAmt)
@@ -788,7 +789,7 @@ export class BattleSystem {
 
     this.augmentManager.onEnemyKilled(enemyData.type)
 
-    ElementalReactionManager.getInstance().removeEnemy(enemyData.id)
+    ElementalReactionManager.getInstance().removeEnemy(ElementalReactionManager.resolveEnemyKey(enemy))
     this.enemyManager.removeEnemy(enemyData.instanceId)
 
     if (this.onEnemyKilledCallback) {
@@ -814,7 +815,7 @@ export class BattleSystem {
       this.playerHealth = Math.max(0, this.playerHealth - 1)
     }
 
-    ElementalReactionManager.getInstance().removeEnemy(enemyData.id)
+    ElementalReactionManager.getInstance().removeEnemy(ElementalReactionManager.resolveEnemyKey(enemy))
     this.enemyManager.removeEnemy(enemyData.instanceId)
 
     if (this.onEnemyReachedExitCallback) {
@@ -1295,8 +1296,22 @@ export class BattleSystem {
     this.waveManager.reset()
     this.enemyManager.reset()
     this.heroBattleManager.reset()
-    ElementalReactionManager.getInstance(this.scene, this.enemyManager).setOnReactionTriggered((rxRes) => {
+    const reactionMgr = ElementalReactionManager.getInstance(this.scene, this.enemyManager)
+    reactionMgr.reset()
+    reactionMgr.setOnReactionTriggered((rxRes) => {
       this.heroBattleManager.recordReactionContribution(rxRes)
+      if (this.augmentManager.hasSpecialAugment('aug_grass_boats')) {
+        this.heroBattleManager.reduceAllActiveSkillCooldowns(1200)
+        this.augmentManager.addEnergy(8)
+      }
+    })
+    reactionMgr.setOnBossAegisShattered((enemy) => {
+      this.augmentManager.addEnergy(35)
+      if (this.augmentManager.hasSpecialAugment('aug_bagua_miracle')) {
+        enemy.applyArmorBreak?.(10000, 0.40)
+        enemy.applyHeavy?.(10000, 0.40, 0.40)
+        this.heroBattleManager.resetAllActiveSkillCooldowns()
+      }
     })
     this.troopBattleManager.reset()
     this.deployGrid.reset()

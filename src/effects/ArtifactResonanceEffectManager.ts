@@ -4,8 +4,13 @@ import { EnemyEntity } from '@/entities/EnemyEntity'
 import { HeroEntity } from '@/entities/HeroEntity'
 import { CharacterAttackFX } from './CharacterAttackFX'
 import { EnemyManager } from '@/core/enemy/EnemyManager'
-import { ElementalReactionManager } from '@/core/elemental/ElementalReactionManager'
+import { ElementalReactionManager, HandleAttackOptions } from '@/core/elemental/ElementalReactionManager'
 import { SoundFX } from './SoundFX'
+
+export interface ResonanceAttackContext extends HandleAttackOptions {
+  /** 攻击者含局内攻击加成的完整攻击基数（避免神兵共鸣用残血倍率抢吃反应 ICD） */
+  effectiveAttack?: number
+}
 
 /**
  * 神器专属器灵共鸣与五行相生隐藏效果管理器
@@ -37,7 +42,8 @@ export class ArtifactResonanceEffectManager {
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
     enemyManager?: EnemyManager,
-    skillManager?: any
+    skillManager?: any,
+    attackContext?: ResonanceAttackContext
   ): void {
     if (!target.active || target.getEnemyData().currentHealth <= 0) return
 
@@ -46,6 +52,11 @@ export class ArtifactResonanceEffectManager {
 
     const heroData = hero.getHeroData()
     const heroStats = hero.getEffectiveStats()
+    const fullAttack = Math.max(1, Math.floor(attackContext?.effectiveAttack ?? heroStats.attack))
+    const rxOptions: HandleAttackOptions = {
+      ...attackContext,
+      attackerHeroId: attackContext?.attackerHeroId ?? heroData.id
+    }
     const fx = new CharacterAttackFX(this.scene)
     const targetPos = { x: target.x, y: target.y }
     const heroPos = { x: hero.x, y: hero.y }
@@ -54,35 +65,35 @@ export class ArtifactResonanceEffectManager {
     // 专属武将路由处理
     switch (heroData.id) {
       case 'hero_guanyu': {
-        this.handleGuanyuResonance(hero, target, resonance, heroStats, fx, targetPos, reactionMgr, skillManager, enemyManager)
+        this.handleGuanyuResonance(hero, target, resonance, heroStats, fullAttack, rxOptions, fx, targetPos, reactionMgr, skillManager, enemyManager)
         break
       }
       case 'hero_zhangfei': {
-        this.handleZhangfeiResonance(hero, target, resonance, heroStats, fx, targetPos, reactionMgr, enemyManager)
+        this.handleZhangfeiResonance(hero, target, resonance, heroStats, fullAttack, rxOptions, fx, targetPos, reactionMgr, enemyManager)
         break
       }
       case 'hero_zhaoyun': {
-        this.handleZhaoyunResonance(hero, target, resonance, heroStats, fx, targetPos, heroPos, reactionMgr, enemyManager)
+        this.handleZhaoyunResonance(hero, target, resonance, heroStats, fullAttack, rxOptions, fx, targetPos, heroPos, reactionMgr, enemyManager)
         break
       }
       case 'hero_huangzhong': {
-        this.handleHuangzhongResonance(hero, target, resonance, heroStats, fx, targetPos, reactionMgr, enemyManager)
+        this.handleHuangzhongResonance(hero, target, resonance, heroStats, fullAttack, rxOptions, fx, targetPos, reactionMgr, enemyManager)
         break
       }
       case 'hero_machao': {
-        this.handleMachaoResonance(hero, target, resonance, heroStats, fx, targetPos, reactionMgr, enemyManager)
+        this.handleMachaoResonance(hero, target, resonance, heroStats, fullAttack, rxOptions, fx, targetPos, reactionMgr, enemyManager)
         break
       }
       default: {
         // 其他专属神器（如方天画戟、八卦阵图等）通用共鸣反馈
         if (resonance.resonanceType === 'same') {
           fx.damageText(targetPos, '【器灵共鸣】', { color: '#ffd54f' })
-          const bonusDmg = Math.floor(heroStats.attack * 0.25)
+          const bonusDmg = Math.floor(fullAttack * 0.25)
           target.takeDamage(bonusDmg)
           SoundFX.whoosh()
         } else if (resonance.resonanceType === 'generating') {
           fx.damageText(targetPos, '【相生滋养】', { color: '#40c4ff' })
-          const bonusDmg = Math.floor(heroStats.attack * 0.3)
+          const bonusDmg = Math.floor(fullAttack * 0.3)
           target.takeDamage(bonusDmg)
           SoundFX.thud()
         }
@@ -98,7 +109,9 @@ export class ArtifactResonanceEffectManager {
     hero: HeroEntity,
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
-    stats: any,
+    _stats: any,
+    fullAttack: number,
+    rxOptions: HandleAttackOptions,
     fx: CharacterAttackFX,
     targetPos: { x: number; y: number },
     reactionMgr: ElementalReactionManager,
@@ -106,12 +119,12 @@ export class ArtifactResonanceEffectManager {
     enemyManager?: EnemyManager
   ): void {
     if (resonance.resonanceType === 'same') {
-      // 【木系同源】：刀芒扩散弧斩，施加木系寄生种子，提高暴击
-      reactionMgr.handleAttack(target, 'wood', Math.floor(stats.attack * 0.3))
+      // 【木系同源】：刀芒扩散弧斩，施加木系寄生种子（透传完整面板与阵脉上下文，绝不残血抢 ICD）
+      reactionMgr.handleAttack(target, 'wood', fullAttack, rxOptions)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
       // 【水生木·相生】：刀风带润泽之息，施加潮湿(wet)并引爆滋养，加速自身并减CD
-      reactionMgr.handleAttack(target, 'water', Math.floor(stats.attack * 0.2))
+      reactionMgr.handleAttack(target, 'water', fullAttack, rxOptions)
       if (skillManager) {
         skillManager.reduceCooldown('skill_active_guanyu', 600)
       }
@@ -122,14 +135,14 @@ export class ArtifactResonanceEffectManager {
     if (resonance.gemLevel === 5) {
       fx.damageText({ x: hero.x, y: hero.y - 45 }, '【青龙啸天·真灵破阵】', { color: '#2e7d32', crit: true })
       SoundFX.gong()
-      // 对目标周围 120 码敌人造成 60% 木系范围斩
+      // 对目标周围 120 码敌人造成 60% 木系范围斩并同步挂【木·毒】
       if (enemyManager) {
         const nearby = enemyManager.getEnemiesInRange(targetPos, 120)
-        const sweepDmg = Math.floor(stats.attack * 0.6)
+        const sweepDmg = Math.floor(fullAttack * 0.6)
         for (const enemy of nearby) {
           if (enemy.active && enemy.getEnemyData().currentHealth > 0) {
             enemy.takeDamage(sweepDmg)
-            reactionMgr.handleAttack(enemy, 'wood', Math.floor(sweepDmg * 0.5))
+            reactionMgr.handleAttack(enemy, 'wood', fullAttack, rxOptions)
           }
         }
       }
@@ -143,21 +156,23 @@ export class ArtifactResonanceEffectManager {
     hero: HeroEntity,
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
-    stats: any,
+    _stats: any,
+    fullAttack: number,
+    rxOptions: HandleAttackOptions,
     fx: CharacterAttackFX,
     targetPos: { x: number; y: number },
     reactionMgr: ElementalReactionManager,
     enemyManager?: EnemyManager
   ): void {
     if (resonance.resonanceType === 'same') {
-      // 【土系同源】：震裂大地，施加重压 heavy 减速50%
-      target.applySlow(3000, 0.5)
-      reactionMgr.handleAttack(target, 'earth', Math.floor(stats.attack * 0.35))
+      // 【土系同源】：震裂大地，强化【土·重】削韧破刚（严格遵守土系边界：严禁附带减速或破甲！）
+      target.applyHeavy(2800, 0.30, 0.45)
+      reactionMgr.handleAttack(target, 'earth', fullAttack, rxOptions)
       SoundFX.thud()
     } else if (resonance.resonanceType === 'generating') {
-      // 【火生土·相生】：熔岩爆震，附加烈火灼烧地脉
-      reactionMgr.handleAttack(target, 'fire', Math.floor(stats.attack * 0.3))
-      target.applyBurn(Math.floor(stats.attack * 0.2), 3000)
+      // 【火生土·相生】：熔岩爆震，附加烈火灼烧地脉并引爆熔岩
+      reactionMgr.handleAttack(target, 'fire', fullAttack, rxOptions)
+      target.applyBurn(Math.max(8, Math.floor(fullAttack * 0.40)), 3000)
       SoundFX.whoosh()
     }
 
@@ -170,7 +185,8 @@ export class ArtifactResonanceEffectManager {
         for (const enemy of nearby) {
           if (enemy.active && enemy.getEnemyData().currentHealth > 0) {
             enemy.applyStun(1200)
-            enemy.applyArmorBreak(3000, 0.4)
+            // 严格遵守土系边界：施加重压破韧刚，不越界施加金系破甲
+            enemy.applyHeavy(3000, 0.35, 0.50)
           }
         }
       }
@@ -185,32 +201,35 @@ export class ArtifactResonanceEffectManager {
     hero: HeroEntity,
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
-    stats: any,
+    _stats: any,
+    fullAttack: number,
+    rxOptions: HandleAttackOptions,
     fx: CharacterAttackFX,
     targetPos: { x: number; y: number },
-    heroPos: { x: number; y: number },
+    _heroPos: { x: number; y: number },
     reactionMgr: ElementalReactionManager,
     enemyManager?: EnemyManager
   ): void {
     if (resonance.resonanceType === 'same') {
-      // 【水系同源】：二段破空枪芒，施加潮湿 wet
-      reactionMgr.handleAttack(target, 'water', Math.floor(stats.attack * 0.4))
-      const extraDmg = Math.floor(stats.attack * 0.35)
+      // 【水系同源】：二段破空枪芒，施加潮湿 wet（透传完整面板与阵脉上下文）
+      reactionMgr.handleAttack(target, 'water', fullAttack, rxOptions)
+      const extraDmg = Math.floor(fullAttack * 0.35)
       target.takeDamage(extraDmg)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
-      // 【金生水·相生】：金戈极寒破甲，若已有 wet 则引爆【碎冰穿刺】
-      reactionMgr.handleAttack(target, 'metal', Math.floor(stats.attack * 0.3))
-      const hasWet = reactionMgr.hasStatus(target.getEnemyData().id, 'wet')
+      // 【金生水·相生】：金戈极寒，若已有 wet 则引爆【碎冰穿刺】
+      reactionMgr.handleAttack(target, 'metal', fullAttack, rxOptions)
+      const hasWet = reactionMgr.hasStatus(ElementalReactionManager.resolveEnemyKey(target), 'wet')
       if (hasWet) {
-        const shatterDmg = Math.floor(stats.attack * 0.7)
+        const shatterDmg = Math.floor(fullAttack * 0.7)
         target.takeDamage(shatterDmg)
         if (enemyManager) {
           const nearby = enemyManager.getEnemiesInRange(targetPos, 90)
           for (const enemy of nearby) {
             if (enemy.active && enemy.getEnemyData().currentHealth > 0) {
               enemy.takeDamage(Math.floor(shatterDmg * 0.5))
-              enemy.applySlow(2000, 0.4)
+              // 修正参数顺序：percent = 0.40, duration = 2000ms
+              enemy.applySlow(0.40, 2000)
             }
           }
         }
@@ -233,33 +252,35 @@ export class ArtifactResonanceEffectManager {
     hero: HeroEntity,
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
-    stats: any,
+    _stats: any,
+    fullAttack: number,
+    rxOptions: HandleAttackOptions,
     fx: CharacterAttackFX,
     targetPos: { x: number; y: number },
     reactionMgr: ElementalReactionManager,
     enemyManager?: EnemyManager
   ): void {
     if (resonance.resonanceType === 'same') {
-      // 【火系同源】：烈焰箭矢贯穿，沿途持续灼烧
-      reactionMgr.handleAttack(target, 'fire', Math.floor(stats.attack * 0.4))
-      target.applyBurn(Math.floor(stats.attack * 0.25), 3000)
+      // 【火系同源】：烈焰箭矢贯穿，沿途持续灼烧（高伤取 max，绝不覆盖降级）
+      reactionMgr.handleAttack(target, 'fire', fullAttack, rxOptions)
+      target.applyBurn(Math.max(8, Math.floor(fullAttack * 0.40)), 3000)
       SoundFX.bowSnap()
     } else if (resonance.resonanceType === 'generating') {
       // 【木生火·相生】：命中寄生 parasite 目标引爆烈火燎原
-      const hasParasite = reactionMgr.hasStatus(target.getEnemyData().id, 'parasite')
+      const hasParasite = reactionMgr.hasStatus(ElementalReactionManager.resolveEnemyKey(target), 'parasite')
       if (hasParasite) {
-        const wildfireDmg = Math.floor(stats.attack * 0.8)
+        const wildfireDmg = Math.floor(fullAttack * 0.8)
         target.takeDamage(wildfireDmg)
         if (enemyManager) {
           const nearby = enemyManager.getEnemiesInRange(targetPos, 110)
           for (const enemy of nearby) {
             if (enemy.active && enemy.getEnemyData().currentHealth > 0) {
-              enemy.applyBurn(Math.floor(stats.attack * 0.3), 3500)
+              enemy.applyBurn(Math.max(8, Math.floor(fullAttack * 0.40)), 3500)
             }
           }
         }
       } else {
-        reactionMgr.handleAttack(target, 'wood', Math.floor(stats.attack * 0.2))
+        reactionMgr.handleAttack(target, 'wood', fullAttack, rxOptions)
       }
       SoundFX.whoosh()
     }
@@ -269,11 +290,11 @@ export class ArtifactResonanceEffectManager {
       fx.damageText({ x: hero.x, y: hero.y - 45 }, '【九日连珠·焚天灭地】', { color: '#d50000', crit: true })
       if (enemyManager) {
         const allEnemies = enemyManager.getActiveEnemies()
-        const meteorDmg = Math.floor(stats.attack * 0.5)
+        const meteorDmg = Math.floor(fullAttack * 0.5)
         for (const enemy of allEnemies.slice(0, 5)) {
           if (enemy.active && enemy.getEnemyData().currentHealth > 0) {
             enemy.takeDamage(meteorDmg)
-            enemy.applyBurn(Math.floor(meteorDmg * 0.3), 2000)
+            enemy.applyBurn(Math.max(8, Math.floor(fullAttack * 0.35)), 2000)
           }
         }
       }
@@ -288,16 +309,18 @@ export class ArtifactResonanceEffectManager {
     hero: HeroEntity,
     target: EnemyEntity,
     resonance: HeroResonanceInfo,
-    stats: any,
+    _stats: any,
+    fullAttack: number,
+    rxOptions: HandleAttackOptions,
     fx: CharacterAttackFX,
-    targetPos: { x: number; y: number },
+    _targetPos: { x: number; y: number },
     reactionMgr: ElementalReactionManager,
-    enemyManager?: EnemyManager
+    _enemyManager?: EnemyManager
   ): void {
     if (resonance.resonanceType === 'same') {
-      // 【金系同源】：攻击附带金系流血撕裂 bleed，暴击穿甲
-      reactionMgr.handleAttack(target, 'metal', Math.floor(stats.attack * 0.45))
-      target.applyArmorBreak(3000, 0.4)
+      // 【金系同源】：攻击附带金系流血撕裂 bleed 与独立破甲
+      reactionMgr.handleAttack(target, 'metal', fullAttack, rxOptions)
+      target.applyArmorBreak(3000, 0.40)
       SoundFX.whoosh()
     } else if (resonance.resonanceType === 'generating') {
       // 【土生金·相生】：厚土铸金，斩杀残血并激扬战意
@@ -306,9 +329,9 @@ export class ArtifactResonanceEffectManager {
       if (targetHp > 0 && targetHp / targetMaxHp <= 0.25) {
         target.takeDamage(targetHp)
       } else {
-        const heavyDmg = Math.floor(stats.attack * 0.35)
+        const heavyDmg = Math.floor(fullAttack * 0.35)
         target.takeDamage(heavyDmg)
-        reactionMgr.handleAttack(target, 'earth', Math.floor(stats.attack * 0.25))
+        reactionMgr.handleAttack(target, 'earth', fullAttack, rxOptions)
       }
       SoundFX.thud()
     }
@@ -316,7 +339,7 @@ export class ArtifactResonanceEffectManager {
     // Lv5 终极唤醒【万骑奔雷】
     if (resonance.gemLevel === 5) {
       fx.damageText({ x: hero.x, y: hero.y - 45 }, '【神威天将·万骑奔雷】', { color: '#ffc107', crit: true })
-      target.applyArmorBreak(5000, 0.5)
+      target.applyArmorBreak(5000, 0.50)
       SoundFX.gong()
     }
   }

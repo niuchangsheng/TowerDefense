@@ -117,6 +117,10 @@ export class EnemyManager {
       const enemyData = enemyEntity.getEnemyData()
       if (!enemyData.isActive) continue
 
+      // 每帧优先推进敌军 10 槽独立状态机（即使处于冰封/定身静止态也正常结算 DoT、流血保底与免控保护窗）
+      enemyEntity.updateStatuses(deltaTime)
+      if (!enemyData.isActive || enemyData.currentHealth <= 0) continue
+
       // 计算有效移动速度（支持冰冻、眩晕定身与减速）
       const effectiveSpeed = enemyEntity.getEffectiveSpeed()
       if (effectiveSpeed <= 0) continue

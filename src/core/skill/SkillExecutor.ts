@@ -7,7 +7,7 @@ import { getSkill } from '@/data/skills'
 import { InkColor, InkText, inkText, INK_FONT } from '@/ui/InkTheme'
 import { playSacredBeastUltimate } from '@/render'
 import { DamageCalculator } from '../battle/DamageCalculator'
-import { ElementalReactionManager } from '../elemental/ElementalReactionManager'
+import { ElementalReactionManager, HandleAttackOptions } from '../elemental/ElementalReactionManager'
 import { EquipmentManager } from '../equipment/EquipmentManager'
 import { CharacterAttackFX } from '@/effects/CharacterAttackFX'
 import { SoundFX } from '@/effects/SoundFX'
@@ -31,6 +31,8 @@ export interface SkillExecuteOptions {
   rangeMultiplier?: number
   /** 是否忽略冷却检查与冷却触发（如《隆中三分》60% 零冷却协同释放） */
   ignoreCooldown?: boolean
+  /** 针对每个命中目标构建完整的五行反应上下文（多搭档阵脉、天时、易伤、破壁效率） */
+  buildReactionOptions?: (target: EnemyEntity) => HandleAttackOptions
 }
 
 /**
@@ -96,7 +98,7 @@ export class SkillExecutor {
     }
 
     // 根据效果类型执行
-    const result = this.executeEffect(skill, effectiveEffect, casterPos, hero, targetPos)
+    const result = this.executeEffect(skill, effectiveEffect, casterPos, hero, targetPos, options)
 
     // 播放技能特效（若刚播过终极圣兽名号，跳过同位叠字避免头顶重影）
     this.playSkillEffect(skill, casterPos, hero, targetPos, playedUltimate)
@@ -112,7 +114,8 @@ export class SkillExecutor {
     effect: SkillEffect,
     casterPos: Point,
     hero: HeroEntity,
-    targetPos?: Point
+    targetPos?: Point,
+    options?: SkillExecuteOptions
   ): SkillExecutionResult {
     const result: SkillExecutionResult = {
       skillId: skill.id,
@@ -125,11 +128,11 @@ export class SkillExecutor {
 
     switch (effect.type) {
       case 'damage':
-        this.executeDamage(effect, casterPos, hero, result)
+        this.executeDamage(effect, casterPos, hero, result, options)
         break
 
       case 'damageArea':
-        this.executeDamageArea(effect, casterPos, hero, result)
+        this.executeDamageArea(effect, casterPos, hero, result, options)
         break
 
       case 'buff':
@@ -159,7 +162,8 @@ export class SkillExecutor {
     effect: SkillEffect,
     casterPos: Point,
     hero: HeroEntity,
-    result: SkillExecutionResult
+    result: SkillExecutionResult,
+    options?: SkillExecuteOptions
   ): void {
     if (!effect.range) return
 
@@ -190,12 +194,15 @@ export class SkillExecutor {
       result.damageDealt += dealt
       result.targetsHit++
 
-      // 联动五行元素相生相克反应
+      // 联动五行元素相生相克反应（透传完整多搭档阵脉/天时/易伤/破壁上下文）
+      const rxOpts: HandleAttackOptions = options?.buildReactionOptions
+        ? { ...options.buildReactionOptions(target), attackerHeroId: heroData.id }
+        : { attackerHeroId: heroData.id }
       ElementalReactionManager.getInstance(this.scene, this.enemyManager).handleAttack(
         target,
         element,
         skillBaseAtk,
-        { attackerHeroId: heroData.id }
+        rxOpts
       )
 
       // 附带减速状态（若配置）
@@ -225,7 +232,8 @@ export class SkillExecutor {
     effect: SkillEffect,
     centerPos: Point,
     hero: HeroEntity,
-    result: SkillExecutionResult
+    result: SkillExecutionResult,
+    options?: SkillExecuteOptions
   ): void {
     if (!effect.range) return
 
@@ -272,12 +280,15 @@ export class SkillExecutor {
         enemy.applyStun(effect.stunDuration)
       }
 
-      // 联动五行元素相生相克反应（附着元素、引爆滋养或燎原）
+      // 联动五行元素相生相克反应（透传完整多搭档阵脉/天时/易伤/破壁上下文）
+      const rxOpts: HandleAttackOptions = options?.buildReactionOptions
+        ? { ...options.buildReactionOptions(enemy), attackerHeroId: heroData.id }
+        : { attackerHeroId: heroData.id }
       ElementalReactionManager.getInstance(this.scene, this.enemyManager).handleAttack(
         enemy,
         element,
         skillBaseAtk,
-        { attackerHeroId: heroData.id }
+        rxOpts
       )
 
       const textColor = element === 'wood' ? '#2e7d32' : (element === 'fire' ? '#e65100' : '#d50000')

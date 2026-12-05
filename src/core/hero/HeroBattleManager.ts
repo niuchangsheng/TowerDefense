@@ -11,7 +11,7 @@ import { ArtifactResonanceEffectManager } from '@/effects/ArtifactResonanceEffec
 import { EquipmentManager } from '../equipment/EquipmentManager'
 import { AugmentManager } from '../augment/AugmentManager'
 import { MilitarySituationManager } from '../military/MilitarySituationManager'
-import { ElementalReactionManager } from '../elemental/ElementalReactionManager'
+import { ElementalReactionManager, HandleAttackOptions } from '../elemental/ElementalReactionManager'
 import { getActiveSkill } from '@/data/skills'
 import { getStarAttachmentRate, getStarAegisBreakBonus, getHeroConfig } from '@/data/heroes'
 import { WuXing, WuXingGenerate, LeylineConnection, HeroBattleStatEntry, ElementalReactionResult } from '@/types'
@@ -219,17 +219,15 @@ export class HeroBattleManager {
   }
 
   /**
-   * 获取指定英雄最近的 160px 相生阵脉搭档
+   * 获取指定英雄在 160px 内的【全部】相生阵脉搭档（按距离由近及远排序；五虎成环时至多 2 名：生我者 + 我生者）
    */
-  public getHeroLeylinePartner(instanceId: string): HeroEntity | null {
+  public getHeroLeylinePartners(instanceId: string): HeroEntity[] {
     const hero = this.deployedHeroes.get(instanceId)
-    if (!hero) return null
+    if (!hero) return []
 
     const d1 = hero.getDeployedData()
     const wx1 = hero.getHeroData().wuXing
-
-    let bestPartner: HeroEntity | null = null
-    let bestDist = Infinity
+    const matched: Array<{ partner: HeroEntity; dist: number }> = []
 
     for (const [otherId, otherHero] of this.deployedHeroes.entries()) {
       if (otherId === instanceId) continue
@@ -238,31 +236,104 @@ export class HeroBattleManager {
 
       const d2 = otherHero.getDeployedData()
       const dist = Phaser.Math.Distance.Between(d1.position.x, d1.position.y, d2.position.x, d2.position.y)
-      if (dist <= LEYLINE_MAX_DISTANCE && dist < bestDist) {
-        bestDist = dist
-        bestPartner = otherHero
+      if (dist <= LEYLINE_MAX_DISTANCE) {
+        matched.push({ partner: otherHero, dist })
       }
     }
 
-    return bestPartner
+    matched.sort((a, b) => a.dist - b.dist)
+    return matched.map(m => m.partner)
   }
 
   /**
-   * 判断敌军是否处于英雄与其 160px 相生阵脉搭档的双人射程交叠区内
+   * 获取指定英雄最近的 160px 相生阵脉搭档（兼容旧单搭档接口）
+   */
+  public getHeroLeylinePartner(instanceId: string): HeroEntity | null {
+    const partners = this.getHeroLeylinePartners(instanceId)
+    return partners.length > 0 ? partners[0] : null
+  }
+
+  /**
+   * 判断敌军是否处于英雄与其指定 160px 相生阵脉搭档的双人射程交叠区内
    */
   public isEnemyInLeylineOverlap(hero: HeroEntity, partner: HeroEntity | null, target: EnemyEntity): boolean {
     if (!partner) return false
     const rangeBonus = this.augmentManager ? this.augmentManager.getAttackRangeBonus() : 0
 
     const pos1 = hero.getDeployedData().position
-    const range1 = hero.getEffectiveStats().attackRange + rangeBonus
+    let range1 = hero.getEffectiveStats().attackRange + rangeBonus
+    if (hero.getHeroData().id === 'hero_huangzhong' && (hero.getHeroData().star ?? 1) >= 3) {
+      range1 *= 1.25
+    }
     const dist1 = Phaser.Math.Distance.Between(pos1.x, pos1.y, target.x, target.y)
     if (dist1 > range1) return false
 
     const pos2 = partner.getDeployedData().position
-    const range2 = partner.getEffectiveStats().attackRange + rangeBonus
+    let range2 = partner.getEffectiveStats().attackRange + rangeBonus
+    if (partner.getHeroData().id === 'hero_huangzhong' && (partner.getHeroData().star ?? 1) >= 3) {
+      range2 *= 1.25
+    }
     const dist2 = Phaser.Math.Distance.Between(pos2.x, pos2.y, target.x, target.y)
     return dist2 <= range2
+  }
+
+  /**
+   * 计算目标敌军实际处于该英雄哪几个 160px 相生阵脉搭档的射程交叠区内
+   * 彻底杜绝五虎成环时「近邻夺锁导致原搭档丢失 +35% 阵脉增伤与破壁」的问题
+   */
+  public getLeylineOverlapWuXings(hero: HeroEntity, partners: HeroEntity[], target: EnemyEntity): WuXing[] {
+    const overlapWuXings: WuXing[] = []
+    for (const partner of partners) {
+      if (this.isEnemyInLeylineOverlap(hero, partner, target)) {
+        const wx = partner.getHeroData().wuXing
+        if (!overlapWuXings.includes(wx)) {
+          overlapWuXings.push(wx)
+        }
+      }
+    }
+    return overlapWuXings
+  }
+
+  /**
+   * 统一构建目标敌军的完整五行反应上下文（普攻、主动战法、专属神兵、锦囊追加共用）
+   */
+  private buildHeroReactionOptions(
+    hero: HeroEntity,
+    target: EnemyEntity,
+    overrides?: Partial<HandleAttackOptions>
+  ): HandleAttackOptions {
+    const heroData = hero.getHeroData()
+    const stats = hero.getEffectiveStats()
+    const deployedData = hero.getDeployedData()
+    const reactionMgr = ElementalReactionManager.getInstance(this.scene, this.enemyManager)
+    const enemyKey = ElementalReactionManager.resolveEnemyKey(target)
+
+    const partners = this.getHeroLeylinePartners(deployedData.instanceId)
+    const partnerWuXings = partners.map(p => p.getHeroData().wuXing)
+    const overlapWuXings = this.getLeylineOverlapWuXings(hero, partners, target)
+
+    const weatherBonus = this.weatherSystem ? this.weatherSystem.getDamageIncreaseBonus(heroData.wuXing) : 0
+    const enemyVuln = typeof target.isVulnerabilityBroken === 'function' && target.isVulnerabilityBroken() ? 0.50 : 0
+    const augmentVuln = this.augmentManager ? this.augmentManager.getVulnerabilityBonus() : 0
+    const fiveCycleExtraVuln = this.augmentManager?.hasSpecialAugment('aug_five_cycle')
+      ? Math.max(0, Math.min(5, reactionMgr.getActiveStatusCount(enemyKey)) * 0.15 - 0.35)
+      : 0
+
+    return {
+      attackerHeroId: heroData.id,
+      critRate: stats.critRate ?? 0.10,
+      critDamage: stats.critDamage ?? 0.50,
+      leylinePartnerWuXing: partnerWuXings[0],
+      leylinePartnerWuXings: partnerWuXings,
+      leylineOverlapWuXings: overlapWuXings,
+      inLeylineOverlap: overlapWuXings.length > 0,
+      weatherDamageBonus: weatherBonus,
+      vulnerabilityBonus: enemyVuln + augmentVuln + fiveCycleExtraVuln,
+      aegisBreakBonus: getStarAegisBreakBonus(heroData.star ?? 1),
+      statusDurationMultiplier: this.augmentManager?.hasSpecialAugment('aug_empty_city') ? 1.45 : 1.0,
+      stationaryBleedFull: Boolean(this.augmentManager?.hasSpecialAugment('aug_machao_cavalry')),
+      ...overrides
+    }
   }
 
   /**
@@ -347,7 +418,11 @@ export class HeroBattleManager {
       deployedData.position,
       hero,
       undefined,
-      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul }
+      {
+        damageMultiplier: skillDmgMul,
+        rangeMultiplier: skillRangeMul,
+        buildReactionOptions: (target) => this.buildHeroReactionOptions(hero, target)
+      }
     )
     if (res !== null) {
       this.recordDirectDamage(heroData.id, res.damageDealt, res.killedEnemies.length)
@@ -391,7 +466,11 @@ export class HeroBattleManager {
       deployedData.position,
       heroEntity,
       undefined,
-      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul }
+      {
+        damageMultiplier: skillDmgMul,
+        rangeMultiplier: skillRangeMul,
+        buildReactionOptions: (target) => this.buildHeroReactionOptions(heroEntity!, target)
+      }
     )
     if (result !== null) {
       this.recordDirectDamage(heroData.id, result.damageDealt, result.killedEnemies.length)
@@ -438,7 +517,12 @@ export class HeroBattleManager {
       partnerPos,
       partner,
       undefined,
-      { damageMultiplier: skillDmgMul, rangeMultiplier: skillRangeMul, ignoreCooldown: true }
+      {
+        damageMultiplier: skillDmgMul,
+        rangeMultiplier: skillRangeMul,
+        ignoreCooldown: true,
+        buildReactionOptions: (target) => this.buildHeroReactionOptions(partner, target)
+      }
     )
     if (synRes) {
       this.recordDirectDamage(partnerData.id, synRes.damageDealt, synRes.killedEnemies.length)
@@ -507,7 +591,7 @@ export class HeroBattleManager {
       )
       const bleedingCount = Math.min(
         6,
-        enemiesInRange.filter(e => reactionMgr.hasStatus(e.getEnemyData().id, 'bleed')).length
+        enemiesInRange.filter(e => reactionMgr.hasStatus(ElementalReactionManager.resolveEnemyKey(e), 'bleed')).length
       )
       speedBonus += bleedingCount * 0.06
     }
@@ -527,7 +611,7 @@ export class HeroBattleManager {
         stats.attackRange + rangeBonus
       )
       for (const e of enemiesInRange) {
-        if (reactionMgr.hasStatus(e.getEnemyData().id, 'heavy')) {
+        if (reactionMgr.hasStatus(ElementalReactionManager.resolveEnemyKey(e), 'heavy') || e.isHeavy?.()) {
           e.applyHeavy(2500)
         }
       }
@@ -627,6 +711,7 @@ export class HeroBattleManager {
     const targetData = target.getEnemyData()
     const deployedData = hero.getDeployedData()
     const reactionMgr = ElementalReactionManager.getInstance(this.scene, this.enemyManager)
+    const enemyKey = ElementalReactionManager.resolveEnemyKey(target)
 
     // 1. 攻击加成区 (Attack Bonus Bucket：锦囊攻击加成 + 局内临阵晋升阶位加成)
     let attackPercentBonus = (this.augmentManager ? this.augmentManager.getAttackPercentBonus() : 0) +
@@ -643,10 +728,13 @@ export class HeroBattleManager {
     const augmentDmgIncrease = this.augmentManager ? this.augmentManager.getDamageIncreaseBonus() : 0
     let damageIncreaseBonus = weatherBonus + augmentDmgIncrease
 
-    // 3. 易伤加成区 (Vulnerability Bucket: Boss破壁瘫痪易伤 + 锦囊易伤)
+    // 3. 易伤加成区 (Vulnerability Bucket: Boss破壁瘫痪易伤 + 锦囊易伤 + 《五气朝元》多状态动态易伤)
     const enemyVulnerability = typeof target.isVulnerabilityBroken === 'function' && target.isVulnerabilityBroken() ? 0.50 : 0
     const augmentVulnerability = this.augmentManager ? this.augmentManager.getVulnerabilityBonus() : 0
-    let vulnerabilityBonus = enemyVulnerability + augmentVulnerability
+    const fiveCycleExtraVuln = this.augmentManager?.hasSpecialAugment('aug_five_cycle')
+      ? Math.max(0, Math.min(5, reactionMgr.getActiveStatusCount(enemyKey)) * 0.15 - 0.35)
+      : 0
+    let vulnerabilityBonus = enemyVulnerability + augmentVulnerability + fiveCycleExtraVuln
 
     // 4. 暴击与暴伤加成 (Crit Bucket)
     let critRate = (stats.critRate ?? 0.10) + (this.augmentManager ? this.augmentManager.getCritRateBonus() : 0)
@@ -699,7 +787,7 @@ export class HeroBattleManager {
     let zhangfeiSplashShock = false
     if (heroData.id === 'hero_zhangfei') {
       const isLowHp = targetData.currentHealth / targetData.maxHealth < 0.5
-      const isHeavy = reactionMgr.hasStatus(targetData.id, 'heavy')
+      const isHeavy = reactionMgr.hasStatus(enemyKey, 'heavy') || Boolean(target.isHeavy?.())
       if (isLowHp || isHeavy) {
         damageIncreaseBonus += 0.25
         this.attackFX.damageText({ x: target.x, y: target.y - 20 }, '【狂烈】', { color: '#ff7043' })
@@ -730,23 +818,22 @@ export class HeroBattleManager {
 
     // 赵云被动【龙胆】与 3★ 特质【七进七出】：每第 4 次普攻必挂【水·湿】，3★对【水·湿】目标必定暴击且减速翻倍 2s
     if (heroData.id === 'hero_zhaoyun') {
-      const targetId = targetData.id
-      const currentHits = (this.zhaoyunCombos.get(targetId) || 0) + 1
+      const currentHits = (this.zhaoyunCombos.get(enemyKey) || 0) + 1
       if (currentHits >= 4) {
-        this.zhaoyunCombos.delete(targetId)
+        this.zhaoyunCombos.delete(enemyKey)
         guaranteedElementAttach = true
         damageIncreaseBonus += 0.35
-        const isTargetWet = reactionMgr.hasStatus(targetId, 'wet')
+        const isTargetWet = reactionMgr.hasStatus(enemyKey, 'wet') || Boolean(target.isSlowed?.())
         if ((heroData.star ?? 1) >= 3 && isTargetWet) {
           critRate = Math.max(critRate, 1.5) // 必定暴击
-          target.applySlow(0.60, 2000) // 水·湿减速翻倍持续 2s
+          target.applySlow(0.60, 2000) // 水·湿减速翻倍持续 2s（独立槽，不影响已有35%长减速）
         } else {
           target.applySlow(0.35, 2500)
         }
         this.attackFX.damageText({ x: target.x, y: target.y - 25 }, '【龙胆突刺】', { color: '#00e5ff' })
         target.hitShake(5)
       } else {
-        this.zhaoyunCombos.set(targetId, currentHits)
+        this.zhaoyunCombos.set(enemyKey, currentHits)
       }
     }
 
@@ -759,7 +846,7 @@ export class HeroBattleManager {
       const distanceRatio = Math.min(1, Math.max(0, dist / maxRange))
       damageIncreaseBonus += distanceRatio * 0.35
 
-      const isBurning = reactionMgr.hasStatus(targetData.id, 'burn')
+      const isBurning = reactionMgr.hasStatus(enemyKey, 'burn')
       if (isBurning) {
         critRate += 0.35
         if ((heroData.star ?? 1) >= 3) {
@@ -774,7 +861,7 @@ export class HeroBattleManager {
       if (stacks > 0) {
         damageIncreaseBonus += stacks * 0.06
       }
-      const isHeavy = reactionMgr.hasStatus(targetData.id, 'heavy')
+      const isHeavy = reactionMgr.hasStatus(enemyKey, 'heavy') || Boolean(target.isHeavy?.())
       if (isHeavy) {
         damageIncreaseBonus += 0.20
         if ((heroData.star ?? 1) >= 3) {
@@ -809,8 +896,8 @@ export class HeroBattleManager {
 
     const damage = fourBucketResult.finalDamage
 
-    // 应用伤害
-    const actualDamage = target.takeDamage(damage)
+    // 应用伤害（四乘区已计入破壁 +50% 易伤，传 skipBrokenVulnerability=true 防重复乘算）
+    const actualDamage = target.takeDamage(damage, false, true)
     let totalDirectDealt = actualDamage
 
     // 《长坂单骑》：每次暴击使自身主动战法 CD 缩减 0.5s
@@ -847,9 +934,14 @@ export class HeroBattleManager {
     hero.playAttackAnimation()
     this.playWeaponFX(hero, target, actualDamage, isCounter, isResisted, fourBucketResult.isCrit)
 
-    // 计算 160px 相生阵脉搭档与交叠区加成
-    const leylinePartner = this.getHeroLeylinePartner(deployedData.instanceId)
-    const inLeylineOverlap = this.isEnemyInLeylineOverlap(hero, leylinePartner, target)
+    // 计算多搭档 160px 相生阵脉与完整五行反应上下文（杜绝近邻夺锁与残血抢 ICD）
+    const effectiveAttack = Math.floor(stats.attack * (1 + attackPercentBonus))
+    const reactionOptions = this.buildHeroReactionOptions(hero, target, {
+      critRate,
+      critDamage,
+      weatherDamageBonus: weatherBonus,
+      vulnerabilityBonus
+    })
 
     // 按武将星级【将星命盘 (1★~5★)】判定普攻五行附着率 (25% -> 80%)
     const attachRate = guaranteedElementAttach ? 1.0 : getStarAttachmentRate(heroData.star ?? 1)
@@ -857,42 +949,33 @@ export class HeroBattleManager {
       reactionMgr.handleAttack(
         target,
         heroData.wuXing,
-        Math.floor(stats.attack * (1 + attackPercentBonus)),
-        {
-          attackerHeroId: heroData.id,
-          critRate,
-          critDamage,
-          inLeylineOverlap,
-          leylinePartnerWuXing: leylinePartner ? leylinePartner.getHeroData().wuXing : undefined,
-          weatherDamageBonus: weatherBonus,
-          vulnerabilityBonus,
-          aegisBreakBonus: getStarAegisBreakBonus(heroData.star ?? 1),
-          statusDurationMultiplier: this.augmentManager?.hasSpecialAugment('aug_empty_city') ? 1.45 : 1.0
-        }
+        effectiveAttack,
+        reactionOptions
       )
     }
 
-    // 英雄专属锦囊机制
+    // 英雄专属锦囊机制（透传完整攻击基数与多搭档阵脉上下文，绝不残血抢 ICD）
     if (this.augmentManager) {
       if (this.augmentManager.hasSpecialAugment('aug_guanyu_yanyu') && heroData.id === 'hero_guanyu') {
         reactionMgr.handleAttack(
           target,
           'wood',
-          Math.floor(stats.attack * (1 + attackPercentBonus) * 0.5)
+          effectiveAttack,
+          reactionOptions
         )
       } else if (this.augmentManager.hasSpecialAugment('aug_zhangfei_roar') && heroData.id === 'hero_zhangfei') {
-        target.applyHeavy(3000)
+        target.applyHeavy(3000, 0.38, 0.60)
         target.hitShake(8)
       } else if (this.augmentManager.hasSpecialAugment('aug_zhaoyun_dragon') && heroData.id === 'hero_zhaoyun') {
         if (Math.random() < 0.25) {
           const fx = new CharacterAttackFX(this.scene)
           fx.damageText({ x: target.x, y: target.y }, Math.floor(damage * 1.35), { color: '#00e5ff' })
-          target.takeDamage(Math.floor(damage * 1.35))
+          target.takeDamage(Math.floor(damage * 1.35), false, true)
         }
       } else if (this.augmentManager.hasSpecialAugment('aug_huangzhong_bow') && heroData.id === 'hero_huangzhong') {
-        const hasWood = reactionMgr.hasStatus(targetData.id, 'parasite')
+        const hasWood = reactionMgr.hasStatus(enemyKey, 'parasite')
         if (hasWood) {
-          const burnDmg = Math.floor(stats.attack * 0.6)
+          const burnDmg = Math.floor(effectiveAttack * 0.6)
           target.takeDamage(burnDmg)
           this.attackFX.damageText({ x: target.x, y: target.y - 28 }, '【定军烈焰爆破】', { color: '#f97316' })
           target.hitShake(6)
@@ -900,25 +983,27 @@ export class HeroBattleManager {
         reactionMgr.handleAttack(
           target,
           'fire',
-          Math.floor(stats.attack * (1 + attackPercentBonus) * 0.4)
+          effectiveAttack,
+          reactionOptions
         )
       } else if (this.augmentManager.hasSpecialAugment('aug_machao_cavalry') && heroData.id === 'hero_machao') {
-        const hasHeavy = reactionMgr.hasStatus(targetData.id, 'heavy')
+        const hasHeavy = reactionMgr.hasStatus(enemyKey, 'heavy') || Boolean(target.isHeavy?.())
         if (hasHeavy) {
-          const shardDmg = Math.floor(stats.attack * 0.7)
+          const shardDmg = Math.floor(effectiveAttack * 0.7)
           target.takeDamage(shardDmg)
           this.attackFX.damageText({ x: target.x, y: target.y - 25 }, '【神威飞刃】', { color: '#eab308' })
           reactionMgr.handleAttack(
             target,
             'metal',
-            Math.floor(stats.attack * (1 + attackPercentBonus) * 0.5)
+            effectiveAttack,
+            reactionOptions
           )
         }
       }
     }
 
-    // 触发专属神兵器灵共鸣与五行相生机制
-    this.triggerArtifactResonanceEffects(hero, target)
+    // 触发专属神兵器灵共鸣与五行相生机制（透传完整攻击基数与阵脉/天时/易伤上下文）
+    this.triggerArtifactResonanceEffects(hero, target, effectiveAttack, reactionOptions)
 
     // 触发被动技能（攻击时触发）
     this.triggerPassiveSkill(hero, target)
@@ -932,7 +1017,7 @@ export class HeroBattleManager {
 
       // 关羽被动【武圣】与 3★ 特质【威震华夏】：击杀木毒敌军缩减 CD（3★额外 -0.6s 并扩散 +35% 毒雾）
       if (heroData.id === 'hero_guanyu') {
-        const hasWoodStatus = reactionMgr.hasStatus(targetData.id, 'parasite')
+        const hasWoodStatus = reactionMgr.hasStatus(enemyKey, 'parasite') || (target.getPoisonLayers?.() ?? 0) > 0
         if (hasWoodStatus) {
           const cdReduce = (heroData.star ?? 1) >= 3 ? 1600 : 1000
           this.skillManager.reduceCooldown('skill_active_guanyu', cdReduce)
@@ -940,8 +1025,11 @@ export class HeroBattleManager {
             const nearby: EnemyEntity[] = this.enemyManager.getEnemiesInRange({ x: target.x, y: target.y }, 95)
             for (const ne of nearby) {
               if (ne === target || !ne.active) continue
-              ne.takeDamage(Math.max(1, Math.floor(stats.attack * 0.35)))
-              reactionMgr.handleAttack(ne, 'wood', Math.floor(stats.attack * 0.35))
+              ne.takeDamage(Math.max(1, Math.floor(effectiveAttack * 0.35)))
+              reactionMgr.handleAttack(ne, 'wood', effectiveAttack, {
+                ...this.buildHeroReactionOptions(hero, ne),
+                skipReactionTrigger: true
+              })
             }
           }
           this.attackFX.damageText({ x: hero.x, y: hero.y - 30 }, '【武圣·兵法速决】', { color: '#4caf50' })
@@ -966,7 +1054,12 @@ export class HeroBattleManager {
   /**
    * 触发专属神兵器灵共鸣与五行相生隐藏机制
    */
-  private triggerArtifactResonanceEffects(hero: HeroEntity, target: EnemyEntity): void {
+  private triggerArtifactResonanceEffects(
+    hero: HeroEntity,
+    target: EnemyEntity,
+    effectiveAttack?: number,
+    reactionOptions?: HandleAttackOptions
+  ): void {
     if (!target.active || target.getEnemyData().currentHealth <= 0) return
 
     const heroData = hero.getHeroData()
@@ -977,7 +1070,11 @@ export class HeroBattleManager {
         target,
         resonance,
         this.enemyManager,
-        this.skillManager
+        this.skillManager,
+        {
+          ...reactionOptions,
+          effectiveAttack
+        }
       )
     }
   }
@@ -1071,7 +1168,9 @@ export class HeroBattleManager {
         const pRes = this.skillExecutor.executeSkill(
           passiveSkillId,
           deployedData.position,
-          hero
+          hero,
+          undefined,
+          { buildReactionOptions: (t) => this.buildHeroReactionOptions(hero, t) }
         )
         if (pRes) {
           this.recordDirectDamage(heroData.id, pRes.damageDealt, pRes.killedEnemies.length)

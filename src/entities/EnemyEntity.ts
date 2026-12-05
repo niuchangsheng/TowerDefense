@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
 import { Enemy, Point, WuXing } from '@/types'
+import { EnemyStatusSnapshot } from '@/types/elemental'
+import { DamageCalculator } from '@/core/battle/DamageCalculator'
 import {
   InkColor,
   INK_WUXING,
@@ -15,8 +17,21 @@ import { InkSilhouetteRenderer } from '@/rendering/InkSilhouetteRenderer'
  * 敌人渲染实体（水墨战阵兵人风）
  * 彻底废弃单一圈圈字，采用水墨黄巾小兵/首领剪影与灵动的五行灵魄微芒。
  * 行军时自适应水平翻转朝向，并伴随步态微颠簸动效。
+ *
+ * 【10 槽独立全共存状态机】：
+ * - 5 大基础状态（裂/毒/湿/灼/重）+ 独立破甲槽 + 5 大相生持久态（定身/冰封/熔岩等）全部独立计时与结算，绝不互相覆写或打断；
+ * - 刷新 DoT 绝不重置 500ms 跳字周期，且强度取 max；
+ * - 脱离硬控后触发免控保护窗（普通/精英 1.8s，统帅 Boss 3.5s；破命门瘫痪可穿透霸体），杜绝五虎永冻死锁；
+ * - 所有防御/韧性/刚毅削减经派生汇总并严格夹紧在 60% 上限（敌军抗性保底 ≥ 40%）。
  */
 export class EnemyEntity extends Phaser.GameObjects.Container {
+  /** 普通/精英脱离硬控后的短暂免控保护窗（防止五虎齐聚永冻） */
+  public static readonly NORMAL_CC_IMMUNITY_MS = 1800
+  /** 统帅 Boss 脱离硬控后的霸体免疫窗（破命门瘫痪与铁壁崩碎可穿透） */
+  public static readonly BOSS_CC_IMMUNITY_MS = 3500
+  /** 移速软控最高叠加封顶比例 */
+  public static readonly MAX_SLOW_PERCENT = 0.65
+
   private enemyData: Enemy
   private healthBar: Phaser.GameObjects.Graphics
   private warriorSprite: Phaser.GameObjects.Image
@@ -27,24 +42,56 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   private badgeRadius: number
   private lastX: number
 
-  // 移动与五行基础状态 / 5级神兵共鸣状态
-  private slowPercent: number = 0
-  private armorBroken: boolean = false
-  private defenseReductionRatio: number = 0
-  private tenacityReductionRatio: number = 0
-  private fortitudeReductionRatio: number = 0
-  private heavyActive: boolean = false
-  private magmaActive: boolean = false
-  private bleedDamagePerMove: number = 0
+  // ==================== 10 槽独立状态机（帧驱动，零定时器互删覆盖） ====================
+  private bleedSlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    defenseReduction: 0,
+    bleedDmgPerStep: 0,
+    stationaryAccMs: 0,
+    stationaryFullRate: false
+  }
+  private armorBreakSlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    defenseReduction: 0
+  }
+  private poisonSlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    layers: 0,
+    percentPerSec: 0,
+    tickAccMs: 0,
+    healingReduction: 0
+  }
+  private burnSlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    damagePerSec: 0,
+    tickAccMs: 0
+  }
+  private slowEntries: Array<{ percent: number; remainingMs: number }> = []
+  private heavySlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    tenacityReduction: 0,
+    fortitudeReduction: 0
+  }
+  private magmaSlot = {
+    remainingMs: 0,
+    totalMs: 0,
+    tenacityReduction: 0,
+    fortitudeReduction: 0,
+    dotDamagePerSec: 0,
+    tickAccMs: 0
+  }
   private bleedAccumulatedDist: number = 0
-  private healingReductionRatio: number = 0
-  private isFrozenState: boolean = false
+  private stunRemainingMs: number = 0
+  private freezeRemainingMs: number = 0
+  private ccImmunityRemainingMs: number = 0
+  private statusClockMs: number = 0
+  private lastDotTextMs: Record<string, number> = {}
   private freezeOverlay?: Phaser.GameObjects.Graphics
-  private isStunnedState: boolean = false
-  private poisonLayers: number = 0
-  private poisonTimer?: Phaser.Time.TimerEvent
-  private isBurning: boolean = false
-  private burnTimer?: Phaser.Time.TimerEvent
   private onBurnDeathCallback?: (enemy: EnemyEntity) => void
   private activeStatusMarks: Map<string, Phaser.GameObjects.Text> = new Map()
   private statusMarkTimings: Map<string, { startMs: number; durationMs: number; colorHex: number }> = new Map()
@@ -55,9 +102,6 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   private vampiricTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimer?: Phaser.Time.TimerEvent
   private elementalMarkTimers: Map<string, Phaser.Time.TimerEvent> = new Map()
-  private heavyTimer?: Phaser.Time.TimerEvent
-  private magmaTimer?: Phaser.Time.TimerEvent
-  private bleedTimer?: Phaser.Time.TimerEvent
 
   constructor(scene: Phaser.Scene, enemy: Enemy) {
     super(scene, enemy.position.x, enemy.position.y)
@@ -180,7 +224,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
           loop: true,
           callback: () => {
             if (this.enemyData.isActive && this.enemyData.currentHealth > 0) {
-              const healMult = Math.max(0, 1 - this.healingReductionRatio)
+              const healMult = Math.max(0, 1 - this.getHealingReductionRatio())
               const heal = Math.floor(this.enemyData.maxHealth * 0.05 * healMult)
               if (heal > 0) {
                 this.enemyData.currentHealth = Math.min(this.enemyData.maxHealth, this.enemyData.currentHealth + heal)
@@ -266,12 +310,19 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     }
 
     // 【金·裂】移动流血真伤结算（每移动 28px 触发一次无视防御割裂流血）
-    if (this.bleedDamagePerMove > 0 && stepDist > 0 && this.enemyData.isActive && this.enemyData.currentHealth > 0) {
+    if (
+      this.bleedSlot.remainingMs > 0 &&
+      this.bleedSlot.bleedDmgPerStep > 0 &&
+      stepDist > 0 &&
+      this.enemyData.isActive &&
+      this.enemyData.currentHealth > 0
+    ) {
       this.bleedAccumulatedDist += stepDist
       if (this.bleedAccumulatedDist >= 28) {
         this.bleedAccumulatedDist = 0
-        const bleedDmg = Math.max(2, Math.floor(this.bleedDamagePerMove))
+        const bleedDmg = Math.max(2, Math.floor(this.bleedSlot.bleedDmgPerStep))
         this.takeTrueDamage(bleedDmg)
+        this.emitThrottledDotText('bleed', bleedDmg, '#d4af37')
         if (this.enemyData.currentHealth <= 0) {
           this.die()
         }
@@ -408,8 +459,13 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    * 受到伤害
    * @param damage 传入伤害值
    * @param isElementalReaction 是否为五行相生连锁反应触发的伤害
+   * @param skipBrokenVulnerability 调用方（如四乘区计算器/相生反应）已计入破壁 +50% 易伤时传 true，避免重复乘算
    */
-  takeDamage(damage: number, isElementalReaction: boolean = false): number {
+  takeDamage(
+    damage: number,
+    isElementalReaction: boolean = false,
+    skipBrokenVulnerability: boolean = false
+  ): number {
     let finalDamage = damage
     const now = this.scene?.time?.now ?? Date.now()
 
@@ -419,7 +475,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
 
     if (curAegis > 0 && !isElementalReaction) {
       finalDamage = Math.max(1, Math.floor(finalDamage * 0.40))
-    } else if (isBrokenVulnerable) {
+    } else if (isBrokenVulnerable && !skipBrokenVulnerability) {
       finalDamage = Math.floor(finalDamage * 1.50)
     }
 
@@ -427,7 +483,9 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     const hasIronclad = this.enemyData.affixes?.some(a => a.id === 'ironclad')
     if (hasIronclad && (this.enemyData.maxAegisGrids ?? 0) === 0) {
       if (isBrokenVulnerable) {
-        finalDamage = Math.floor(finalDamage * 1.5)
+        if (!skipBrokenVulnerability) {
+          finalDamage = Math.floor(finalDamage * 1.5)
+        }
       } else {
         if (isElementalReaction) {
           this.breakIroncladShield()
@@ -437,30 +495,25 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       }
     }
 
-    // 3. 破甲易伤加成 35%（兼容旧调用）
-    if (this.armorBroken) {
-      finalDamage = Math.floor(finalDamage * 1.35)
-    }
-
     const actualDamage = Math.min(finalDamage, this.enemyData.currentHealth)
     this.enemyData.currentHealth -= actualDamage
     this.checkBossPhase2Awakening()
     this.updateHealthBar()
 
-    // 4. 雷怒词缀：生命值低于 35% 时进入雷怒暴走，大幅提速且免控
+    // 3. 雷怒词缀：生命值低于 35% 时进入雷怒暴走，大幅提速且免控
     const hasBerserk = this.enemyData.affixes?.some(a => a.id === 'berserk')
     if (hasBerserk && !this.enemyData.isBerserk && this.enemyData.currentHealth <= this.enemyData.maxHealth * 0.35) {
       this.enemyData.isBerserk = true
       this.enemyData.speed *= 1.4
-      this.isFrozenState = false
-      this.isStunnedState = false
+      this.freezeRemainingMs = 0
+      this.stunRemainingMs = 0
       this.removeStatusMark('freeze')
       this.removeStatusMark('stun')
       const fx = new CharacterAttackFX(this.scene)
       fx.damageText({ x: this.x, y: this.y - 20 }, '【雷怒暴走】', { color: '#ff1744' })
     }
 
-    // 5. 受伤受击白闪与骨架微挤压反馈（替代整屏顿帧，保持 1X~5X 打击脆爽）
+    // 4. 受伤受击白闪与骨架微挤压反馈（替代整屏顿帧，保持 1X~5X 打击脆爽）
     this.warriorRig?.triggerHitFlash(0.11)
     if (this.scene?.tweens && this.warriorSprite) {
       this.scene.tweens.add({
@@ -540,7 +593,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     if (hitWeakness) {
       const now = this.scene?.time?.now ?? Date.now()
       this.enemyData.aegisParalyzedUntil = now + 3000
-      this.applyStun(3000)
+      this.applyStun(3000, { bypassImmunity: true })
       if (this.scene) {
         const fx = new CharacterAttackFX(this.scene)
         fx.inkCrackShockwave({ x: this.x, y: this.y }, true)
@@ -552,7 +605,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       const now = this.scene?.time?.now ?? Date.now()
       this.enemyData.shieldBrokenUntil = now + 5000
       this.enemyData.lastAegisReactionType = undefined
-      this.applyStun(1500)
+      this.applyStun(1500, { bypassImmunity: true })
       this.hitShake(8)
       this.scene?.cameras?.main?.shake?.(140, 0.0045)
       if (this.scene) {
@@ -620,7 +673,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     }
 
     // 如果处于灼烧状态，触发红莲殉爆回调
-    if (this.isBurning && this.onBurnDeathCallback) {
+    if (this.burnSlot.remainingMs > 0 && this.onBurnDeathCallback) {
       try {
         this.onBurnDeathCallback(this)
       } catch (e) {
@@ -692,43 +745,52 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     }
 
     if (this.torsoStatusGfx && this.torsoStatusGfx.active) {
-      const now = this.scene?.time?.now ?? 0
+      const now = this.scene?.time?.now ?? this.statusClockMs
+      const bleedOn = this.isArmorBroken()
+      const wetOn = this.isSlowed()
+      const heavyOn = this.heavySlot.remainingMs > 0
+      const burnOn = this.burnSlot.remainingMs > 0
+      const poisonL = this.getPoisonLayers()
+      const rootedOn = this.stunRemainingMs > 0
+      const frozenOn = this.freezeRemainingMs > 0
+      const magmaOn = this.magmaSlot.remainingMs > 0
+
       drawTorsoStatusMotifs(
         this.torsoStatusGfx,
         {
-          bleed: this.armorBroken,
-          wet: this.slowPercent > 0,
-          heavy: this.heavyActive,
-          burn: this.isBurning,
-          poisonLayers: this.poisonLayers,
-          rooted: this.isStunnedState,
-          frozen: this.isFrozenState,
-          magma: this.magmaActive
+          bleed: bleedOn,
+          wet: wetOn,
+          heavy: heavyOn,
+          burn: burnOn,
+          poisonLayers: poisonL,
+          rooted: rootedOn,
+          frozen: frozenOn,
+          magma: magmaOn
         },
         now * 0.008
       )
 
       // 宣纸矿物墨韵化 · 三阶身周包覆粒子（Lv.1 脚下旋涡 / Lv.2 半身光流 / Lv.3 相生双螺旋冲天）
       const activeElements: WuXing[] = []
-      if (this.poisonLayers > 0) activeElements.push('wood')
-      if (this.isBurning) activeElements.push('fire')
-      if (this.heavyActive) activeElements.push('earth')
-      if (this.armorBroken) activeElements.push('metal')
-      if (this.slowPercent > 0) activeElements.push('water')
+      if (poisonL > 0) activeElements.push('wood')
+      if (burnOn) activeElements.push('fire')
+      if (heavyOn) activeElements.push('earth')
+      if (bleedOn) activeElements.push('metal')
+      if (wetOn) activeElements.push('water')
 
       let auraWuXing: WuXing | null = activeElements[0] ?? null
       let catalystWuXing: WuXing | undefined
       let auraLevel: 1 | 2 | 3 = 1
 
-      if (this.isFrozenState) {
+      if (frozenOn) {
         auraWuXing = 'water'
         catalystWuXing = 'metal'
         auraLevel = 3
-      } else if (this.isStunnedState) {
+      } else if (rootedOn) {
         auraWuXing = 'wood'
         catalystWuXing = 'water'
         auraLevel = 3
-      } else if (this.magmaActive) {
+      } else if (magmaOn) {
         auraWuXing = 'earth'
         catalystWuXing = 'fire'
         auraLevel = 3
@@ -736,7 +798,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
         auraWuXing = activeElements[activeElements.length - 1]
         catalystWuXing = activeElements[0]
         auraLevel = 3
-      } else if (this.poisonLayers >= 2 || (this.isBurning && this.enemyData.type !== 'normal')) {
+      } else if (poisonL >= 2 || (burnOn && this.enemyData.type !== 'normal')) {
         auraLevel = 2
       }
 
@@ -843,105 +905,306 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
     }
   }
 
-  // ==================== 五大五行基础状态与 5 维克制实现 ====================
+  // ==================== 10 槽独立全共存状态机与安全阀实现 ====================
+
+  /**
+   * 节流飘字辅助（避免五虎全状态同跳时画布飘字过载，每类 DoT 至少间隔 450ms 飘一次字）
+   */
+  private emitThrottledDotText(slotKey: string, amount: number, color: string): void {
+    if (!this.scene || amount <= 0) return
+    const last = this.lastDotTextMs[slotKey] ?? -9999
+    if (this.statusClockMs - last < 450) return
+    this.lastDotTextMs[slotKey] = this.statusClockMs
+    const fx = new CharacterAttackFX(this.scene)
+    fx.damageText({ x: this.x, y: this.y }, amount, { color })
+  }
+
+  /**
+   * 每帧统一推进全部 10 个独立状态槽（由 EnemyManager.update 驱动，即使处于冰封/定身静止态也正常运转）
+   * 1. 绝不因刷新重置 DoT 500ms 跳字钟；
+   * 2. 任一状态到期仅清理自身槽位，绝不误杀其他共存状态；
+   * 3. 静止态【金·裂】按 50% 保底（《潼关割袍》100%）周期跳流血真伤；
+   * 4. 脱离硬控后进入免控保护窗（普通/精英 1.8s，Boss 3.5s），彻底杜绝五虎永冻死锁。
+   */
+  public updateStatuses(deltaMs: number): void {
+    if (!this.enemyData.isActive || this.enemyData.currentHealth <= 0 || deltaMs <= 0) return
+
+    this.statusClockMs += deltaMs
+    const wasHardCC = this.isStunnedOrFrozen()
+
+    // 1. 【金·裂】独立槽：静止保底流血 + 独立倒计时
+    if (this.bleedSlot.remainingMs > 0) {
+      const activeDt = Math.min(deltaMs, this.bleedSlot.remainingMs)
+      if (this.isStunnedOrFrozen() && this.bleedSlot.bleedDmgPerStep > 0) {
+        this.bleedSlot.stationaryAccMs += activeDt
+        while (
+          this.bleedSlot.stationaryAccMs >= 1000 &&
+          this.enemyData.isActive &&
+          this.enemyData.currentHealth > 0
+        ) {
+          this.bleedSlot.stationaryAccMs -= 1000
+          const rate = this.bleedSlot.stationaryFullRate ? 1.0 : 0.5
+          const dmg = Math.max(2, Math.floor(this.bleedSlot.bleedDmgPerStep * rate))
+          this.takeTrueDamage(dmg)
+          this.emitThrottledDotText('bleed', dmg, '#d4af37')
+          if (this.enemyData.currentHealth <= 0) {
+            this.die()
+            return
+          }
+        }
+      }
+      this.bleedSlot.remainingMs = Math.max(0, this.bleedSlot.remainingMs - deltaMs)
+      if (this.bleedSlot.remainingMs === 0) {
+        this.bleedSlot.totalMs = 0
+        this.bleedSlot.defenseReduction = 0
+        this.bleedSlot.bleedDmgPerStep = 0
+        this.bleedSlot.stationaryAccMs = 0
+        this.bleedSlot.stationaryFullRate = false
+        this.removeStatusMark('bleed')
+      }
+    }
+
+    // 2. 独立破甲槽（与金·裂完全隔离，到期绝不误杀金·裂破甲）
+    if (this.armorBreakSlot.remainingMs > 0) {
+      this.armorBreakSlot.remainingMs = Math.max(0, this.armorBreakSlot.remainingMs - deltaMs)
+      if (this.armorBreakSlot.remainingMs === 0) {
+        this.armorBreakSlot.totalMs = 0
+        this.armorBreakSlot.defenseReduction = 0
+        this.removeStatusMark('armor_break')
+      }
+    }
+
+    // 3. 【木·毒】独立槽：保留 500ms 跳字累加器，刷新绝不饿死毒伤
+    if (this.poisonSlot.remainingMs > 0) {
+      const activeDt = Math.min(deltaMs, this.poisonSlot.remainingMs)
+      this.poisonSlot.tickAccMs += activeDt
+      while (
+        this.poisonSlot.tickAccMs >= 500 &&
+        this.enemyData.isActive &&
+        this.enemyData.currentHealth > 0
+      ) {
+        this.poisonSlot.tickAccMs -= 500
+        const singleDmg = Math.max(
+          3,
+          Math.floor(this.enemyData.maxHealth * (this.poisonSlot.percentPerSec * 0.5) * this.poisonSlot.layers)
+        )
+        const actualDmg = this.takeDamage(singleDmg)
+        this.emitThrottledDotText('poison', actualDmg, '#2e7d32')
+        if (this.enemyData.currentHealth <= 0) {
+          this.die()
+          return
+        }
+      }
+      this.poisonSlot.remainingMs = Math.max(0, this.poisonSlot.remainingMs - deltaMs)
+      if (this.poisonSlot.remainingMs === 0) {
+        this.poisonSlot.totalMs = 0
+        this.poisonSlot.layers = 0
+        this.poisonSlot.percentPerSec = 0
+        this.poisonSlot.tickAccMs = 0
+        this.poisonSlot.healingReduction = 0
+        this.removeStatusMark('poison')
+      }
+    }
+
+    // 4. 【火·灼】独立槽：保留 500ms 跳字累加器，高伤不被低伤覆盖
+    if (this.burnSlot.remainingMs > 0) {
+      const activeDt = Math.min(deltaMs, this.burnSlot.remainingMs)
+      this.burnSlot.tickAccMs += activeDt
+      while (
+        this.burnSlot.tickAccMs >= 500 &&
+        this.enemyData.isActive &&
+        this.enemyData.currentHealth > 0
+      ) {
+        this.burnSlot.tickAccMs -= 500
+        const tickDmg = Math.max(2, Math.floor(this.burnSlot.damagePerSec * 0.5))
+        const actualDmg = this.takeDamage(tickDmg)
+        this.emitThrottledDotText('burn', actualDmg, '#ff1744')
+        if (this.enemyData.currentHealth <= 0) {
+          this.die()
+          return
+        }
+      }
+      this.burnSlot.remainingMs = Math.max(0, this.burnSlot.remainingMs - deltaMs)
+      if (this.burnSlot.remainingMs === 0) {
+        this.burnSlot.totalMs = 0
+        this.burnSlot.damagePerSec = 0
+        this.burnSlot.tickAccMs = 0
+        this.onBurnDeathCallback = undefined
+        this.removeStatusMark('burn')
+      }
+    }
+
+    // 5. 【火生土·熔岩焦土】独立反应槽：持续削韧刚 + 独立地火 DoT（与土·重完全隔离）
+    if (this.magmaSlot.remainingMs > 0) {
+      const activeDt = Math.min(deltaMs, this.magmaSlot.remainingMs)
+      if (this.magmaSlot.dotDamagePerSec > 0) {
+        this.magmaSlot.tickAccMs += activeDt
+        while (
+          this.magmaSlot.tickAccMs >= 500 &&
+          this.enemyData.isActive &&
+          this.enemyData.currentHealth > 0
+        ) {
+          this.magmaSlot.tickAccMs -= 500
+          const magmaTickDmg = Math.max(2, Math.floor(this.magmaSlot.dotDamagePerSec * 0.5))
+          const actualDmg = this.takeDamage(magmaTickDmg, true)
+          this.emitThrottledDotText('magma', actualDmg, '#e65100')
+          if (this.enemyData.currentHealth <= 0) {
+            this.die()
+            return
+          }
+        }
+      }
+      this.magmaSlot.remainingMs = Math.max(0, this.magmaSlot.remainingMs - deltaMs)
+      if (this.magmaSlot.remainingMs === 0) {
+        this.magmaSlot.totalMs = 0
+        this.magmaSlot.tenacityReduction = 0
+        this.magmaSlot.fortitudeReduction = 0
+        this.magmaSlot.dotDamagePerSec = 0
+        this.magmaSlot.tickAccMs = 0
+        this.removeStatusMark('magma')
+      }
+    }
+
+    // 6. 【土·重】独立基础槽：削韧破刚 + 暴击内震（与熔岩槽完全隔离）
+    if (this.heavySlot.remainingMs > 0) {
+      this.heavySlot.remainingMs = Math.max(0, this.heavySlot.remainingMs - deltaMs)
+      if (this.heavySlot.remainingMs === 0) {
+        this.heavySlot.totalMs = 0
+        this.heavySlot.tenacityReduction = 0
+        this.heavySlot.fortitudeReduction = 0
+        this.removeStatusMark('heavy')
+      }
+    }
+
+    // 7. 【水·湿】多来源减速条目各自独立计时（强减速到期后自动平滑回落为仍存活的常规减速）
+    if (this.slowEntries.length > 0) {
+      for (const entry of this.slowEntries) {
+        entry.remainingMs -= deltaMs
+      }
+      this.slowEntries = this.slowEntries.filter(e => e.remainingMs > 0)
+      if (this.slowEntries.length === 0) {
+        this.removeStatusMark('slow')
+      }
+    }
+
+    // 8. 硬控独立槽（定身 / 冰封）与脱离硬控后的免控保护窗（安全阀 1）
+    if (!wasHardCC && this.ccImmunityRemainingMs > 0) {
+      this.ccImmunityRemainingMs = Math.max(0, this.ccImmunityRemainingMs - deltaMs)
+    }
+
+    if (this.stunRemainingMs > 0) {
+      this.stunRemainingMs = Math.max(0, this.stunRemainingMs - deltaMs)
+      if (this.stunRemainingMs === 0) {
+        this.removeStatusMark('stun')
+      }
+    }
+
+    if (this.freezeRemainingMs > 0) {
+      this.freezeRemainingMs = Math.max(0, this.freezeRemainingMs - deltaMs)
+      if (this.freezeRemainingMs === 0) {
+        this.removeStatusMark('freeze')
+        if (this.enemyData.isActive && this.enemyData.currentHealth > 0) {
+          this.applySlow(0.35, 2500)
+        }
+      }
+    }
+
+    const isHardCCNow = this.isStunnedOrFrozen()
+    if (wasHardCC && !isHardCCNow && !this.enemyData.isBerserk) {
+      this.ccImmunityRemainingMs =
+        this.enemyData.type === 'boss'
+          ? EnemyEntity.BOSS_CC_IMMUNITY_MS
+          : EnemyEntity.NORMAL_CC_IMMUNITY_MS
+    }
+
+    // 9. 硬控静止期间仍维持骨架待机动画与状态视觉刷新
+    if (isHardCCNow) {
+      if (this.warriorRig) {
+        this.warriorRig.setState('idle')
+        this.warriorRig.update(Math.min(50, Math.max(8, deltaMs)))
+      }
+      this.refreshStatusVisuals()
+      if (this.aegisOrbitGfx) {
+        this.aegisOrbitPhase += 0.06
+        this.drawBossAegisOrbit()
+      }
+    }
+  }
 
   /**
    * 【金·裂】(bleed) 专克【防御】
-   * 唯一具备破甲能力的基础状态（默认削减 35% 防御，保底 >= 初始值 40%）+ 随敌军移动触发无视防御流血真伤
+   * 唯一具备破甲能力的基础状态（默认削减 35% 防御，保底 >= 初始值 40%）+ 移动/静止保底流血真伤
    */
-  applyBleed(duration: number = 2500, defenseReduction: number = 0.35, bleedDmgPerStep: number = 12): void {
-    this.armorBroken = true
-    this.defenseReductionRatio = Math.min(0.60, Math.max(this.defenseReductionRatio, defenseReduction))
-    this.bleedDamagePerMove = Math.max(this.bleedDamagePerMove, bleedDmgPerStep)
-    this.setStatusMark('bleed', '裂', '#ffd54f', duration)
-
-    if (this.bleedTimer) {
-      this.bleedTimer.destroy()
-    }
-    if (this.scene?.time) {
-      this.bleedTimer = this.scene.time.delayedCall(duration, () => {
-        this.armorBroken = false
-        this.defenseReductionRatio = 0
-        this.bleedDamagePerMove = 0
-        this.removeStatusMark('bleed')
-        this.bleedTimer = undefined
-      })
-    }
+  applyBleed(
+    duration: number = 2500,
+    defenseReduction: number = 0.35,
+    bleedDmgPerStep: number = 12,
+    stationaryFullRate: boolean = false
+  ): void {
+    const safeDur = Math.max(100, duration)
+    this.bleedSlot.remainingMs = Math.max(this.bleedSlot.remainingMs, safeDur)
+    this.bleedSlot.totalMs = Math.max(this.bleedSlot.totalMs, safeDur)
+    this.bleedSlot.defenseReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.bleedSlot.defenseReduction, defenseReduction)
+    )
+    this.bleedSlot.bleedDmgPerStep = Math.max(this.bleedSlot.bleedDmgPerStep, bleedDmgPerStep)
+    this.bleedSlot.stationaryFullRate = this.bleedSlot.stationaryFullRate || stationaryFullRate
+    this.setStatusMark('bleed', '裂', '#ffd54f', this.bleedSlot.remainingMs)
   }
 
   /**
-   * 应用金系【破甲】效果（兼容旧接口，指向防御削减）
+   * 独立破甲槽（用于《八门金锁》等外部破甲来源，与【金·裂】独立共存、到期绝不互相清零）
    */
   applyArmorBreak(duration: number = 2500, percent: number = 0.35): void {
-    this.armorBroken = true
-    this.defenseReductionRatio = Math.min(0.60, Math.max(this.defenseReductionRatio, percent))
-    this.setStatusMark('armor_break', '破', '#ffd54f', duration)
-
-    if (this.scene?.time) {
-      this.scene.time.delayedCall(duration, () => {
-        this.armorBroken = false
-        this.defenseReductionRatio = 0
-        this.removeStatusMark('armor_break')
-      })
-    }
+    const safeDur = Math.max(100, duration)
+    this.armorBreakSlot.remainingMs = Math.max(this.armorBreakSlot.remainingMs, safeDur)
+    this.armorBreakSlot.totalMs = Math.max(this.armorBreakSlot.totalMs, safeDur)
+    this.armorBreakSlot.defenseReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.armorBreakSlot.defenseReduction, percent)
+    )
+    this.setStatusMark('armor_break', '破', '#ffd54f', this.armorBreakSlot.remainingMs)
   }
 
   isArmorBroken(): boolean {
-    return this.armorBroken || this.defenseReductionRatio > 0
+    return this.bleedSlot.remainingMs > 0 || this.armorBreakSlot.remainingMs > 0
   }
 
+  /**
+   * 派生汇总当前有效防御削减（金·裂 + 独立破甲槽加算，严格夹紧于 60% 上限以捍卫 40% 防御保底）
+   */
   getDefenseReductionRatio(): number {
-    return Math.min(0.60, this.defenseReductionRatio)
+    const bleedRed = this.bleedSlot.remainingMs > 0 ? this.bleedSlot.defenseReduction : 0
+    const breakRed = this.armorBreakSlot.remainingMs > 0 ? this.armorBreakSlot.defenseReduction : 0
+    return Math.min(DamageCalculator.MAX_RESISTANCE_REDUCTION, bleedRed + breakRed)
   }
 
   /**
    * 【木·毒】(parasite) 专克【生命】
-   * 每秒损失最大生命 2%（可叠至3层，最高 6%/s）+ 50% 禁疗压制
+   * 每秒损失最大生命 2%（可叠至3层，最高 6%/s）+ 50% 禁疗压制；刷新不重置 500ms 跳字周期
    */
   applyPoison(duration: number = 2500, percentPerSec: number = 0.02): void {
-    this.poisonLayers = Math.min(3, this.poisonLayers + 1)
-    this.healingReductionRatio = 0.50
-    this.setStatusMark('poison', this.poisonLayers > 1 ? `毒${this.poisonLayers}` : '毒', '#4caf50', duration)
-
-    if (this.poisonTimer) {
-      this.poisonTimer.destroy()
-    }
-
-    if (!this.scene?.time) return
-
-    const tickInterval = 500
-    const ticks = Math.max(1, Math.floor(duration / tickInterval))
-    let currentTick = 0
-
-    this.poisonTimer = this.scene.time.addEvent({
-      delay: tickInterval,
-      repeat: ticks - 1,
-      callback: () => {
-        if (!this.active || this.enemyData.currentHealth <= 0) return
-        currentTick++
-
-        // 每 0.5s 结算半秒毒伤
-        const singleDmg = Math.max(3, Math.floor(this.enemyData.maxHealth * (percentPerSec * 0.5) * this.poisonLayers))
-        const actualDmg = this.takeDamage(singleDmg)
-
-        const fx = new CharacterAttackFX(this.scene)
-        fx.damageText({ x: this.x, y: this.y }, actualDmg, { color: '#2e7d32' })
-
-        if (this.enemyData.currentHealth <= 0) {
-          this.die()
-        }
-
-        if (currentTick >= ticks) {
-          this.poisonLayers = 0
-          this.healingReductionRatio = 0
-          this.removeStatusMark('poison')
-        }
-      }
-    })
+    const safeDur = Math.max(100, duration)
+    this.poisonSlot.layers = Math.min(3, this.poisonSlot.layers + 1)
+    this.poisonSlot.remainingMs = Math.max(this.poisonSlot.remainingMs, safeDur)
+    this.poisonSlot.totalMs = Math.max(this.poisonSlot.totalMs, safeDur)
+    this.poisonSlot.percentPerSec = Math.max(this.poisonSlot.percentPerSec, percentPerSec)
+    this.poisonSlot.healingReduction = Math.max(this.poisonSlot.healingReduction, 0.50)
+    this.setStatusMark(
+      'poison',
+      this.poisonSlot.layers > 1 ? `毒${this.poisonSlot.layers}` : '毒',
+      '#4caf50',
+      this.poisonSlot.remainingMs
+    )
   }
 
   getPoisonLayers(): number {
-    return this.poisonLayers
+    return this.poisonSlot.remainingMs > 0 ? this.poisonSlot.layers : 0
+  }
+
+  getHealingReductionRatio(): number {
+    return this.poisonSlot.remainingMs > 0 ? this.poisonSlot.healingReduction : 0
   }
 
   /**
@@ -950,72 +1213,80 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
    * 铁律：严禁附带减速、眩晕控场或破甲！
    */
   applyHeavy(duration: number = 2500, tenacityReduction: number = 0.25, fortitudeReduction: number = 0.40): void {
-    this.heavyActive = true
-    this.tenacityReductionRatio = Math.min(0.60, Math.max(this.tenacityReductionRatio, tenacityReduction))
-    this.fortitudeReductionRatio = Math.min(0.60, Math.max(this.fortitudeReductionRatio, fortitudeReduction))
-    this.setStatusMark('heavy', '重', '#a1887f', duration)
-
-    if (this.heavyTimer) {
-      this.heavyTimer.destroy()
-    }
-    if (this.scene?.time) {
-      this.heavyTimer = this.scene.time.delayedCall(duration, () => {
-        this.heavyActive = false
-        if (!this.magmaActive) {
-          this.tenacityReductionRatio = 0
-          this.fortitudeReductionRatio = 0
-        }
-        this.removeStatusMark('heavy')
-        this.heavyTimer = undefined
-      })
-    }
+    const safeDur = Math.max(100, duration)
+    this.heavySlot.remainingMs = Math.max(this.heavySlot.remainingMs, safeDur)
+    this.heavySlot.totalMs = Math.max(this.heavySlot.totalMs, safeDur)
+    this.heavySlot.tenacityReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.heavySlot.tenacityReduction, tenacityReduction)
+    )
+    this.heavySlot.fortitudeReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.heavySlot.fortitudeReduction, fortitudeReduction)
+    )
+    this.setStatusMark('heavy', '重', '#a1887f', this.heavySlot.remainingMs)
   }
 
   /**
-   * 火生土【熔岩·焦土】区域状态：大幅削减 40% 韧性与 60% 刚毅（保底 40%），不破甲、不减速
+   * 火生土【熔岩·焦土】独立相生槽：削减 40% 韧性与 60% 刚毅（汇总受 60% 上限保护），不破甲、不减速
    */
   applyMagmaField(duration: number = 4000, tenacityReduction: number = 0.40, fortitudeReduction: number = 0.60): void {
-    this.magmaActive = true
-    this.tenacityReductionRatio = Math.min(0.60, Math.max(this.tenacityReductionRatio, tenacityReduction))
-    this.fortitudeReductionRatio = Math.min(0.60, Math.max(this.fortitudeReductionRatio, fortitudeReduction))
-    this.setStatusMark('magma', '熔', '#ff9100', duration)
+    const safeDur = Math.max(100, duration)
+    this.magmaSlot.remainingMs = Math.max(this.magmaSlot.remainingMs, safeDur)
+    this.magmaSlot.totalMs = Math.max(this.magmaSlot.totalMs, safeDur)
+    this.magmaSlot.tenacityReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.magmaSlot.tenacityReduction, tenacityReduction)
+    )
+    this.magmaSlot.fortitudeReduction = Math.min(
+      DamageCalculator.MAX_RESISTANCE_REDUCTION,
+      Math.max(this.magmaSlot.fortitudeReduction, fortitudeReduction)
+    )
+    this.setStatusMark('magma', '熔', '#ff9100', this.magmaSlot.remainingMs)
+  }
 
-    if (this.magmaTimer) {
-      this.magmaTimer.destroy()
-    }
-    if (this.scene?.time) {
-      this.magmaTimer = this.scene.time.delayedCall(duration, () => {
-        this.magmaActive = false
-        this.tenacityReductionRatio = this.heavyActive ? 0.25 : 0
-        this.fortitudeReductionRatio = this.heavyActive ? 0.40 : 0
-        this.removeStatusMark('magma')
-        this.magmaTimer = undefined
-      })
-    }
+  /**
+   * 为【火生土·熔岩焦土】槽设置独立地火 DoT 强度（取 max，不重置跳字周期）
+   */
+  setMagmaDotDamage(damagePerSec: number): void {
+    if (this.magmaSlot.remainingMs <= 0) return
+    this.magmaSlot.dotDamagePerSec = Math.max(this.magmaSlot.dotDamagePerSec, Math.max(0, damagePerSec))
   }
 
   isHeavy(): boolean {
-    return this.heavyActive || this.magmaActive
+    return this.heavySlot.remainingMs > 0 || this.magmaSlot.remainingMs > 0
   }
 
   isInMagma(): boolean {
-    return this.magmaActive
-  }
-
-  getTenacityReductionRatio(): number {
-    return Math.min(0.60, this.tenacityReductionRatio)
-  }
-
-  getFortitudeReductionRatio(): number {
-    return Math.min(0.60, this.fortitudeReductionRatio)
+    return this.magmaSlot.remainingMs > 0
   }
 
   /**
-   * 当处于【土·重】或【熔岩·焦土】的目标受到暴击时，触发额外 20%【负重内震】伤害
+   * 派生汇总有效韧性削减（土·重 + 熔岩焦土独立共存，汇总后夹紧于 60% 上限以保底 40%）
+   */
+  getTenacityReductionRatio(): number {
+    const heavyRed = this.heavySlot.remainingMs > 0 ? this.heavySlot.tenacityReduction : 0
+    const magmaRed = this.magmaSlot.remainingMs > 0 ? this.magmaSlot.tenacityReduction : 0
+    return Math.min(DamageCalculator.MAX_RESISTANCE_REDUCTION, heavyRed + magmaRed)
+  }
+
+  /**
+   * 派生汇总有效刚毅削减（土·重 + 熔岩焦土独立共存，汇总后夹紧于 60% 上限以保底 40%）
+   */
+  getFortitudeReductionRatio(): number {
+    const heavyRed = this.heavySlot.remainingMs > 0 ? this.heavySlot.fortitudeReduction : 0
+    const magmaRed = this.magmaSlot.remainingMs > 0 ? this.magmaSlot.fortitudeReduction : 0
+    return Math.min(DamageCalculator.MAX_RESISTANCE_REDUCTION, heavyRed + magmaRed)
+  }
+
+  /**
+   * 当处于【土·重】或【熔岩·焦土】的目标受到暴击时触发【负重内震】：
+   * 安全阀 2：两者共存时取高阶生效（熔岩 30% / 土重 20%），单次暴击只结算一次内震，熔岩结束后自动平滑回落为土·重
    */
   triggerHeavyCritShock(critDamageDealt: number): number {
     if (!this.isHeavy() || !this.enemyData.isActive || this.enemyData.currentHealth <= 0) return 0
-    const shockDmg = Math.max(2, Math.floor(critDamageDealt * 0.20))
+    const ratio = this.isInMagma() ? 0.30 : 0.20
+    const shockDmg = Math.max(2, Math.floor(critDamageDealt * ratio))
     const dealt = this.takeDamage(shockDmg)
     if (this.scene) {
       const fx = new CharacterAttackFX(this.scene)
@@ -1025,122 +1296,187 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
   }
 
   /**
-   * 应用金生水【寒芒·碎冰】绝对冰封硬控效果（持续 2.5s = 2500ms）
+   * 应用金生水【寒芒·碎冰】绝对冰封独立硬控槽（取最长剩余时间，受免控保护窗制约防永冻）
    */
-  applyFreeze(duration: number = 2500): void {
-    this.isFrozenState = true
-    this.setStatusMark('freeze', '冻', '#40c4ff', duration)
-
-    if (this.scene?.time) {
-      this.scene.time.delayedCall(duration, () => {
-        this.isFrozenState = false
-        this.removeStatusMark('freeze')
-        if (this.active && this.enemyData.currentHealth > 0) {
-          this.applySlow(0.35, 2500)
-        }
-      })
+  applyFreeze(duration: number = 2500, options?: { bypassImmunity?: boolean }): boolean {
+    if (this.enemyData.isBerserk) return false
+    if (!options?.bypassImmunity && this.ccImmunityRemainingMs > 0 && !this.isStunnedOrFrozen()) {
+      return false
     }
+    const safeDur = Math.max(100, duration)
+    this.freezeRemainingMs = Math.max(this.freezeRemainingMs, safeDur)
+    this.setStatusMark('freeze', '冻', '#40c4ff', this.freezeRemainingMs)
+    return true
   }
 
   /**
    * 【火·灼】(burn) 放大【攻击力】
-   * 每 0.5s 结算一次高频火伤 DoT，阵亡时触发【余烬爆燃】
+   * 每 0.5s 结算一次高频火伤 DoT，阵亡时触发【余烬爆燃】；
+   * 高伤绝不被低伤覆盖（Math.max），且刷新绝不重置 500ms 跳字周期
    */
   applyBurn(
     damagePerSec: number,
     duration: number = 2500,
     onDeathExplode?: (enemy: EnemyEntity) => void
   ): void {
-    this.isBurning = true
+    const safeDur = Math.max(100, duration)
+    this.burnSlot.remainingMs = Math.max(this.burnSlot.remainingMs, safeDur)
+    this.burnSlot.totalMs = Math.max(this.burnSlot.totalMs, safeDur)
+    this.burnSlot.damagePerSec = Math.max(this.burnSlot.damagePerSec, Math.max(2, damagePerSec))
     if (onDeathExplode) {
       this.onBurnDeathCallback = onDeathExplode
     }
-    this.setStatusMark('burn', '灼', '#ff5252', duration)
-
-    if (this.burnTimer) {
-      this.burnTimer.destroy()
-    }
-
-    if (!this.scene?.time) return
-
-    const tickInterval = 500
-    const ticks = Math.max(1, Math.floor(duration / tickInterval))
-    let currentTick = 0
-
-    this.burnTimer = this.scene.time.addEvent({
-      delay: tickInterval,
-      repeat: ticks - 1,
-      callback: () => {
-        if (!this.active || this.enemyData.currentHealth <= 0) return
-        currentTick++
-
-        const tickDmg = Math.max(2, Math.floor(damagePerSec * 0.5))
-        const actualDmg = this.takeDamage(tickDmg)
-        const fx = new CharacterAttackFX(this.scene)
-        fx.damageText({ x: this.x, y: this.y }, actualDmg, { color: '#ff1744' })
-
-        if (this.enemyData.currentHealth <= 0) {
-          this.die()
-        }
-
-        if (currentTick >= ticks) {
-          this.isBurning = false
-          this.removeStatusMark('burn')
-        }
-      }
-    })
+    this.setStatusMark('burn', '灼', '#ff5252', this.burnSlot.remainingMs)
   }
 
   /**
-   * 应用硬控定身/眩晕效果（仅由相生反应如水生木藤蔓定身、或 Boss 破盾触发）
+   * 应用硬控定身/眩晕独立槽（取最长剩余时间，短控绝不打断长控；受免控保护窗制约，破命门/破壁可穿透）
    */
-  applyStun(duration: number): void {
-    this.isStunnedState = true
-    this.setStatusMark('stun', '定', '#9c6b2f', duration)
-
-    if (this.scene?.time) {
-      this.scene.time.delayedCall(duration, () => {
-        this.isStunnedState = false
-        this.removeStatusMark('stun')
-      })
+  applyStun(duration: number, options?: { bypassImmunity?: boolean }): boolean {
+    if (this.enemyData.isBerserk) return false
+    if (!options?.bypassImmunity && this.ccImmunityRemainingMs > 0 && !this.isStunnedOrFrozen()) {
+      return false
     }
+    const safeDur = Math.max(100, duration)
+    this.stunRemainingMs = Math.max(this.stunRemainingMs, safeDur)
+    this.setStatusMark('stun', '定', '#9c6b2f', this.stunRemainingMs)
+    return true
   }
 
   /**
    * 【水·湿】(wet) 专克【移动速度】
-   * 唯一具备减速软控能力的基础状态（默认减速 35%，持续 2.5s = 2500ms）
+   * 支持多来源减速独立共存并自动按最高生效值派生（短时强减速到期后，未到期的常规减速无缝保留！）
    */
   applySlow(percent: number = 0.35, duration: number = 2500): void {
-    this.slowPercent = Math.max(this.slowPercent, percent)
-    this.setStatusMark('slow', '湿', '#3f5f7a', duration)
-
-    if (this.scene?.time) {
-      this.scene.time.delayedCall(duration, () => {
-        this.slowPercent = 0
-        this.removeStatusMark('slow')
-      })
+    // 容错防御：若历史调用误传 (durationMs, percent)，自动纠正而非清零已有减速
+    let effPercent = percent
+    let effDuration = duration
+    if (effPercent > 1 && effDuration > 0 && effDuration <= 1) {
+      effPercent = duration
+      effDuration = percent
     }
+    const clampedPct = Math.min(EnemyEntity.MAX_SLOW_PERCENT, Math.max(0.05, effPercent))
+    const safeDur = Math.max(100, effDuration)
+
+    const existingSame = this.slowEntries.find(e => Math.abs(e.percent - clampedPct) < 0.01)
+    if (existingSame) {
+      existingSame.remainingMs = Math.max(existingSame.remainingMs, safeDur)
+    } else {
+      this.slowEntries.push({ percent: clampedPct, remainingMs: safeDur })
+    }
+
+    const maxRemaining = this.slowEntries.reduce((m, e) => Math.max(m, e.remainingMs), safeDur)
+    this.setStatusMark('slow', '湿', '#3f5f7a', maxRemaining)
   }
 
   /**
    * 检查是否处于减速状态
    */
   isSlowed(): boolean {
-    return this.slowPercent > 0
+    return this.getSlowPercent() > 0
   }
 
   /**
-   * 获取减速百分比
+   * 获取当前最高有效减速百分比（多减速源取最大值，封顶 65%）
    */
   getSlowPercent(): number {
-    return this.slowPercent
+    if (this.slowEntries.length === 0) return 0
+    let maxPct = 0
+    for (const entry of this.slowEntries) {
+      if (entry.remainingMs > 0 && entry.percent > maxPct) {
+        maxPct = entry.percent
+      }
+    }
+    return Math.min(EnemyEntity.MAX_SLOW_PERCENT, maxPct)
   }
 
   /**
    * 是否处于眩晕/定身或冰冻硬控中
    */
   isStunnedOrFrozen(): boolean {
-    return this.isStunnedState || this.isFrozenState
+    return this.stunRemainingMs > 0 || this.freezeRemainingMs > 0
+  }
+
+  /**
+   * 是否处于硬控免控保护窗中
+   */
+  isCCImmune(): boolean {
+    return this.enemyData.isBerserk || this.ccImmunityRemainingMs > 0
+  }
+
+  getCCImmunityRemainingMs(): number {
+    return this.ccImmunityRemainingMs
+  }
+
+  /**
+   * 获取敌军 10 槽独立状态机实时快照
+   */
+  public getStatusSnapshot(): EnemyStatusSnapshot {
+    const slowRemaining = this.slowEntries.reduce((m, e) => Math.max(m, e.remainingMs), 0)
+    return {
+      baseStatuses: {
+        bleed: {
+          active: this.bleedSlot.remainingMs > 0,
+          remainingMs: this.bleedSlot.remainingMs,
+          defenseReduction: this.bleedSlot.remainingMs > 0 ? this.bleedSlot.defenseReduction : 0,
+          bleedDmgPerStep: this.bleedSlot.remainingMs > 0 ? this.bleedSlot.bleedDmgPerStep : 0,
+          stationaryFullRate: this.bleedSlot.stationaryFullRate
+        },
+        armorBreak: {
+          active: this.armorBreakSlot.remainingMs > 0,
+          remainingMs: this.armorBreakSlot.remainingMs,
+          defenseReduction: this.armorBreakSlot.remainingMs > 0 ? this.armorBreakSlot.defenseReduction : 0
+        },
+        parasite: {
+          active: this.poisonSlot.remainingMs > 0,
+          remainingMs: this.poisonSlot.remainingMs,
+          layers: this.getPoisonLayers(),
+          percentPerSec: this.poisonSlot.remainingMs > 0 ? this.poisonSlot.percentPerSec : 0,
+          healingReduction: this.getHealingReductionRatio()
+        },
+        wet: {
+          active: this.isSlowed(),
+          remainingMs: slowRemaining,
+          slowPercent: this.getSlowPercent()
+        },
+        burn: {
+          active: this.burnSlot.remainingMs > 0,
+          remainingMs: this.burnSlot.remainingMs,
+          damagePerSec: this.burnSlot.remainingMs > 0 ? this.burnSlot.damagePerSec : 0
+        },
+        heavy: {
+          active: this.heavySlot.remainingMs > 0,
+          remainingMs: this.heavySlot.remainingMs,
+          tenacityReduction: this.heavySlot.remainingMs > 0 ? this.heavySlot.tenacityReduction : 0,
+          fortitudeReduction: this.heavySlot.remainingMs > 0 ? this.heavySlot.fortitudeReduction : 0
+        }
+      },
+      reactionStatuses: {
+        magma: {
+          active: this.magmaSlot.remainingMs > 0,
+          remainingMs: this.magmaSlot.remainingMs,
+          tenacityReduction: this.magmaSlot.remainingMs > 0 ? this.magmaSlot.tenacityReduction : 0,
+          fortitudeReduction: this.magmaSlot.remainingMs > 0 ? this.magmaSlot.fortitudeReduction : 0,
+          dotDamagePerSec: this.magmaSlot.remainingMs > 0 ? this.magmaSlot.dotDamagePerSec : 0
+        },
+        stun: {
+          active: this.stunRemainingMs > 0,
+          remainingMs: this.stunRemainingMs
+        },
+        freeze: {
+          active: this.freezeRemainingMs > 0,
+          remainingMs: this.freezeRemainingMs
+        }
+      },
+      derived: {
+        defenseReductionRatio: this.getDefenseReductionRatio(),
+        tenacityReductionRatio: this.getTenacityReductionRatio(),
+        fortitudeReductionRatio: this.getFortitudeReductionRatio(),
+        slowPercent: this.getSlowPercent(),
+        isHardCC: this.isStunnedOrFrozen(),
+        ccImmunityRemainingMs: this.ccImmunityRemainingMs
+      }
+    }
   }
 
   /**
@@ -1160,7 +1496,7 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       if (this.enemyData.isBerserk) return this.enemyData.speed
       return 0
     }
-    return Math.max(0, this.enemyData.speed * (1 - this.slowPercent))
+    return Math.max(0, this.enemyData.speed * (1 - this.getSlowPercent()))
   }
 
   private clearAllTimers(): void {
@@ -1174,26 +1510,18 @@ export class EnemyEntity extends Phaser.GameObjects.Container {
       this.vampiricTimer.destroy()
       this.vampiricTimer = undefined
     }
-    if (this.poisonTimer) {
-      this.poisonTimer.destroy()
-      this.poisonTimer = undefined
-    }
-    if (this.burnTimer) {
-      this.burnTimer.destroy()
-      this.burnTimer = undefined
-    }
-    if (this.heavyTimer) {
-      this.heavyTimer.destroy()
-      this.heavyTimer = undefined
-    }
-    if (this.magmaTimer) {
-      this.magmaTimer.destroy()
-      this.magmaTimer = undefined
-    }
-    if (this.bleedTimer) {
-      this.bleedTimer.destroy()
-      this.bleedTimer = undefined
-    }
+    this.bleedSlot.remainingMs = 0
+    this.armorBreakSlot.remainingMs = 0
+    this.poisonSlot.remainingMs = 0
+    this.poisonSlot.layers = 0
+    this.burnSlot.remainingMs = 0
+    this.onBurnDeathCallback = undefined
+    this.heavySlot.remainingMs = 0
+    this.magmaSlot.remainingMs = 0
+    this.slowEntries = []
+    this.stunRemainingMs = 0
+    this.freezeRemainingMs = 0
+    this.ccImmunityRemainingMs = 0
     if (this.freezeOverlay && this.freezeOverlay.active) {
       this.freezeOverlay.destroy()
       this.freezeOverlay = undefined

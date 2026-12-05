@@ -4,6 +4,7 @@ import {
   ElementalStatusType,
   ElementalReactionType,
   ActiveElementalStatus,
+  ActiveReactionStatus,
   ElementalReactionResult
 } from '@/types/elemental'
 import { EnemyEntity } from '@/entities/EnemyEntity'
@@ -15,9 +16,13 @@ import { playDualSealReactionBanner } from '@/ui/InkTheme'
 export interface HandleAttackOptions {
   /** 攻击者武将ID */
   attackerHeroId?: string
-  /** 与该攻击者结成 160px 相生阵脉的搭档五行（优先锁定该搭档元素触发相生） */
+  /** 与该攻击者结成 160px 相生阵脉的单一主搭档五行（兼容旧调用） */
   leylinePartnerWuXing?: WuXing
-  /** 目标是否处于 160px 相生阵脉射程交叠区内（元素衰减减缓 30%，反应增伤 +35%，破铁壁效率 +35%） */
+  /** 与该攻击者结成 160px 相生阵脉的全部搭档五行列表（五虎成环时至多 2 个：生我者 + 我生者） */
+  leylinePartnerWuXings?: WuXing[]
+  /** 目标实际处于哪几个 160px 相生阵脉搭档的射程交叠区内（按实际参与反应的搭档逐个精准判定 +35% 增伤与破壁） */
+  leylineOverlapWuXings?: WuXing[]
+  /** 目标是否处于 160px 相生阵脉射程交叠区内（兼容旧调用；若传入 leylineOverlapWuXings 则优先按搭档精确判定） */
   inLeylineOverlap?: boolean
   /** 天时得令/失令等增伤区加成（加算入增伤区） */
   weatherDamageBonus?: number
@@ -31,16 +36,39 @@ export interface HandleAttackOptions {
   aegisBreakBonus?: number
   /** 元素状态持续时间倍率（如《空城抚琴》延长 +45%，即 1.45） */
   statusDurationMultiplier?: number
+  /** 仅挂载/刷新基础状态，不抢占触发相生反应 ICD（供次级附属判定使用） */
+  skipReactionTrigger?: boolean
+  /** 《潼关割袍》：静止/硬控期间【金·裂】流血真伤按 100% 全额结算（默认为 50% 保底） */
+  stationaryBleedFull?: boolean
+}
+
+const REACTION_PRIORITY_WEIGHT: Record<ElementalReactionType, number> = {
+  wildfire: 2.4,
+  spikes: 1.8,
+  shatter: 1.7,
+  magma: 1.6,
+  nourish: 1.5,
+  vaporize: 1.2
+}
+
+const REACTION_PERSIST_DURATION_MS: Record<ElementalReactionType, number> = {
+  nourish: 2000,
+  wildfire: 3500,
+  magma: 4000,
+  spikes: 2500,
+  shatter: 2500,
+  vaporize: 2000
 }
 
 /**
- * 五行元素连锁反应管理器（全局单例）
+ * 五行元素连锁反应管理器（全局单例 · 10 槽全共存体系）
  * 严格遵循《三国五行塔防》第一性原理设计规范：
- * 1. 五大基础状态（裂/毒/湿/灼/重）默认紧凑附着 2.5s (2500ms)，多元素独立并存；
- * 2. 触发相生反应【绝不抹除】底层克制状态，改为对同一目标设有 1.5s (1500ms) 同名相生反应内置冷却 (ICD)；
- * 3. 【相生共鸣取优法则】：反应基础基数始终取双将中 max(A, B) + 0.25 * min(A, B)；
- * 4. 【160px 相生阵脉连线】：优先定向锁搭档元素，交叠区衰减减缓 30%、反应威力与破壁效率 +35%（归入增伤区加算）；
- * 5. 严格一对一属性边界：土·重与火生土·熔岩专克【韧性 & 刚毅】，严禁附带减速或破甲。
+ * 1. 五大基础状态（裂/毒/湿/灼/重）+ 五大相生反应态（滋养/燎原/熔岩/锋芒/碎冰）10 槽独立并存、各自计时结算；
+ * 2. 触发相生反应【绝不抹除】底层克制状态，且 5 种相生反应各自享有独立 1.5s ICD；
+ * 3. 单次攻击可独立结算全部满足条件且未冷却的相生反应（按 Boss 命门弱点 > 阵脉交叠搭档 > 高倍率排序）；
+ * 4. 【相生共鸣取优法则】：反应基础基数始终取双将中 max(A, B) + 0.25 * min(A, B)；
+ * 5. 【多搭档 160px 相生阵脉】：支持五虎成环同时连结两个相生搭档，按实际参与反应的搭档独立结算交叠区 +35% 增伤与破壁；
+ * 6. 严格一对一属性边界：土·重与火生土·熔岩专克【韧性 & 刚毅】，严禁附带减速或破甲。
  */
 export class ElementalReactionManager {
   public static readonly DEFAULT_ATTACHMENT_MS = 2500
@@ -51,12 +79,17 @@ export class ElementalReactionManager {
   private enemyManager?: EnemyManager
 
   /**
-   * 敌人身上并存的五大五行状态：Map<EnemyId, Map<WuXing, ActiveElementalStatus>>
+   * 敌人身上并存的五大五行基础状态槽：Map<EnemyInstanceId, Map<WuXing, ActiveElementalStatus>>
    */
   private multiStatusMap: Map<string, Map<WuXing, ActiveElementalStatus>> = new Map()
 
   /**
-   * 同目标同名相生反应内置冷却时间戳：Map<EnemyId, Map<ElementalReactionType, number>>
+   * 敌人身上并存的五大五行相生反应独立状态槽：Map<EnemyInstanceId, Map<ElementalReactionType, ActiveReactionStatus>>
+   */
+  private activeReactionMap: Map<string, Map<ElementalReactionType, ActiveReactionStatus>> = new Map()
+
+  /**
+   * 同目标同名相生反应内置冷却时间戳：Map<EnemyInstanceId, Map<ElementalReactionType, number>>
    */
   private reactionIcdMap: Map<string, Map<ElementalReactionType, number>> = new Map()
 
@@ -72,8 +105,11 @@ export class ElementalReactionManager {
   /** 水火蒸发冲击波（兼容保留） */
   private vaporizeShockwaveEnabled: boolean = false
 
-  /** 模拟时钟（当无 Phaser Scene 时用于单元测试 ICD 判定） */
+  /** 模拟时钟（当无 Phaser Scene 时用于单元测试 ICD 与状态过期判定） */
   private mockNowMs: number = 10000
+
+  /** 战斗逻辑时钟（与 BattleSystem.elapsedTime 及 timeScale 同步，null 表示使用 scene.time / mockNowMs） */
+  private battleClockMs: number | null = null
 
   /** Boss 铁壁完全击穿时的回调（用于通知 BattleSystem 充能 +35% 军令能量） */
   private onBossAegisShatteredCallback?: (enemy: EnemyEntity, reactionType: ElementalReactionType) => void
@@ -84,6 +120,17 @@ export class ElementalReactionManager {
   constructor(scene?: Phaser.Scene, enemyManager?: EnemyManager) {
     this.scene = scene
     this.enemyManager = enemyManager
+  }
+
+  /**
+   * 统一解析敌军实例键名（全项目唯一标准，彻底杜绝 enemyData.id 与 instanceId 错位）
+   */
+  public static resolveEnemyKey(targetOrId: EnemyEntity | string): string {
+    if (typeof targetOrId === 'string') {
+      return targetOrId
+    }
+    const data = targetOrId?.getEnemyData?.() as any
+    return data?.instanceId || data?.id || 'unknown_enemy'
   }
 
   public static getInstance(scene?: Phaser.Scene, enemyManager?: EnemyManager): ElementalReactionManager {
@@ -128,11 +175,24 @@ export class ElementalReactionManager {
     return this.attachmentDurationMs
   }
 
+  /**
+   * 同步战斗加速时钟（确保 1x~5x 倍速与暂停下，状态窗口与 1.5s ICD 完全精准对齐）
+   */
+  public syncBattleClock(elapsedMs: number): void {
+    this.battleClockMs = 10000 + Math.max(0, elapsedMs)
+  }
+
   public advanceMockTime(deltaMs: number): void {
     this.mockNowMs += deltaMs
+    if (this.battleClockMs !== null) {
+      this.battleClockMs += deltaMs
+    }
   }
 
   private getNowMs(): number {
+    if (this.battleClockMs !== null) {
+      return this.battleClockMs
+    }
     return this.scene?.time?.now ?? this.mockNowMs
   }
 
@@ -148,15 +208,66 @@ export class ElementalReactionManager {
    * 获取敌人身上的唯一标识（优先取 instanceId，兼容单元测试中的 id）
    */
   private getEnemyKey(target: EnemyEntity): string {
-    const data = target.getEnemyData() as any
-    return data.instanceId || data.id || 'unknown_enemy'
+    return ElementalReactionManager.resolveEnemyKey(target)
   }
 
   /**
-   * 当英雄对敌人造成五行附着攻击时调用
-   * 1. 先挂载/刷新本次攻击对应的基础五行状态（持续 2.5s，交叠区内延长至 3.25s）；
-   * 2. 检查目标身上并存的其他五行状态是否构成【五行相生】（若有 160px 阵脉搭档则优先锁定搭档元素）；
-   * 3. 若命中相生且未处于该目标 1.5s 同名反应 ICD 中，则触发相生反应（绝不抹除底层状态！）。
+   * 按当前时间戳清理目标敌人已自然到期的基础状态槽与相生反应槽（仅删到期槽，绝不影响其他共存槽）
+   */
+  private pruneExpiredForEnemy(enemyId: string): void {
+    const now = this.getNowMs()
+
+    const baseMap = this.multiStatusMap.get(enemyId)
+    if (baseMap) {
+      for (const [wx, st] of baseMap.entries()) {
+        if (st.expiresAtMs !== undefined && now >= st.expiresAtMs) {
+          baseMap.delete(wx)
+        } else if (st.expiresAtMs !== undefined) {
+          st.remainingMs = Math.max(0, st.expiresAtMs - now)
+        }
+      }
+      if (baseMap.size === 0) {
+        this.multiStatusMap.delete(enemyId)
+      }
+    }
+
+    const rxMap = this.activeReactionMap.get(enemyId)
+    if (rxMap) {
+      for (const [rxType, rxSt] of rxMap.entries()) {
+        if (now >= rxSt.expiresAtMs) {
+          rxMap.delete(rxType)
+        } else {
+          rxSt.remainingMs = Math.max(0, rxSt.expiresAtMs - now)
+        }
+      }
+      if (rxMap.size === 0) {
+        this.activeReactionMap.delete(enemyId)
+      }
+    }
+  }
+
+  /**
+   * 判定目标是否处于攻击者与指定相生搭档的 160px 阵脉射程交叠区内
+   */
+  private isPartnerInLeylineOverlap(partnerWuXing: WuXing, options?: HandleAttackOptions): boolean {
+    if (options?.leylineOverlapWuXings) {
+      return options.leylineOverlapWuXings.includes(partnerWuXing)
+    }
+    if (options?.leylinePartnerWuXing && options.leylinePartnerWuXing !== partnerWuXing) {
+      return false
+    }
+    return Boolean(options?.inLeylineOverlap)
+  }
+
+  private isPartnerLinkedByLeyline(partnerWuXing: WuXing, options?: HandleAttackOptions): boolean {
+    if (options?.leylinePartnerWuXings) {
+      return options.leylinePartnerWuXings.includes(partnerWuXing)
+    }
+    return options?.leylinePartnerWuXing === partnerWuXing
+  }
+
+  /**
+   * 当英雄对敌人造成五行附着攻击时调用（兼容返回最高优先级反应结果；内部委托 handleAttackAll 独立结算全部相生）
    */
   public handleAttack(
     target: EnemyEntity,
@@ -164,52 +275,124 @@ export class ElementalReactionManager {
     baseAttack: number,
     options?: HandleAttackOptions
   ): ElementalReactionResult | null {
+    const results = this.handleAttackAll(target, attackerWuXing, baseAttack, options)
+    return results.length > 0 ? results[0] : null
+  }
+
+  /**
+   * 【10 槽全共存核心入口】单次攻击独立挂载基础状态，并按战术优先级独立结算全部未冷却的相生反应（至多 2 个：生我者 + 我生者）
+   * 1. 先按 Boss 命门弱点 > 阵脉交叠搭档 > 阵脉连线搭档 > 高倍率收集所有可触发且未在 1.5s ICD 内的相生组合；
+   * 2. 始终挂载/刷新当前攻击的五行基础状态槽（取最长剩余时间与最高攻击基数，绝不抹除其他 4 个基础槽）；
+   * 3. 逐一独立结算每个相生反应，各自按对应搭档精准享受阵脉 +35% 增伤/破壁，各自写入独立相生反应槽与独立 1.5s ICD。
+   */
+  public handleAttackAll(
+    target: EnemyEntity,
+    attackerWuXing: WuXing,
+    baseAttack: number,
+    options?: HandleAttackOptions
+  ): ElementalReactionResult[] {
     if (!target.active || target.getEnemyData().currentHealth <= 0) {
-      return null
+      return []
     }
 
     const enemyId = this.getEnemyKey(target)
+    this.pruneExpiredForEnemy(enemyId)
+
     let enemyStatuses = this.multiStatusMap.get(enemyId)
     if (!enemyStatuses) {
       enemyStatuses = new Map()
       this.multiStatusMap.set(enemyId, enemyStatuses)
     }
 
-    // 1. 查找可与本次攻击产生相生反应的已附着状态（优先【160px 阵脉定向反应锁】）
-    let matchedStatus: ActiveElementalStatus | undefined
-    let matchedReaction: ElementalReactionType | null = null
+    // 1. 收集所有可与本次攻击构成【五行相生】且未在自身 1.5s ICD 内的已附着状态（绝不互相截胡！）
+    const weaknessReactions = target.getEnemyData().weaknessReactions ?? []
+    const candidates: Array<{
+      existing: ActiveElementalStatus
+      reaction: ElementalReactionType
+      inOverlap: boolean
+      isLinked: boolean
+      isBossWeakness: boolean
+      weight: number
+    }> = []
 
-    if (options?.leylinePartnerWuXing && enemyStatuses.has(options.leylinePartnerWuXing)) {
-      const candidate = enemyStatuses.get(options.leylinePartnerWuXing)!
-      const rx = this.checkReaction(candidate.wuXing, attackerWuXing)
-      if (rx && !this.isReactionOnCooldown(enemyId, rx)) {
-        matchedStatus = candidate
-        matchedReaction = rx
-      }
-    }
-
-    if (!matchedReaction) {
+    if (!options?.skipReactionTrigger) {
       for (const existing of enemyStatuses.values()) {
         if (existing.wuXing === attackerWuXing) continue
         const rx = this.checkReaction(existing.wuXing, attackerWuXing)
-        if (rx && !this.isReactionOnCooldown(enemyId, rx)) {
-          matchedStatus = existing
-          matchedReaction = rx
-          break
-        }
+        if (!rx || this.isReactionOnCooldown(enemyId, rx)) continue
+        candidates.push({
+          existing,
+          reaction: rx,
+          inOverlap: this.isPartnerInLeylineOverlap(existing.wuXing, options),
+          isLinked: this.isPartnerLinkedByLeyline(existing.wuXing, options),
+          isBossWeakness: weaknessReactions.includes(rx),
+          weight: REACTION_PRIORITY_WEIGHT[rx] ?? 1.0
+        })
       }
+
+      // 战术排序：Boss 命脉弱点优先 > 阵脉交叠区搭档优先 > 阵脉连线搭档优先 > 高倍率优先
+      candidates.sort((a, b) => {
+        if (a.isBossWeakness !== b.isBossWeakness) return a.isBossWeakness ? -1 : 1
+        if (a.inOverlap !== b.inOverlap) return a.inOverlap ? -1 : 1
+        if (a.isLinked !== b.isLinked) return a.isLinked ? -1 : 1
+        return b.weight - a.weight
+      })
     }
 
-    // 2. 始终挂载/刷新当前攻击的五行基础状态（相生绝不抹除底层状态！）
-    this.applyElementalStatus(target, attackerWuXing, baseAttack, options)
+    // 2. 始终挂载/刷新当前攻击的五行基础状态槽（相生绝不抹除底层状态！）
+    const anyLeylineOverlap =
+      Boolean(options?.inLeylineOverlap) || (options?.leylineOverlapWuXings?.length ?? 0) > 0
+    this.applyElementalStatus(target, attackerWuXing, baseAttack, {
+      ...options,
+      inLeylineOverlap: anyLeylineOverlap
+    })
 
-    // 3. 若满足相生反应条件且未在 ICD 内，立即触发相生化学连锁
-    if (matchedReaction && matchedStatus) {
-      this.recordReactionCooldown(enemyId, matchedReaction)
-      return this.triggerReaction(matchedReaction, target, attackerWuXing, baseAttack, matchedStatus, options)
+    // 3. 逐一独立结算全部满足条件的相生反应（各自独立 ICD、各自独立反应槽、各自精准阵脉判定）
+    const results: ElementalReactionResult[] = []
+    for (const cand of candidates) {
+      if (!target.active || target.getEnemyData().currentHealth <= 0) break
+      if (this.isReactionOnCooldown(enemyId, cand.reaction)) continue
+
+      this.recordReactionCooldown(enemyId, cand.reaction)
+      const rxResult = this.triggerReaction(
+        cand.reaction,
+        target,
+        attackerWuXing,
+        baseAttack,
+        cand.existing,
+        {
+          ...options,
+          inLeylineOverlap: cand.inOverlap
+        }
+      )
+      this.recordActiveReactionSlot(enemyId, rxResult)
+      results.push(rxResult)
     }
 
-    return null
+    return results
+  }
+
+  private recordActiveReactionSlot(enemyId: string, result: ElementalReactionResult): void {
+    const now = this.getNowMs()
+    const duration = result.ccDuration ?? REACTION_PERSIST_DURATION_MS[result.reactionType] ?? 2500
+    let rxMap = this.activeReactionMap.get(enemyId)
+    if (!rxMap) {
+      rxMap = new Map()
+      this.activeReactionMap.set(enemyId, rxMap)
+    }
+    const prev = rxMap.get(result.reactionType)
+    const expiresAtMs = Math.max(prev?.expiresAtMs ?? 0, now + duration)
+    rxMap.set(result.reactionType, {
+      reactionType: result.reactionType,
+      reactionName: result.reactionName,
+      remainingMs: expiresAtMs - now,
+      totalMs: Math.max(prev?.totalMs ?? 0, duration),
+      expiresAtMs,
+      baseAttack: Math.max(prev?.baseAttack ?? 0, result.baseReactionAttack ?? 0),
+      leylineBoosted: Boolean(result.leylineBoosted || prev?.leylineBoosted),
+      primaryHeroId: result.primaryHeroId || prev?.primaryHeroId,
+      assistHeroId: result.assistHeroId || prev?.assistHeroId
+    })
   }
 
   /**
@@ -285,6 +468,7 @@ export class ElementalReactionManager {
 
   /**
    * 挂载五大基础五行状态（默认紧凑附着 2.5s = 2500ms；处于 160px 阵脉交叠区时衰减减缓 30%，即延长至 3250ms）
+   * 遵循 10 槽全共存准则：刷新只延长期限与抬高攻击基数（Math.max），绝不缩短或抹除其他元素槽！
    */
   private applyElementalStatus(
     target: EnemyEntity,
@@ -293,6 +477,7 @@ export class ElementalReactionManager {
     options?: HandleAttackOptions
   ): void {
     const enemyId = this.getEnemyKey(target)
+    const now = this.getNowMs()
     const baseDur = options?.inLeylineOverlap
       ? Math.round(this.attachmentDurationMs * 1.3)
       : this.attachmentDurationMs
@@ -332,10 +517,14 @@ export class ElementalReactionManager {
         target.setElementalMark?.('earth', '【重】', '#a1887f', duration)
         break
       case 'metal':
-        // 【金·裂】专克【防御】：唯一具备破甲能力的基础状态（降低 35% 防御）+ 移动流血真伤
+        // 【金·裂】专克【防御】：唯一具备破甲能力的基础状态（降低 35% 防御）+ 移动/静止保底流血真伤
         statusType = 'bleed'
         if (typeof target.applyBleed === 'function') {
-          target.applyBleed(duration, 0.35, Math.max(6, Math.floor(baseAttack * 0.15)))
+          if (options?.stationaryBleedFull) {
+            target.applyBleed(duration, 0.35, Math.max(6, Math.floor(baseAttack * 0.15)), true)
+          } else {
+            target.applyBleed(duration, 0.35, Math.max(6, Math.floor(baseAttack * 0.15)))
+          }
         } else {
           target.applyArmorBreak?.(duration, 0.35)
         }
@@ -351,32 +540,26 @@ export class ElementalReactionManager {
 
     const prevStatus = enemyStatuses.get(wuXing)
     const nextStacks = wuXing === 'wood' ? Math.min(3, (prevStatus?.stacks || 0) + 1) : 1
+    const expiresAtMs = Math.max(prevStatus?.expiresAtMs ?? 0, now + duration)
+    const prevAttack = prevStatus?.attackerAttack ?? 0
+    const nextAttack = Math.max(prevAttack, baseAttack)
+    const nextHeroId =
+      baseAttack >= prevAttack
+        ? (options?.attackerHeroId || prevStatus?.attackerHeroId)
+        : (prevStatus?.attackerHeroId || options?.attackerHeroId)
 
     const newStatus: ActiveElementalStatus = {
       type: statusType,
       wuXing,
-      remainingMs: duration,
-      totalMs: duration,
+      remainingMs: expiresAtMs - now,
+      totalMs: Math.max(prevStatus?.totalMs ?? 0, duration),
+      expiresAtMs,
       stacks: nextStacks,
-      attackerAttack: prevStatus ? Math.max(prevStatus.attackerAttack || 0, baseAttack) : baseAttack,
-      attackerHeroId: options?.attackerHeroId || prevStatus?.attackerHeroId
+      attackerAttack: nextAttack,
+      attackerHeroId: nextHeroId
     }
 
     enemyStatuses.set(wuXing, newStatus)
-
-    // 到期后仅清理该元素自身状态，绝不影响其他并存元素
-    if (this.scene?.time) {
-      this.scene.time.delayedCall(duration, () => {
-        const map = this.multiStatusMap.get(enemyId)
-        if (map) {
-          const cur = map.get(wuXing)
-          if (cur === newStatus) {
-            map.delete(wuXing)
-            target.clearElementalMark?.(wuXing)
-          }
-        }
-      })
-    }
   }
 
   /**
@@ -441,7 +624,7 @@ export class ElementalReactionManager {
       case 'nourish': {
         // 水生木【滋养·蔓延】：将【水·湿】软控升级为 2.0s 藤蔓硬控定身，并向周围 90px 扩散【木·毒】
         const extraDmg = Math.floor(optimalBaseAttack * 1.5 * totalDmgIncreaseMult * totalVulnMult)
-        target.takeDamage(extraDmg, true)
+        target.takeDamage(extraDmg, true, true)
         target.applyStun(2000)
 
         if (this.enemyManager) {
@@ -474,13 +657,13 @@ export class ElementalReactionManager {
         const poisonStacks = Math.max(1, target.getPoisonLayers?.() || existingStatus.stacks || 1)
         const maxHpBurst = Math.min(optimalBaseAttack * 3, Math.floor((enemyData.maxHealth || 0) * 0.025 * poisonStacks))
         const extraDmg = Math.floor((optimalBaseAttack * 2.4 + maxHpBurst) * totalDmgIncreaseMult * totalVulnMult)
-        target.takeDamage(extraDmg, true)
+        target.takeDamage(extraDmg, true, true)
 
         if (this.enemyManager) {
           const nearby = this.enemyManager.getEnemiesInRange(targetPos, 110)
           for (const near of nearby) {
             if (near !== target) {
-              near.takeDamage(Math.floor(extraDmg * 0.75), true)
+              near.takeDamage(Math.floor(extraDmg * 0.75), true, true)
             }
             this.applyElementalStatus(near, 'fire', optimalBaseAttack)
             near.hitShake?.(5)
@@ -502,10 +685,11 @@ export class ElementalReactionManager {
       }
 
       case 'magma': {
-        // 火生土【熔岩·焦土】：生成 4.0s 熔岩焦土，区域内削减 40% 韧性与 60% 刚毅（严禁附带减速与破甲！）
+        // 火生土【熔岩·焦土】：生成 4.0s 熔岩焦土，区域内削减 40% 韧性与 60% 刚毅 + 独立地火 DoT（严禁附带减速与破甲！）
         const extraDmg = Math.floor(optimalBaseAttack * 1.6 * totalDmgIncreaseMult * totalVulnMult)
-        target.takeDamage(extraDmg, true)
+        target.takeDamage(extraDmg, true, true)
         target.applyMagmaField?.(4000, 0.40, 0.60)
+        target.setMagmaDotDamage?.(Math.max(6, Math.floor(optimalBaseAttack * 0.45)))
         target.triggerHeavyCritShock?.(extraDmg)
 
         if (this.enemyManager) {
@@ -513,7 +697,8 @@ export class ElementalReactionManager {
           for (const near of nearby) {
             if (near !== target) {
               near.applyMagmaField?.(4000, 0.40, 0.60)
-              near.takeDamage(Math.floor(extraDmg * 0.5), true)
+              near.setMagmaDotDamage?.(Math.max(4, Math.floor(optimalBaseAttack * 0.30)))
+              near.takeDamage(Math.floor(extraDmg * 0.5), true, true)
             }
           }
         }
@@ -536,9 +721,9 @@ export class ElementalReactionManager {
       case 'spikes': {
         // 土生金【淬刃·锋芒】：承接“土破韧刚、金破护甲”双重红利，迸射 3 道淬刃剑气并即时结算一次流血真伤
         const extraDmg = Math.floor(optimalBaseAttack * 1.8 * totalDmgIncreaseMult * totalVulnMult)
-        target.takeDamage(extraDmg, true)
+        target.takeDamage(extraDmg, true, true)
         const instantBleed = Math.max(8, Math.floor(optimalBaseAttack * 0.30))
-        target.takeTrueDamage ? target.takeTrueDamage(instantBleed) : target.takeDamage(instantBleed, true)
+        target.takeTrueDamage ? target.takeTrueDamage(instantBleed) : target.takeDamage(instantBleed, true, true)
 
         if (this.enemyManager) {
           const nearby = this.enemyManager.getEnemiesInRange(targetPos, 160)
@@ -546,8 +731,10 @@ export class ElementalReactionManager {
             .slice(0, 3)
 
           for (const near of nearby) {
-            near.takeDamage(extraDmg, true)
-            this.applyElementalStatus(near, 'metal', optimalBaseAttack)
+            near.takeDamage(extraDmg, true, true)
+            this.applyElementalStatus(near, 'metal', optimalBaseAttack, {
+              stationaryBleedFull: options?.stationaryBleedFull
+            })
             near.hitShake?.(6)
             if (fx) {
               fx.damageText({ x: near.x, y: near.y }, extraDmg, { color: '#a0782f' })
@@ -576,7 +763,7 @@ export class ElementalReactionManager {
         if (typeof target.takeTrueDamage === 'function') {
           target.takeTrueDamage(extraDmg)
         } else {
-          target.takeDamage(extraDmg, true)
+          target.takeDamage(extraDmg, true, true)
         }
         target.applyFreeze(2500)
 
@@ -631,17 +818,21 @@ export class ElementalReactionManager {
   }
 
   /**
-   * 清理敌人死亡时的残留状态
+   * 清理敌人死亡/突破终点时的全部 10 槽残留状态与 ICD
    */
-  public removeEnemy(enemyId: string): void {
+  public removeEnemy(targetOrId: EnemyEntity | string): void {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
     this.multiStatusMap.delete(enemyId)
+    this.activeReactionMap.delete(enemyId)
     this.reactionIcdMap.delete(enemyId)
   }
 
   /**
-   * 查询敌人是否处于某种五行元素状态
+   * 查询敌人是否处于某种五行基础元素状态（自动按时间戳剔除到期项）
    */
-  public hasStatus(enemyId: string, statusType?: ElementalStatusType): boolean {
+  public hasStatus(targetOrId: EnemyEntity | string, statusType?: ElementalStatusType): boolean {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
     const map = this.multiStatusMap.get(enemyId)
     if (!map || map.size === 0) return false
     if (!statusType) return true
@@ -652,25 +843,31 @@ export class ElementalReactionManager {
   }
 
   /**
-   * 获取敌人当前附着的五行状态数量（供《五气朝元》每类状态 +18% 易伤计算）
+   * 获取敌人当前并存的基础五行状态数量（0 ~ 5，供《五气朝元》动态易伤计算）
    */
-  public getActiveStatusCount(enemyId: string): number {
+  public getActiveStatusCount(targetOrId: EnemyEntity | string): number {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
     const map = this.multiStatusMap.get(enemyId)
     return map ? map.size : 0
   }
 
   /**
-   * 获取敌人当前附着的所有五行状态列表
+   * 获取敌人当前附着的所有基础五行状态列表
    */
-  public getAllStatuses(enemyId: string): ActiveElementalStatus[] {
+  public getAllStatuses(targetOrId: EnemyEntity | string): ActiveElementalStatus[] {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
     const map = this.multiStatusMap.get(enemyId)
     return map ? Array.from(map.values()) : []
   }
 
   /**
-   * 获取敌人当前附着的单个五行状态（若未指定五行则返回最新附着的状态）
+   * 获取敌人当前附着的单个基础五行状态（若未指定五行则返回最新附着的状态）
    */
-  public getStatus(enemyId: string, wuXing?: WuXing): ActiveElementalStatus | undefined {
+  public getStatus(targetOrId: EnemyEntity | string, wuXing?: WuXing): ActiveElementalStatus | undefined {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
     const map = this.multiStatusMap.get(enemyId)
     if (!map || map.size === 0) return undefined
     if (wuXing) return map.get(wuXing)
@@ -679,15 +876,43 @@ export class ElementalReactionManager {
   }
 
   /**
+   * 查询敌人当前并存的五大相生反应独立状态槽
+   */
+  public getActiveReactions(targetOrId: EnemyEntity | string): ActiveReactionStatus[] {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
+    const rxMap = this.activeReactionMap.get(enemyId)
+    return rxMap ? Array.from(rxMap.values()) : []
+  }
+
+  public hasReactionStatus(targetOrId: EnemyEntity | string, reactionType?: ElementalReactionType): boolean {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
+    const rxMap = this.activeReactionMap.get(enemyId)
+    if (!rxMap || rxMap.size === 0) return false
+    if (!reactionType) return true
+    return rxMap.has(reactionType)
+  }
+
+  public getActiveReactionCount(targetOrId: EnemyEntity | string): number {
+    const enemyId = ElementalReactionManager.resolveEnemyKey(targetOrId)
+    this.pruneExpiredForEnemy(enemyId)
+    const rxMap = this.activeReactionMap.get(enemyId)
+    return rxMap ? rxMap.size : 0
+  }
+
+  /**
    * 重置全场
    */
   public reset(): void {
     this.multiStatusMap.clear()
+    this.activeReactionMap.clear()
     this.reactionIcdMap.clear()
     this.reactionIcdMs = ElementalReactionManager.DEFAULT_REACTION_ICD_MS
     this.attachmentDurationMs = ElementalReactionManager.DEFAULT_ATTACHMENT_MS
     this.reactionDamageMultiplier = 1.0
     this.vaporizeShockwaveEnabled = false
+    this.battleClockMs = null
   }
 }
 
