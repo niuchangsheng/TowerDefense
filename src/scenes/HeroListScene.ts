@@ -2,8 +2,8 @@ import Phaser from 'phaser'
 import { getSkill } from '@/data/skills'
 import { AUGMENT_POOL } from '@/data/augments'
 import { SoundFX } from '@/effects/SoundFX'
-import { Hero, WuXing, WuXingGeneratedBy, GemAffix } from '@/types'
-import { EquipmentManager } from '@/core/equipment/EquipmentManager'
+import { Hero, WuXing, WuXingGeneratedBy, GemAffix, Rarity, Gem } from '@/types'
+import { EquipmentInstance, EquipmentManager } from '@/core/equipment/EquipmentManager'
 import { GEM_STAT_LABELS } from '@/data/equipment/gems'
 import { artifacts } from '@/data/equipment'
 import { WUXING_PALETTE } from '@/data/mechanics'
@@ -26,12 +26,14 @@ import {
 import {
   InkColor,
   InkText,
+  INK_RARITY,
   drawPaperBackground,
   drawCornerBrackets,
   ShanshuiShaderHandle,
   inkText,
   createPageBackButton,
-  inkToast
+  inkToast,
+  hasActiveInkModal
 } from '@/ui/InkTheme'
 import {
   EquipmentRouteParams,
@@ -42,17 +44,28 @@ import {
   showStatBreakdownDialog,
   showSkillDetailDialog,
   showSkillSandboxDialog,
-  renderLoadoutEquipCard,
-  renderLoadoutGemCard
+  showEquipmentSelection,
+  showHeroGemSocketDialog
 } from '@/ui/hero'
 
 type HeroSubTab = 'loadout' | 'skills'
 
 interface RosterCardRef {
   heroId: string
+  container: Phaser.GameObjects.Container
+  baseY: number
   drawBg: (selected: boolean, hovered: boolean) => void
   nameTxt: Phaser.GameObjects.Text
 }
+
+/** 五虎按五行相生闭环排列（水→木→火→土→金→水） */
+const WUXING_ROSTER_ORDER: readonly string[] = [
+  'hero_zhaoyun',
+  'hero_guanyu',
+  'hero_huangzhong',
+  'hero_zhangfei',
+  'hero_machao'
+]
 
 const WUXING_COUNTER_SHORT: Record<WuXing, string> = {
   metal: '金 · 破甲',
@@ -62,7 +75,15 @@ const WUXING_COUNTER_SHORT: Record<WuXing, string> = {
   earth: '土 · 削韧'
 }
 
-/** 五虎一句话核心定位（左名册与中展台复用，一扫即懂，绝不截断） */
+const SHORT_GEM_STAT: Record<string, string> = {
+  attack: '攻',
+  attackSpeed: '速',
+  attackRange: '距',
+  critRate: '暴率',
+  critDamage: '暴伤'
+}
+
+/** 五虎一句话核心定位 */
 const HERO_ROLE_SLOGAN: Record<string, string> = {
   hero_guanyu: '木毒腐蚀 · 击杀刷冷却',
   hero_zhangfei: '土重破反暴 · 暴击震波',
@@ -71,48 +92,151 @@ const HERO_ROLE_SLOGAN: Record<string, string> = {
   hero_machao: '唯一破甲 · 移动流血真伤'
 }
 
-/** 主动战法一句精华卖点（用于属性页底条，告别半截省略号） */
-const HERO_ACTIVE_ONE_LINER: Record<string, string> = {
-  hero_guanyu: '260% 范围木伤挂【木·毒】，遇【水·湿】即爆藤蔓定身',
-  hero_zhangfei: '220% 范围土伤击退挂【土·重】，遇【火·灼】即爆熔岩',
-  hero_zhaoyun: '穿梭 5 敌各 180% 水伤减速，遇【金·裂】即爆碎冰',
-  hero_huangzhong: '240% 火雨范围伤挂【火·灼】，遇【木·毒】即爆燎原',
-  hero_machao: '280% 贯穿金伤挂【金·裂】破甲，遇【土·重】即爆淬刃'
+/** 五虎相生上下家搭档与触发反应（供将台一键切换相生搭档） */
+const HERO_SYNERGY_PARTNERS: Record<
+  string,
+  {
+    fromHeroId: string
+    fromName: string
+    fromWx: WuXing
+    fromReaction: string
+    toHeroId: string
+    toName: string
+    toWx: WuXing
+    toReaction: string
+  }
+> = {
+  hero_zhaoyun: {
+    fromHeroId: 'hero_machao',
+    fromName: '马超',
+    fromWx: 'metal',
+    fromReaction: '碎冰',
+    toHeroId: 'hero_guanyu',
+    toName: '关羽',
+    toWx: 'wood',
+    toReaction: '滋养'
+  },
+  hero_guanyu: {
+    fromHeroId: 'hero_zhaoyun',
+    fromName: '赵云',
+    fromWx: 'water',
+    fromReaction: '滋养',
+    toHeroId: 'hero_huangzhong',
+    toName: '黄忠',
+    toWx: 'fire',
+    toReaction: '燎原'
+  },
+  hero_huangzhong: {
+    fromHeroId: 'hero_guanyu',
+    fromName: '关羽',
+    fromWx: 'wood',
+    fromReaction: '燎原',
+    toHeroId: 'hero_zhangfei',
+    toName: '张飞',
+    toWx: 'earth',
+    toReaction: '熔岩'
+  },
+  hero_zhangfei: {
+    fromHeroId: 'hero_huangzhong',
+    fromName: '黄忠',
+    fromWx: 'fire',
+    fromReaction: '熔岩',
+    toHeroId: 'hero_machao',
+    toName: '马超',
+    toWx: 'metal',
+    toReaction: '淬刃'
+  },
+  hero_machao: {
+    fromHeroId: 'hero_zhangfei',
+    fromName: '张飞',
+    fromWx: 'earth',
+    fromReaction: '淬刃',
+    toHeroId: 'hero_zhaoyun',
+    toName: '赵云',
+    toWx: 'water',
+    toReaction: '碎冰'
+  }
+}
+
+/** 极简战法双行诗意摘要（主屏去长文噪音，点卡看完整详析） */
+const HERO_SKILL_SHORT: Record<
+  string,
+  {
+    activeRaw: string
+    activeEvo: string
+    activeUlt: string
+    passive: string
+    trait3: string
+  }
+> = {
+  hero_guanyu: {
+    activeRaw: '260% 范围木毒\n遇水湿爆藤蔓定身',
+    activeEvo: '280% 半月青龙波\n毒杀返还 1s 冷却',
+    activeUlt: '青龙法相真灵斩\n全场万木定身 2.5s',
+    passive: '20% 木系横扫\n毒杀减战法 1s',
+    trait3: '毒敌亡缩冷却 0.6s\n毒种传染半径 +35%'
+  },
+  hero_zhangfei: {
+    activeRaw: '220% 击退挂土重\n遇火灼爆熔岩焦土',
+    activeEvo: '280% 震地双倍土重\n暴击迸发地裂震波',
+    activeUlt: '麒麟崩山必暴重击\n压韧刚至 40% 留炼狱',
+    passive: '半血/土重增伤 25%\n击退附加 20% 易伤',
+    trait3: '射程内土重不衰减\n内震溅射 50% 震波'
+  },
+  hero_zhaoyun: {
+    activeRaw: '穿梭 5 敌 180% 水湿\n遇金裂爆寒芒碎冰',
+    activeEvo: '穿梭 5 敌 210% 水湿\n3 击触发龙胆三连刺',
+    activeUlt: '玄武冰龙全屏七进\n连爆碎冰冰封 2.0s',
+    passive: '常驻攻速 +15%\n第 4 击三连刷水湿',
+    trait3: '命中水湿 4 次必暴\n减速翻倍持续 2.0s'
+  },
+  hero_huangzhong: {
+    activeRaw: '240% 范围火雨火灼\n遇木毒爆燎原火海',
+    activeEvo: '270% 扩圈残焰火海\n火灼目标暴率 +25%',
+    activeUlt: '朱雀九日流星齐射\n连环引爆木火燎原',
+    passive: '远距增伤至高 +35%\n攻火灼暴率 +25%',
+    trait3: '攻火灼射程 +25%\n无视目标 20% 韧性'
+  },
+  hero_machao: {
+    activeRaw: '280% 贯穿金裂破甲\n遇土重迸淬刃三剑',
+    activeEvo: '300% 无视防御破甲\n流血频率翻倍',
+    activeUlt: '白虎铁骑混合真伤\n压防韧至 40% 剑雨',
+    passive: '常驻攻速 +15%\n击杀叠战意至 +30%',
+    trait3: '场上每名金裂敌军\n攻速 +6% (至 +36%)'
+  }
 }
 
 /**
- * 【聚贤武将】场景（资深 UED 宋明名将展台 + 双子养成工作区版）
+ * 【聚贤武将】场景（宋明画卷 · 极简水墨名将堂版）
  *
- * 核心升级：
- * 1. 左栏五虎名册卷（324×618）：明宣纯白底卡、楷体名号与高对比加粗状态胶囊，彻底消除 `bold: false` 发虚；
- * 2. 右栏采用「左名将华盖展台 (280px) + 右双子养成工作区 (470px)」黄金架构，与【神兵灵石】一脉相承：
- *    - 名将展台：136×136 大幅将星肖像配古金折角画框与八卦光轮、名将称号、可点击将星命盘/武道十境双卡、4 阶觉醒里程碑与演武沙盒直达；
- *    - 子页一「属性 · 佩兵与嵌石」：3+2 舒展大字五大基础属性卡 + 2×2 宽裕图文四槽（展示兵械/神兵/灵石实图与完整中文词条）+ 底部战法速览条；
- *    - 子页二「战法 · 进化脉络与特质」：三层交互式技能进化脉络图 + 零截断完整版【主动战法】【基础被动】【3★本命特质】三独立精解卡。
+ * 资深 UED 设计准则：
+ * 1. 留白优先、名将为主角：左半幅撤除厚重外框，让 210×210 大幅立像 + 竖题书法名号自由呼吸于宋画山水之上；
+ * 2. 顶部极轻五虎相生玉简（172×54）：只保留肖像/名号/五行印/星级与红点，以鎏金「→」直显水木火土金相生环；
+ * 3. 右侧单一宣纸器物卷轴（644×532），仅用细墨横线分三层，彻底砍掉 75% 冗余文字与框中套框：
+ *    - 一层「实战属性」：纯数字开放横排（零小盒）；
+ *    - 二层「佩兵 · 灵石」：四枚方印器物格（图为主、点格即操作，右上轻巧 × 卸下，未启槽只显 2★同源/4★相生）；
+ *    - 三层「战法三绝」：右上极简 4 阶小步进 + 三枚双行诗意战法印卡（点卡弹出完整机制详析）。
  */
 export default class HeroListScene extends Phaser.Scene {
-  private static readonly CONTENT_TOTAL_W = 1148
-  private static readonly LEFT_W = 324
-  private static readonly COL_GAP = 16
-  private static readonly DETAIL_W = 808 // 324 + 16 + 808 = 1148
-  private static readonly TOP_Y = 82
-  private static readonly BODY_H = 618
+  private static readonly STRIP_Y = 74
+  private static readonly STRIP_H = 54
+  private static readonly STAGE_TOP_Y = 148
+  private static readonly RIGHT_PANEL_X = 572
+  private static readonly RIGHT_PANEL_W = 644
+  private static readonly RIGHT_PANEL_H = 532
 
   private heroes!: Map<string, Hero>
   private selectedHeroId: string | null = null
   private initialHeroId: string | null = null
-  private heroSubTab: HeroSubTab = 'loadout'
   private sandboxTier: 1 | 2 | 3 | 4 = 1
 
   private shanshuiBg: ShanshuiShaderHandle | null = null
   private headerContainer: Phaser.GameObjects.Container | null = null
-  private rosterShellContainer: Phaser.GameObjects.Container | null = null
-  private rosterListContainer: Phaser.GameObjects.Container | null = null
+  private rosterStripContainer: Phaser.GameObjects.Container | null = null
+  private rosterArrowGfx: Phaser.GameObjects.Graphics | null = null
   private rosterCardRefs: RosterCardRef[] = []
   private detailPanel: Phaser.GameObjects.Container | null = null
 
-  private leftX = 66
-  private detailX = 406
   private returnScene: string = 'TitleScene'
   private equipmentManager: EquipmentManager
   private claimedBioTrials: Set<string> = new Set()
@@ -128,25 +252,43 @@ export default class HeroListScene extends Phaser.Scene {
     this.claimedBioTrials = new Set(currentSave?.claimedBioTrials || [])
     this.heroes = saveManager.loadHeroes()
     this.initialHeroId = data?.heroId || data?.returnHeroId || null
-    this.heroSubTab = data?.subTab === 'skills' ? 'skills' : 'loadout'
     this.returnScene = data?.returnScene || 'TitleScene'
     this.selectedHeroId = null
     this.rosterCardRefs = []
     this.detailPanel = null
+    this.rosterStripContainer = null
+    this.rosterArrowGfx = null
+    void data?.subTab
   }
 
   create(): void {
     SoundFX.unlock()
 
+    const exitScene = () => {
+      SoundFX.stamp(0.4)
+      try {
+        this.autoSave()
+      } catch (e) {
+        console.warn('HeroList autoSave failed:', e)
+      }
+      this.scene.start(this.returnScene || 'TitleScene')
+    }
+
+    const onEscBack = () => {
+      if (!hasActiveInkModal()) {
+        exitScene()
+      }
+    }
+    this.input?.keyboard?.on('keydown-ESC', onEscBack)
+
     this.events.once('shutdown', () => {
+      this.input?.keyboard?.off('keydown-ESC', onEscBack)
       this.shanshuiBg?.destroy()
       this.shanshuiBg = null
     })
 
     const width = this.cameras.main.width
     const height = this.cameras.main.height
-    this.leftX = Math.round((width - HeroListScene.CONTENT_TOTAL_W) / 2)
-    this.detailX = this.leftX + HeroListScene.LEFT_W + HeroListScene.COL_GAP
 
     this.shanshuiBg = drawPaperBackground(this, {
       preset: 'scroll',
@@ -158,27 +300,25 @@ export default class HeroListScene extends Phaser.Scene {
     GemIconRenderer.init(this)
     this.createHeader(width)
 
-    this.buildRosterShell(height)
-    this.renderRoster()
+    const stripW = 5 * 172 + 4 * 28 // 972
+    this.rosterStripContainer = this.add.container(
+      Math.round((width - stripW) / 2),
+      HeroListScene.STRIP_Y
+    )
+    this.rosterStripContainer.setDepth(11)
 
-    this.detailPanel = this.add.container(this.detailX, HeroListScene.TOP_Y)
+    this.detailPanel = this.add.container(0, 0)
     this.detailPanel.setDepth(10)
 
-    createPageBackButton(this, () => {
-      SoundFX.stamp(0.4)
-      try {
-        this.autoSave()
-      } catch (e) {
-        console.warn('HeroList autoSave failed:', e)
-      }
-      this.scene.start(this.returnScene || 'TitleScene')
-    })
+    createPageBackButton(this, exitScene)
 
-    const allHeroes = Array.from(this.heroes.values())
+    const orderedHeroes = this.getOrderedHeroes()
     const targetHero =
       (this.initialHeroId && this.heroes.get(this.initialHeroId)) ||
-      allHeroes.find((h) => h.isUnlocked) ||
-      allHeroes[0]
+      orderedHeroes.find((h) => h.isUnlocked) ||
+      orderedHeroes[0]
+
+    this.renderRoster()
     if (targetHero) {
       this.selectHero(targetHero.id)
     }
@@ -186,11 +326,15 @@ export default class HeroListScene extends Phaser.Scene {
     // 首次进入聚贤录时检查是否触发【兵法竹简】或【名将列传可领】水墨引导
     const saveMgr = SaveManager.getInstance()
     const guidesToCheck: string[] = []
-    const unlockedCount = allHeroes.filter((h) => h.isUnlocked).length
+    const unlockedCount = orderedHeroes.filter((h) => h.isUnlocked).length
     if (saveMgr.getSharedExpPool() > 0 && unlockedCount >= 3) {
       guidesToCheck.push('guide_shared_exp_pool')
     }
-    if (allHeroes.some((h) => h.isUnlocked && ProgressionManager.getHeroClaimableBioTrialCount(h.id, saveMgr) > 0)) {
+    if (
+      orderedHeroes.some(
+        (h) => h.isUnlocked && ProgressionManager.getHeroClaimableBioTrialCount(h.id, saveMgr) > 0
+      )
+    ) {
       guidesToCheck.push('guide_bio_trial_ready')
     }
     if (guidesToCheck.length > 0) {
@@ -202,6 +346,20 @@ export default class HeroListScene extends Phaser.Scene {
     }
   }
 
+  private getOrderedHeroes(): Hero[] {
+    const ordered: Hero[] = []
+    for (const id of WUXING_ROSTER_ORDER) {
+      const h = this.heroes.get(id)
+      if (h) ordered.push(h)
+    }
+    for (const h of this.heroes.values()) {
+      if (!ordered.some((o) => o.id === h.id)) {
+        ordered.push(h)
+      }
+    }
+    return ordered
+  }
+
   // ==================== 1. 宋画底框与卷首题眉 ====================
 
   private createScrollFrame(width: number, height: number): void {
@@ -209,9 +367,8 @@ export default class HeroListScene extends Phaser.Scene {
     g.setDepth(2)
 
     const topBands = [
-      { h: 36, a: 0.04 },
-      { h: 20, a: 0.03 },
-      { h: 8, a: 0.03 }
+      { h: 32, a: 0.035 },
+      { h: 16, a: 0.025 }
     ]
     topBands.forEach((b) => {
       g.fillStyle(0x463a28, b.a)
@@ -219,8 +376,8 @@ export default class HeroListScene extends Phaser.Scene {
       g.fillRect(0, height - b.h, width, b.h)
     })
 
-    const marginX = Math.round((width - 1188) / 2)
-    g.lineStyle(1, InkColor.ink, 0.07)
+    const marginX = 32
+    g.lineStyle(1, InkColor.ink, 0.06)
     g.lineBetween(marginX, 18, marginX, height - 18)
     g.lineBetween(width - marginX, 18, width - marginX, height - 18)
   }
@@ -231,7 +388,7 @@ export default class HeroListScene extends Phaser.Scene {
     this.headerContainer = this.add.container(centerX, 38)
     this.headerContainer.setDepth(10)
 
-    const sealSize = 32
+    const sealSize = 30
     const titleText = inkText(this, 0, -1, '聚 贤 武 将', {
       size: 26,
       variant: 'calligraphy',
@@ -240,84 +397,57 @@ export default class HeroListScene extends Phaser.Scene {
       originX: 0,
       originY: 0.5
     })
-    const subText = inkText(this, 0, 1, '五虎将星录 · 武道十境', {
-      size: 13,
-      color: '#484236',
-      bold: true,
-      originX: 0,
-      originY: 0.5
-    })
-
-    const gapSeal = 12
-    const gapSep = 16
-    const totalW = sealSize + gapSeal + titleText.width + gapSep * 2 + 1 + subText.width
+    const totalW = sealSize + 12 + titleText.width
     const startX = Math.round(-totalW / 2)
 
     const sealG = this.add.graphics()
     sealG.fillStyle(InkColor.cinnabar, 0.95)
-    sealG.fillRoundedRect(startX, -16, sealSize, sealSize, 4)
+    sealG.fillRoundedRect(startX, -15, sealSize, sealSize, 4)
     sealG.lineStyle(1.2, 0xf8f3e6, 0.78)
-    sealG.strokeRoundedRect(startX + 3, -13, sealSize - 6, sealSize - 6, 2)
+    sealG.strokeRoundedRect(startX + 3, -12, sealSize - 6, sealSize - 6, 2)
 
     const sealText = inkText(this, Math.round(startX + sealSize / 2), 0, '将', {
-      size: 17,
+      size: 16,
       variant: 'calligraphy',
       color: '#fdfaf3',
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-
-    titleText.setX(Math.round(startX + sealSize + gapSeal))
-    const sepX = Math.round(titleText.x + titleText.width + gapSep)
-    subText.setX(sepX + gapSep)
+    titleText.setX(Math.round(startX + sealSize + 12))
 
     const decoG = this.add.graphics()
-    decoG.lineStyle(1.2, InkColor.inkFaint, 0.4)
-    decoG.lineBetween(sepX, -9, sepX, 9)
-
-    decoG.lineStyle(1, InkColor.ink, 0.2)
-    decoG.lineBetween(-574, 26, -12, 26)
-    decoG.lineBetween(12, 26, 574, 26)
-    decoG.lineStyle(0.8, 0xa0782f, 0.34)
-    decoG.lineBetween(-420, 29, -16, 29)
-    decoG.lineBetween(16, 29, 420, 29)
-
+    decoG.lineStyle(1, InkColor.ink, 0.18)
+    decoG.lineBetween(-576, 24, -14, 24)
+    decoG.lineBetween(14, 24, 576, 24)
     decoG.fillStyle(0xa0782f, 0.75)
     decoG.fillPoints(
       [
-        { x: 0, y: 22 },
-        { x: 5, y: 26 },
-        { x: 0, y: 30 },
-        { x: -5, y: 26 }
+        { x: 0, y: 20 },
+        { x: 4.5, y: 24 },
+        { x: 0, y: 28 },
+        { x: -4.5, y: 24 }
       ],
       true
     )
+    this.headerContainer.add([sealG, sealText, titleText, decoG])
 
-    this.headerContainer.add([sealG, sealText, titleText, subText, decoG])
-
-    // 右上角：通用兵法竹简经验池徽章
+    // 左上角：极简兵法竹简徽章（与右上角返回钮对称）
     const sharedPool = SaveManager.getInstance().getSharedExpPool()
-    const poolW = 192
-    const poolX = Math.round(width / 2 - poolW - 26)
+    const poolW = 160
+    const poolX = Math.round(-width / 2 + 32)
     const poolG = this.add.graphics()
-    poolG.fillStyle(sharedPool > 0 ? 0xeaf0e3 : 0xf2ede0, 0.96)
+    poolG.fillStyle(sharedPool > 0 ? 0xeaf0e3 : 0xf2ede0, 0.94)
     poolG.fillRoundedRect(poolX, -15, poolW, 30, 5)
-    poolG.lineStyle(1.2, sharedPool > 0 ? 0x2c5929 : InkColor.inkFaint, 0.72)
+    poolG.lineStyle(1.1, sharedPool > 0 ? 0x2c5929 : InkColor.inkFaint, 0.6)
     poolG.strokeRoundedRect(poolX, -15, poolW, 30, 5)
-    const poolTxt = inkText(
-      this,
-      poolX + Math.round(poolW / 2),
-      0,
-      `兵法竹简 · ${sharedPool} 经验`,
-      {
-        size: 12,
-        color: sharedPool > 0 ? '#2c5929' : '#484236',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      }
-    )
+    const poolTxt = inkText(this, poolX + Math.round(poolW / 2), 0, `兵法竹简 · ${sharedPool}`, {
+      size: 12,
+      color: sharedPool > 0 ? '#2c5929' : '#484236',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
     this.headerContainer.add([poolG, poolTxt])
   }
 
@@ -337,6 +467,7 @@ export default class HeroListScene extends Phaser.Scene {
         this.sandboxTier = tier
       },
       onHeroUpdated: (heroId: string) => {
+        this.createHeader(this.cameras.main.width)
         this.renderRoster()
         this.updateCardSelection()
         this.updateDetailPanel(heroId)
@@ -373,12 +504,12 @@ export default class HeroListScene extends Phaser.Scene {
     const draw = (hovered: boolean) => {
       bg.clear()
       if (opts.active) {
-        bg.fillStyle(opts.accent, hovered ? 1.0 : 0.96)
+        bg.fillStyle(hovered ? 0xb53a32 : opts.accent, 0.96)
         bg.fillRoundedRect(-w / 2, -h / 2, w, h, 5)
-        bg.lineStyle(1.1, 0xf8f3e6, 0.58)
+        bg.lineStyle(1.1, 0xf8f3e6, 0.52)
         bg.strokeRoundedRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 3.5)
       } else {
-        bg.fillStyle(hovered ? 0xfffdf8 : 0xfcf9f2, 0.98)
+        bg.fillStyle(hovered ? 0xfffdf8 : 0xf8f4ea, 0.95)
         bg.fillRoundedRect(-w / 2, -h / 2, w, h, 5)
         bg.lineStyle(1.1, hovered ? opts.accent : InkColor.inkFaint, hovered ? 0.92 : 0.45)
         bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 5)
@@ -387,7 +518,7 @@ export default class HeroListScene extends Phaser.Scene {
     draw(false)
 
     const txt = inkText(this, 0, 0, label, {
-      size: opts.fontSize ?? 12,
+      size: opts.fontSize ?? 13,
       color: opts.active ? '#fbf7ee' : opts.textHex,
       bold: true,
       originX: 0.5,
@@ -403,70 +534,89 @@ export default class HeroListScene extends Phaser.Scene {
     return container
   }
 
-  // ==================== 2. 左侧五虎名册卷 ====================
-
-  private buildRosterShell(height: number): void {
-    const w = HeroListScene.LEFT_W
-    const h = Math.min(HeroListScene.BODY_H, height - HeroListScene.TOP_Y - 20)
-
-    this.rosterShellContainer = this.add.container(this.leftX, HeroListScene.TOP_Y)
-    this.rosterShellContainer.setDepth(10)
-
-    const bg = this.add.graphics()
-    bg.fillStyle(0xf5f0e5, 0.96)
-    bg.fillRoundedRect(0, 0, w, h, 6)
-    bg.lineStyle(1.3, InkColor.inkFaint, 0.44)
-    bg.strokeRoundedRect(0, 0, w, h, 6)
-    drawCornerBrackets(bg, 5, 5, w - 10, h - 10, 10, 0x8f7a5a, 0.44)
-
-    bg.fillStyle(0xefe9db, 0.92)
-    bg.fillRoundedRect(1, 1, w - 2, 38, { tl: 6, tr: 6, bl: 0, br: 0 })
-    bg.lineStyle(1, InkColor.inkFaint, 0.28)
-    bg.lineBetween(1, 39, w - 1, 39)
-    this.rosterShellContainer.add(bg)
-
-    this.rosterShellContainer.add(
-      inkText(this, 14, 20, `◆ 五虎上将 (${this.heroes.size})`, {
-        size: 14,
-        color: '#1f1b16',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-    this.rosterShellContainer.add(
-      inkText(this, w - 14, 20, '全员平权 · 齐阵出征', {
-        size: 12,
-        color: '#484236',
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-    )
-
-    this.rosterListContainer = this.add.container(0, 46)
-    this.rosterShellContainer.add(this.rosterListContainer)
+  private createTextLink(
+    x: number,
+    y: number,
+    label: string,
+    color: string,
+    onClick: () => void
+  ): Phaser.GameObjects.Container {
+    const c = this.add.container(Math.round(x), Math.round(y))
+    const txt = inkText(this, 0, 0, label, {
+      size: 12,
+      color,
+      bold: true,
+      originX: 1,
+      originY: 0.5
+    })
+    const hitW = Math.round(txt.width + 14)
+    const hit = this.add
+      .zone(-Math.round(hitW / 2) + 4, 0, hitW, 24)
+      .setInteractive({ useHandCursor: true })
+    hit.on('pointerover', () => txt.setColor(InkText.cinnabar))
+    hit.on('pointerout', () => txt.setColor(color))
+    hit.on('pointerdown', () => {
+      SoundFX.bowSnap(0.18)
+      onClick()
+    })
+    c.add([txt, hit])
+    return c
   }
+
+  // ==================== 2. 顶部极轻五虎相生横卷（172×54） ====================
 
   private renderRoster(): void {
-    if (!this.rosterListContainer) return
-    this.rosterListContainer.removeAll(true)
+    if (!this.rosterStripContainer) return
+    this.rosterStripContainer.removeAll(true)
     this.rosterCardRefs = []
 
-    const cardW = HeroListScene.LEFT_W - 20 // 304px
-    const cardH = 105
-    const gap = 9
-    const heroList = Array.from(this.heroes.values())
+    const heroList = this.getOrderedHeroes()
+    const cardW = 172
+    const cardH = HeroListScene.STRIP_H // 54
+    const gap = 28
 
-    heroList.forEach((hero, i) => {
-      const cy = i * (cardH + gap)
-      const { container, ref } = this.createRosterCard(hero, 10, cy, cardW, cardH)
-      this.rosterListContainer!.add(container)
+    this.rosterArrowGfx = this.add.graphics()
+    this.rosterStripContainer.add(this.rosterArrowGfx)
+
+    heroList.forEach((hero, idx) => {
+      const cx = idx * (cardW + gap)
+      const { container, ref } = this.createRosterPlaque(hero, cx, 0, cardW, cardH)
+      this.rosterStripContainer!.add(container)
       this.rosterCardRefs.push(ref)
     })
+
+    this.drawGenerationConnectors(heroList, cardW, cardH, gap)
   }
 
-  private createRosterCard(
+  private drawGenerationConnectors(
+    heroList: Hero[],
+    cardW: number,
+    cardH: number,
+    gap: number
+  ): void {
+    if (!this.rosterArrowGfx) return
+    const g = this.rosterArrowGfx
+    g.clear()
+
+    const midY = Math.round(cardH / 2)
+    for (let i = 0; i < heroList.length - 1; i++) {
+      const leftHero = heroList[i]
+      const rightHero = heroList[i + 1]
+      const isLit =
+        leftHero.id === this.selectedHeroId || rightHero.id === this.selectedHeroId
+      const x1 = i * (cardW + gap) + cardW + 4
+      const x2 = (i + 1) * (cardW + gap) - 5
+      const col = isLit ? InkColor.cinnabar : 0x9c7b38
+      const alpha = isLit ? 0.92 : 0.45
+
+      g.lineStyle(isLit ? 1.8 : 1.2, col, alpha)
+      g.lineBetween(x1, midY, x2 - 4, midY)
+      g.fillStyle(col, alpha)
+      g.fillTriangle(x2, midY, x2 - 6, midY - 3.5, x2 - 6, midY + 3.5)
+    }
+  }
+
+  private createRosterPlaque(
     hero: Hero,
     x: number,
     y: number,
@@ -474,53 +624,62 @@ export default class HeroListScene extends Phaser.Scene {
     h: number
   ): { container: Phaser.GameObjects.Container; ref: RosterCardRef } {
     const card = this.add.container(Math.round(x), Math.round(y))
-    const cfg = getHeroConfig(hero.id)
     const pal = WUXING_PALETTE[hero.wuXing]
     const isSelected = hero.id === this.selectedHeroId
 
     const bg = this.add.graphics()
     const drawBg = (selected: boolean, hovered: boolean) => {
       bg.clear()
-      const fill = selected ? 0xfffdf8 : hovered ? 0xfcf9f2 : 0xf9f6ee
-      bg.fillStyle(fill, 0.98)
-      bg.fillRoundedRect(0, 0, w, h, 5)
+      if (selected) {
+        bg.fillStyle(InkColor.inkStrong, 0.1)
+        bg.fillRoundedRect(2, 3, w, h, 6)
+      }
+      const fill = !hero.isUnlocked
+        ? selected
+          ? 0xf3eee2
+          : 0xebe4d6
+        : selected
+          ? 0xfffdf8
+          : hovered
+            ? 0xfcf9f2
+            : 0xf6f1e6
+      bg.fillStyle(fill, 0.96)
+      bg.fillRoundedRect(0, 0, w, h, 6)
       bg.lineStyle(
-        selected ? 1.8 : hovered ? 1.3 : 1.0,
+        selected ? 1.8 : hovered ? 1.3 : 1,
         selected ? InkColor.cinnabar : hovered ? pal.border : InkColor.inkFaint,
         selected ? 0.96 : hovered ? 0.8 : 0.34
       )
-      bg.strokeRoundedRect(0, 0, w, h, 5)
-      bg.fillStyle(selected ? InkColor.cinnabar : pal.color, 0.94)
-      bg.fillRoundedRect(0, 0, 4, h, { tl: 5, bl: 5, tr: 0, br: 0 })
+      bg.strokeRoundedRect(0, 0, w, h, 6)
+      bg.fillStyle(selected ? InkColor.cinnabar : hero.isUnlocked ? pal.color : 0x7c7466, 0.92)
+      bg.fillRoundedRect(0, 0, 3.5, h, { tl: 6, bl: 6, tr: 0, br: 0 })
     }
     drawBg(isSelected, false)
     card.add(bg)
 
-    // 左侧水墨肖像画框
-    const frameX = 12
-    const frameY = 17
-    const frameS = 70
+    // 精巧肖像 (38×38)
+    const frameX = 10
+    const frameY = 8
+    const frameS = 38
     const frameG = this.add.graphics()
     frameG.fillStyle(0x26211b, 0.9)
-    frameG.fillRoundedRect(frameX, frameY, frameS, frameS, 5)
-    frameG.lineStyle(1.3, pal.border, 0.8)
-    frameG.strokeRoundedRect(frameX, frameY, frameS, frameS, 5)
+    frameG.fillRoundedRect(frameX, frameY, frameS, frameS, 4)
+    frameG.lineStyle(1, hero.isUnlocked ? pal.border : 0x7c7466, 0.78)
+    frameG.strokeRoundedRect(frameX, frameY, frameS, frameS, 4)
     card.add(frameG)
 
     const imageKey = this.getHeroImageKey(hero.id)
     if (this.textures.exists(imageKey)) {
-      card.add(
-        this.add
-          .image(frameX + frameS / 2, frameY + frameS / 2, imageKey)
-          .setDisplaySize(64, 64)
-      )
+      const img = this.add
+        .image(frameX + frameS / 2, frameY + frameS / 2, imageKey)
+        .setDisplaySize(34, 34)
+      if (!hero.isUnlocked) img.setAlpha(0.5)
+      card.add(img)
     }
 
-    const textX = 94
-
-    // Row 1：楷体名号 + 五行小印 + 右对齐星级
-    const nameTxt = inkText(this, textX, 23, hero.name, {
-      size: 18,
+    const tx = 56
+    const nameTxt = inkText(this, tx, 18, hero.name, {
+      size: 16,
       variant: 'calligraphy',
       color: isSelected ? InkText.cinnabar : '#1f1b16',
       bold: true,
@@ -529,125 +688,73 @@ export default class HeroListScene extends Phaser.Scene {
     })
     card.add(nameTxt)
 
-    const wxTagX = Math.round(textX + nameTxt.width + 6)
+    // 五行单字小印
+    const wxX = Math.round(tx + nameTxt.width + 6)
     const wxG = this.add.graphics()
-    wxG.fillStyle(pal.fill, 0.95)
-    wxG.fillRoundedRect(wxTagX, 14, 20, 18, 3)
-    wxG.lineStyle(0.9, pal.border, 0.72)
-    wxG.strokeRoundedRect(wxTagX, 14, 20, 18, 3)
-    const wxT = inkText(this, wxTagX + 10, 23, pal.char, {
-      size: 12,
-      variant: 'calligraphy',
-      color: pal.hex,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    card.add([wxG, wxT])
-
-    card.add(
-      inkText(this, w - 10, 23, `${'★'.repeat(hero.star)}${'☆'.repeat(5 - hero.star)}`, {
-        size: 13,
-        color: '#8a6114',
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-    )
-
-    // Row 2：一句话武将核心定位（砍掉与中展台重复的境界/军费文字）
-    card.add(
-      inkText(this, textX, 52, HERO_ROLE_SLOGAN[hero.id] || WUXING_COUNTER_SHORT[hero.wuXing], {
+    wxG.fillStyle(pal.fill, 0.96)
+    wxG.fillRoundedRect(wxX, 9, 18, 18, 3)
+    wxG.lineStyle(0.9, pal.border, 0.7)
+    wxG.strokeRoundedRect(wxX, 9, 18, 18, 3)
+    card.add([
+      wxG,
+      inkText(this, wxX + 9, 18, pal.char, {
         size: 12,
-        color: '#383228',
+        variant: 'calligraphy',
+        color: pal.hex,
         bold: true,
-        originX: 0,
+        originX: 0.5,
         originY: 0.5
       })
-    )
+    ])
 
-    // Row 3：未解锁提示破关条件；已解锁提示可操作决策（可升星 / 传记可领魂 / 空槽 / 已武装）
-    const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
+    // 次行极简：仅星级 + 等级（未解封显示破卷提示）
+    if (!hero.isUnlocked) {
+      const cond = getHeroUnlockCondition(hero.id)
+      card.add(
+        inkText(this, tx, 38, cond ? `封 · 破${cond.scrollTitle.slice(0, 2)}` : '封 · 未启', {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+    } else {
+      card.add(
+        inkText(this, tx, 38, `${'★'.repeat(hero.star)}${'☆'.repeat(5 - hero.star)}`, {
+          size: 12,
+          color: '#8a6114',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      card.add(
+        inkText(this, w - 10, 38, `Lv.${hero.level}`, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+      )
+    }
+
+    // 极简朱砂红点提示（可升星 / 传记可领魂）
     const soulStones = this.getSoulStones(hero.id)
     const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
     const canUpgrade = hero.isUnlocked && hero.star < 5 && soulStones >= required
     const claimableBio = hero.isUnlocked
       ? ProgressionManager.getHeroClaimableBioTrialCount(hero.id)
       : 0
-    const hasEmptyEquip = !heroEquip.weapon || !heroEquip.artifact
-
-    if (!hero.isUnlocked) {
-      const unlockCond = getHeroUnlockCondition(hero.id)
-      const shortLock = unlockCond
-        ? `封 · 破${unlockCond.scrollTitle.slice(0, 2)}拜入帐下`
-        : '封 · 尚未拜入帐下'
-      const lockTxt = inkText(this, textX + 7, 80, shortLock, {
-        size: 12,
-        color: '#484236',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const lockW = Math.round(lockTxt.width + 14)
-      const lockG = this.add.graphics()
-      lockG.fillStyle(0xe5dfd0, 0.96)
-      lockG.fillRoundedRect(textX, 70, lockW, 20, 3)
-      card.add([lockG, lockTxt])
-    } else if (canUpgrade) {
-      const upTxt = inkText(this, textX + 8, 80, '◆ 可点亮命星', {
-        size: 12,
-        color: '#fbf7ee',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const upW = Math.round(upTxt.width + 16)
-      const upG = this.add.graphics()
-      upG.fillStyle(InkColor.cinnabar, 0.96)
-      upG.fillRoundedRect(textX, 70, upW, 20, 3)
-      card.add([upG, upTxt])
-    } else if (claimableBio > 0) {
-      const bioTxt = inkText(this, textX + 8, 80, `◆ 传记可领魂 (${claimableBio})`, {
-        size: 12,
-        color: '#fbf7ee',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const bioW = Math.round(bioTxt.width + 16)
-      const bioG = this.add.graphics()
-      bioG.fillStyle(0x8f6b18, 0.96)
-      bioG.fillRoundedRect(textX, 70, bioW, 20, 3)
-      card.add([bioG, bioTxt])
-    } else if (hasEmptyEquip) {
-      const tipStr = !heroEquip.artifact ? '未佩本命神兵' : '制式兵械槽空'
-      const tipTxt = inkText(this, textX + 7, 80, tipStr, {
-        size: 12,
-        color: '#78520e',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const tipW = Math.round(tipTxt.width + 14)
-      const tipG = this.add.graphics()
-      tipG.fillStyle(0xf5ecd6, 0.96)
-      tipG.fillRoundedRect(textX, 70, tipW, 20, 3)
-      card.add([tipG, tipTxt])
-    } else {
-      const okTxt = inkText(this, textX + 7, 80, '神兵已佩齐', {
-        size: 12,
-        color: '#2c5929',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-      const okW = Math.round(okTxt.width + 14)
-      const okG = this.add.graphics()
-      okG.fillStyle(0xe7efe2, 0.96)
-      okG.fillRoundedRect(textX, 70, okW, 20, 3)
-      card.add([okG, okTxt])
+    if (canUpgrade || claimableBio > 0) {
+      const dot = this.add.graphics()
+      dot.fillStyle(InkColor.cinnabar, 0.96)
+      dot.fillCircle(w - 10, 11, 4.5)
+      dot.lineStyle(1, 0xfbf7ee, 0.9)
+      dot.strokeCircle(w - 10, 11, 4.5)
+      card.add(dot)
     }
-    void cfg
 
     const hit = this.add
       .zone(Math.round(w / 2), Math.round(h / 2), w, h)
@@ -664,7 +771,10 @@ export default class HeroListScene extends Phaser.Scene {
     })
     card.add(hit)
 
-    return { container: card, ref: { heroId: hero.id, drawBg, nameTxt } }
+    return {
+      container: card,
+      ref: { heroId: hero.id, container: card, baseY: Math.round(y), drawBg, nameTxt }
+    }
   }
 
   private selectHero(heroId: string): void {
@@ -678,10 +788,12 @@ export default class HeroListScene extends Phaser.Scene {
       const selected = ref.heroId === this.selectedHeroId
       ref.drawBg(selected, false)
       ref.nameTxt.setColor(selected ? InkText.cinnabar : '#1f1b16')
+      ref.container.setY(selected ? ref.baseY - 3 : ref.baseY)
     }
+    this.drawGenerationConnectors(this.getOrderedHeroes(), 172, HeroListScene.STRIP_H, 28)
   }
 
-  // ==================== 3. 右侧名将华盖展台 + 双子养成工作区 ====================
+  // ==================== 3. 宋画非对称布局：左通透名将画卷 + 右极简器物卷轴 ====================
 
   private updateDetailPanel(heroId: string): void {
     const hero = this.heroes.get(heroId)
@@ -689,74 +801,17 @@ export default class HeroListScene extends Phaser.Scene {
     const panel = this.detailPanel
     panel.removeAll(true)
 
-    const pal = WUXING_PALETTE[hero.wuXing]
-    const w = HeroListScene.DETAIL_W
-    const h = Math.min(HeroListScene.BODY_H, this.cameras.main.height - HeroListScene.TOP_Y - 20)
+    // 左半幅：通透无框名将主画幅（直接呼吸于宋明山水之上，留白感极佳）
+    this.renderOpenHeroStage(panel, hero)
 
-    // 画卷主壳
-    const bg = this.add.graphics()
-    bg.fillStyle(0xf5f0e5, 0.96)
-    bg.fillRoundedRect(0, 0, w, h, 6)
-    bg.lineStyle(1.3, pal.border, 0.56)
-    bg.strokeRoundedRect(0, 0, w, h, 6)
-    bg.fillStyle(pal.color, 0.94)
-    bg.fillRoundedRect(0, 0, w, 4, { tl: 6, tr: 6, bl: 0, br: 0 })
-    drawCornerBrackets(bg, 6, 8, w - 12, h - 14, 10, 0x8f7a5a, 0.42)
-    // 中央竖向细分隔线（左展台 280px ｜ 右工作区 470px）
-    bg.lineStyle(1, InkColor.inkFaint, 0.24)
-    bg.lineBetween(308, 18, 308, h - 18)
-    panel.add(bg)
-
-    // 左侧：名将华盖展台
-    this.renderHeroShowcaseStage(panel, hero, 18, 280, h)
-
-    // 右侧：双子养成工作区切换器
-    const rightLeft = 320
-    const rightW = 470
-    const subTabY = 34
-    const subTabW = Math.floor((rightW - 10) / 2) // 230px
-    const subTabs: Array<{ key: HeroSubTab; label: string }> = [
-      { key: 'loadout', label: '属性 · 佩兵与嵌石' },
-      { key: 'skills', label: '战法 · 进化脉络与特质' }
-    ]
-
-    subTabs.forEach((st, idx) => {
-      const cx = Math.round(rightLeft + idx * (subTabW + 10) + subTabW / 2)
-      const active = this.heroSubTab === st.key
-      panel.add(
-        this.createStyledPillButton(cx, subTabY, subTabW, 32, st.label, {
-          active,
-          accent: InkColor.cinnabar,
-          textHex: '#1f1b16',
-          fontSize: 13,
-          onClick: () => {
-            if (this.heroSubTab === st.key) return
-            this.heroSubTab = st.key
-            SoundFX.bowSnap(0.2)
-            this.updateDetailPanel(hero.id)
-          }
-        })
-      )
-    })
-
-    if (this.heroSubTab === 'loadout') {
-      this.renderLoadoutSubTab(panel, hero, rightLeft, rightW, h)
-    } else {
-      this.renderSkillsSubTab(panel, hero, rightLeft, rightW, h)
-    }
+    // 右半幅：单一温润宣纸卷轴（三层极简墨线分区，零框套框）
+    this.renderMinimalistWorkshopScroll(panel, hero)
   }
 
   /**
-   * 3A. 左侧：名将华盖展台（大幅立像 + 星盘命星 + 武道冲穴 + 觉醒里程碑 + 演武沙盒）
+   * 3A. 左半幅：通透无框名将展台（竖题书法名号 + 210×210 大立像 + 相生双印 + 养成双枢 + 演武沙盒）
    */
-  private renderHeroShowcaseStage(
-    panel: Phaser.GameObjects.Container,
-    hero: Hero,
-    stageLeft: number,
-    stageW: number,
-    panelH: number
-  ): void {
-    const stageCx = Math.round(stageLeft + stageW / 2)
+  private renderOpenHeroStage(panel: Phaser.GameObjects.Container, hero: Hero): void {
     const cfg = getHeroConfig(hero.id)
     const pal = WUXING_PALETTE[hero.wuXing]
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
@@ -779,207 +834,276 @@ export default class HeroListScene extends Phaser.Scene {
           ? 2
           : 1
 
-    const stageLabels: Record<1 | 2 | 3 | 4, string> = {
-      1: '阶I · 原始战法',
-      2: '阶II · 神兵觉醒',
-      3: '阶III · 灵石共鸣',
-      4: '阶IV · 圣兽法相'
-    }
-
-    // 1. 楷体大名号 + 双矿物微标（五行职责 + 名将称号）
-    panel.add(
-      inkText(this, stageCx, 30, hero.name, {
-        size: 26,
-        variant: 'calligraphy',
-        color: '#1f1b16',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-
-    const wxChipTxt = inkText(this, 0, 58, WUXING_COUNTER_SHORT[hero.wuXing], {
-      size: 12,
-      color: '#fbf7ee',
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const titleChipTxt = inkText(this, 0, 58, cfg?.title || '五虎上将', {
-      size: 12,
-      color: '#fbf7ee',
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const wxChipW = Math.round(wxChipTxt.width + 14)
-    const titleChipW = Math.round(titleChipTxt.width + 16)
-    const totalChipW = wxChipW + 8 + titleChipW
-    const chipStartX = Math.round(stageCx - totalChipW / 2)
-    wxChipTxt.setX(Math.round(chipStartX + wxChipW / 2))
-    titleChipTxt.setX(Math.round(chipStartX + wxChipW + 8 + titleChipW / 2))
-
-    const chipG = this.add.graphics()
-    chipG.fillStyle(pal.color, 0.95)
-    chipG.fillRoundedRect(chipStartX, 48, wxChipW, 20, 4)
-    chipG.fillStyle(InkColor.cinnabar, 0.94)
-    chipG.fillRoundedRect(chipStartX + wxChipW + 8, 48, titleChipW, 20, 4)
-    panel.add([chipG, wxChipTxt, titleChipTxt])
-
-    // 2. 水墨八卦华盖立像展框（大幅 148×148，突出三国名将气场）
-    const pedCy = 166
-    const pedR = 84
-    const pedG = this.add.graphics()
-    pedG.fillStyle(pal.fill, 0.48)
-    pedG.fillCircle(stageCx, pedCy, pedR)
-    pedG.fillStyle(0xfcf9f2, 0.72)
-    pedG.fillCircle(stageCx, pedCy, pedR - 14)
-    pedG.lineStyle(1.4, pal.border, 0.72)
-    pedG.strokeCircle(stageCx, pedCy, pedR)
-    pedG.lineStyle(0.9, 0xa0782f, 0.42)
-    pedG.strokeCircle(stageCx, pedCy, pedR - 7)
-
-    pedG.lineStyle(1.1, pal.border, 0.45)
-    for (let i = 0; i < 8; i++) {
-      const rad = Phaser.Math.DegToRad(i * 45)
-      pedG.lineBetween(
-        stageCx + Math.cos(rad) * (pedR - 6),
-        pedCy + Math.sin(rad) * (pedR - 6),
-        stageCx + Math.cos(rad) * (pedR + 3),
-        pedCy + Math.sin(rad) * (pedR + 3)
-      )
-    }
-    panel.add(pedG)
-
-    const portraitSize = 148
-    const halfP = Math.round(portraitSize / 2)
-    const frameG = this.add.graphics()
-    frameG.fillStyle(0x1f1b16, 0.92)
-    frameG.fillRoundedRect(stageCx - halfP - 2, pedCy - halfP - 2, portraitSize + 4, portraitSize + 4, 6)
-    panel.add(frameG)
-
-    const imageKey = this.getHeroImageKey(hero.id)
-    if (this.textures.exists(imageKey)) {
-      panel.add(
-        this.add.image(stageCx, pedCy, imageKey).setDisplaySize(portraitSize, portraitSize)
-      )
-    }
-
-    const borderG = this.add.graphics()
-    borderG.lineStyle(1.8, pal.border, 0.92)
-    borderG.strokeRoundedRect(
-      stageCx - halfP - 2,
-      pedCy - halfP - 2,
-      portraitSize + 4,
-      portraitSize + 4,
-      6
-    )
-    drawCornerBrackets(
-      borderG,
-      stageCx - halfP - 5,
-      pedCy - halfP - 5,
-      portraitSize + 10,
-      portraitSize + 10,
-      10,
-      0xa0782f,
-      0.8
-    )
-    panel.add(borderG)
-
-    // 一句极简战阵定位签（y = 262）
-    panel.add(
-      inkText(this, stageCx, 264, HERO_ROLE_SLOGAN[hero.id] || WUXING_COUNTER_SHORT[hero.wuXing], {
-        size: 13,
-        color: '#383228',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-
-    // 3. 双联精炼成长卡（将星命盘 ｜ 武道十境，砍掉冗余 4 节点里程碑重绘）
-    const soulStones = this.getSoulStones(hero.id)
-    const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
-    const canUpgrade = hero.star < 5 && soulStones >= required
     const baseCost = cfg?.deploymentCost ?? hero.deploymentCost ?? 12
     const actualCost = baseCost - getStarDeploymentCostReduction(hero.star)
     const attachPct = Math.round(getStarAttachmentRate(hero.star) * 100)
     const realmName = getMartialRealmName(hero.level)
     const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
 
-    const dualY = 286
-    const dualH = 110
-    const dualGap = 10
-    const dualW = Math.floor((stageW - dualGap) / 2) // 135px
+    // 1. 左侧古画竖排书法题款（[五行印] + 竖写大名号 + 朱砂名号印）
+    const titleX = 128
+    const sealG = this.add.graphics()
+    sealG.fillStyle(pal.color, 0.94)
+    sealG.fillRoundedRect(titleX - 13, 170, 26, 26, 4)
+    sealG.lineStyle(1, 0xf8f3e6, 0.72)
+    sealG.strokeRoundedRect(titleX - 10.5, 172.5, 21, 21, 2)
+    panel.add(sealG)
+    panel.add(
+      inkText(this, titleX, 183, pal.char, {
+        size: 14,
+        variant: 'calligraphy',
+        color: '#fdfaf3',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
 
-    // 左：将星命盘卡
-    const starCard = this.add.container(stageLeft, dualY)
-    const starG = this.add.graphics()
-    const drawStarCard = (hovered: boolean) => {
-      starG.clear()
-      starG.fillStyle(hovered ? 0xfffdf8 : canUpgrade ? 0xfbf2e8 : 0xfcf9f2, 0.98)
-      starG.fillRoundedRect(0, 0, dualW, dualH, 6)
-      starG.lineStyle(
-        hovered || canUpgrade ? 1.6 : 1.1,
-        canUpgrade || hovered ? InkColor.cinnabar : 0x9c7b38,
-        canUpgrade || hovered ? 0.94 : 0.52
+    const verticalName = Array.from(hero.name).join('\n')
+    panel.add(
+      inkText(this, titleX, 254, verticalName, {
+        size: 38,
+        variant: 'calligraphy',
+        color: '#1f1b16',
+        bold: true,
+        lineSpacing: 8,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+
+    // 称号小朱印（如 武圣 / 常山赵子龙）
+    const shortTitle = cfg?.title || '五虎上将'
+    const tSealTxt = inkText(this, titleX, 330, shortTitle, {
+      size: 12,
+      variant: 'calligraphy',
+      color: InkText.cinnabar,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const tSealW = Math.round(tSealTxt.width + 12)
+    const tSealG = this.add.graphics()
+    tSealG.fillStyle(0xf9f3e7, 0.92)
+    tSealG.fillRoundedRect(Math.round(titleX - tSealW / 2), 320, tSealW, 20, 3)
+    tSealG.lineStyle(1.1, InkColor.cinnabar, 0.78)
+    tSealG.strokeRoundedRect(Math.round(titleX - tSealW / 2), 320, tSealW, 20, 3)
+    panel.add([tSealG, tSealTxt])
+
+    // 2. 大画幅水墨立像（208×208）+ 淡墨八卦光轮（无重框挤压）
+    const pedCx = 342
+    const pedCy = 264
+    const pedR = 122
+    const pedG = this.add.graphics()
+    pedG.fillStyle(pal.fill, 0.28)
+    pedG.fillCircle(pedCx, pedCy, pedR)
+    pedG.lineStyle(1.2, pal.border, 0.45)
+    pedG.strokeCircle(pedCx, pedCy, pedR)
+    pedG.lineStyle(0.9, 0xa0782f, 0.34)
+    pedG.strokeCircle(pedCx, pedCy, pedR - 8)
+    for (let i = 0; i < 8; i++) {
+      const rad = Phaser.Math.DegToRad(i * 45)
+      pedG.lineBetween(
+        pedCx + Math.cos(rad) * (pedR - 8),
+        pedCy + Math.sin(rad) * (pedR - 8),
+        pedCx + Math.cos(rad) * (pedR + 4),
+        pedCy + Math.sin(rad) * (pedR + 4)
       )
-      starG.strokeRoundedRect(0, 0, dualW, dualH, 6)
     }
-    drawStarCard(false)
-    starCard.add(starG)
-    starCard.add(
-      inkText(this, Math.round(dualW / 2), 18, '将星命盘', {
-        size: 12,
-        color: '#78520e',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
+    panel.add(pedG)
+
+    const portraitSize = 208
+    const halfP = Math.round(portraitSize / 2)
+    const frameG = this.add.graphics()
+    frameG.fillStyle(InkColor.inkStrong, 0.14)
+    frameG.fillRoundedRect(pedCx - halfP + 4, pedCy - halfP + 6, portraitSize, portraitSize, 8)
+    frameG.fillStyle(0x1f1b16, 0.94)
+    frameG.fillRoundedRect(pedCx - halfP - 2, pedCy - halfP - 2, portraitSize + 4, portraitSize + 4, 8)
+    panel.add(frameG)
+
+    const imageKey = this.getHeroImageKey(hero.id)
+    if (this.textures.exists(imageKey)) {
+      const pImg = this.add
+        .image(pedCx, pedCy, imageKey)
+        .setDisplaySize(portraitSize, portraitSize)
+      if (!hero.isUnlocked) pImg.setAlpha(0.52)
+      panel.add(pImg)
+    }
+
+    const borderG = this.add.graphics()
+    borderG.lineStyle(2, pal.border, 0.9)
+    borderG.strokeRoundedRect(
+      pedCx - halfP - 2,
+      pedCy - halfP - 2,
+      portraitSize + 4,
+      portraitSize + 4,
+      8
     )
-    starCard.add(
-      inkText(this, Math.round(dualW / 2), 43, `${hero.star}★`, {
-        size: 20,
-        variant: 'body',
-        color: canUpgrade ? InkText.cinnabar : '#8a6114',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
+    drawCornerBrackets(
+      borderG,
+      pedCx - halfP - 6,
+      pedCy - halfP - 6,
+      portraitSize + 12,
+      portraitSize + 12,
+      12,
+      0xa0782f,
+      0.85
     )
-    starCard.add(
-      inkText(this, Math.round(dualW / 2), 67, `附着${attachPct}% · 费${actualCost}`, {
-        size: 12,
-        color: '#383228',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-    const starCueG = this.add.graphics()
-    starCueG.fillStyle(canUpgrade ? InkColor.cinnabar : 0xf1ece0, 0.96)
-    starCueG.fillRoundedRect(8, dualH - 26, dualW - 16, 19, 3)
-    starCard.add([
-      starCueG,
+    panel.add(borderG)
+
+    // 若未解锁，在立像底角钤一枚精雅破关解封签
+    if (!hero.isUnlocked) {
+      const cond = getHeroUnlockCondition(hero.id)
+      const lockBadgeW = 164
+      const lockG = this.add.graphics()
+      lockG.fillStyle(0x2a231c, 0.88)
+      lockG.fillRoundedRect(Math.round(pedCx - lockBadgeW / 2), pedCy + halfP - 28, lockBadgeW, 24, 4)
+      lockG.lineStyle(1, 0xd4af37, 0.72)
+      lockG.strokeRoundedRect(Math.round(pedCx - lockBadgeW / 2), pedCy + halfP - 28, lockBadgeW, 24, 4)
+      panel.add([
+        lockG,
+        inkText(
+          this,
+          pedCx,
+          pedCy + halfP - 16,
+          cond ? `破${cond.scrollTitle.slice(0, 2)}败${cond.bossName}解封` : '破关解封此将',
+          { size: 12, color: '#f8f0dc', bold: true, originX: 0.5, originY: 0.5 }
+        )
+      ])
+    }
+
+    // 3. 立像下方：核心定位 + 相生搭档双印（居中对齐左半幅 stageCx = 304）
+    const stageCx = 304
+    panel.add(
       inkText(
         this,
-        Math.round(dualW / 2),
-        dualH - 16,
-        canUpgrade ? '立即升星 ▸' : hero.star < 5 ? `将魂 ${soulStones}/${required} ▸` : '五曜圆满 ▸',
+        stageCx,
+        400,
+        `${HERO_ROLE_SLOGAN[hero.id] || WUXING_COUNTER_SHORT[hero.wuXing]}   ·   军费 ${actualCost}`,
         {
-          size: 12,
-          color: canUpgrade ? '#fbf7ee' : '#383228',
+          size: 13,
+          color: '#2b251d',
           bold: true,
           originX: 0.5,
           originY: 0.5
         }
       )
+    )
+
+    const syn = HERO_SYNERGY_PARTNERS[hero.id]
+    if (syn) {
+      const synY = 422
+      const synH = 28
+      const synW = 152
+      const synGap = 12
+      const synStartX = Math.round(stageCx - (synW * 2 + synGap) / 2)
+
+      const drawPartner = (px: number, targetId: string, wx: WuXing, label: string) => {
+        const tPal = WUXING_PALETTE[wx]
+        const pC = this.add.container(px, synY)
+        const pG = this.add.graphics()
+        const draw = (hovered: boolean) => {
+          pG.clear()
+          pG.fillStyle(hovered ? 0xfffdf8 : 0xf7f2e7, 0.94)
+          pG.fillRoundedRect(0, 0, synW, synH, 14)
+          pG.lineStyle(1, hovered ? tPal.border : InkColor.inkFaint, hovered ? 0.9 : 0.36)
+          pG.strokeRoundedRect(0, 0, synW, synH, 14)
+        }
+        draw(false)
+        pC.add([
+          pG,
+          inkText(this, Math.round(synW / 2), Math.round(synH / 2), label, {
+            size: 12,
+            color: tPal.hex,
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        ])
+        const pHit = this.add
+          .zone(Math.round(synW / 2), Math.round(synH / 2), synW, synH)
+          .setInteractive({ useHandCursor: true })
+        pHit.on('pointerover', () => draw(true))
+        pHit.on('pointerout', () => draw(false))
+        pHit.on('pointerdown', () => {
+          SoundFX.bowSnap(0.2)
+          this.selectHero(targetId)
+        })
+        pC.add(pHit)
+        panel.add(pC)
+      }
+
+      drawPartner(
+        synStartX,
+        syn.fromHeroId,
+        syn.fromWx,
+        `${WUXING_PALETTE[syn.fromWx].char}·${syn.fromName} ▸ ${syn.fromReaction}`
+      )
+      drawPartner(
+        synStartX + synW + synGap,
+        syn.toHeroId,
+        syn.toWx,
+        `${syn.toReaction} ▸ ${WUXING_PALETTE[syn.toWx].char}·${syn.toName}`
+      )
+    }
+
+    // 4. 养成双枢卡（将星命盘 ｜ 武道十境，紧凑高雅 200×84）
+    const soulStones = this.getSoulStones(hero.id)
+    const required = hero.star < 5 ? hero.starUpgradeRequirements[hero.star - 1] || 1 : 0
+    const canUpgrade = hero.isUnlocked && hero.star < 5 && soulStones >= required
+
+    const dualW = 200
+    const dualH = 84
+    const dualGap = 14
+    const dualLeft = Math.round(stageCx - (dualW * 2 + dualGap) / 2) // 97
+    const dualY = 472
+
+    // 左卡：将星命盘
+    const starCard = this.add.container(dualLeft, dualY)
+    const starG = this.add.graphics()
+    const drawStar = (hovered: boolean) => {
+      starG.clear()
+      starG.fillStyle(hovered ? 0xfffdf8 : canUpgrade ? 0xfbf2e8 : 0xf9f5eb, 0.96)
+      starG.fillRoundedRect(0, 0, dualW, dualH, 6)
+      starG.lineStyle(
+        hovered || canUpgrade ? 1.5 : 1.1,
+        canUpgrade || hovered ? InkColor.cinnabar : 0x9c7b38,
+        canUpgrade || hovered ? 0.92 : 0.48
+      )
+      starG.strokeRoundedRect(0, 0, dualW, dualH, 6)
+    }
+    drawStar(false)
+    starCard.add([
+      starG,
+      inkText(this, 14, 20, '将星命盘', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 }),
+      inkText(
+        this,
+        dualW - 14,
+        20,
+        canUpgrade ? '可升星 ▸' : hero.star < 5 ? `魂 ${soulStones}/${required} ▸` : '圆满 ▸',
+        { size: 12, color: canUpgrade ? InkText.cinnabar : '#484236', bold: true, originX: 1, originY: 0.5 }
+      ),
+      inkText(this, 14, 54, `${hero.star}★`, {
+        size: 24,
+        variant: 'body',
+        color: canUpgrade ? InkText.cinnabar : '#8a6114',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      }),
+      inkText(this, dualW - 14, 56, `附着 ${attachPct}%`, {
+        size: 12,
+        color: '#383228',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
     ])
     const starHit = this.add
       .zone(Math.round(dualW / 2), Math.round(dualH / 2), dualW, dualH)
       .setInteractive({ useHandCursor: true })
-    starHit.on('pointerover', () => drawStarCard(true))
-    starHit.on('pointerout', () => drawStarCard(false))
+    starHit.on('pointerover', () => drawStar(true))
+    starHit.on('pointerout', () => drawStar(false))
     starHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.22)
       if (!hero.isUnlocked) {
@@ -992,64 +1116,42 @@ export default class HeroListScene extends Phaser.Scene {
     starCard.add(starHit)
     panel.add(starCard)
 
-    // 右：武道十境卡
-    const realmCard = this.add.container(stageLeft + dualW + dualGap, dualY)
+    // 右卡：武道十境
+    const realmCard = this.add.container(dualLeft + dualW + dualGap, dualY)
     const realmG = this.add.graphics()
-    const drawRealmCard = (hovered: boolean) => {
+    const drawRealm = (hovered: boolean) => {
       realmG.clear()
-      realmG.fillStyle(hovered ? 0xfffdf8 : 0xfcf9f2, 0.98)
+      realmG.fillStyle(hovered ? 0xfffdf8 : 0xf9f5eb, 0.96)
       realmG.fillRoundedRect(0, 0, dualW, dualH, 6)
-      realmG.lineStyle(1.1, hovered ? 0x295b7a : InkColor.inkFaint, hovered ? 0.92 : 0.44)
+      realmG.lineStyle(1.1, hovered ? 0x295b7a : InkColor.inkFaint, hovered ? 0.9 : 0.42)
       realmG.strokeRoundedRect(0, 0, dualW, dualH, 6)
     }
-    drawRealmCard(false)
-    realmCard.add(realmG)
-    realmCard.add(
-      inkText(this, Math.round(dualW / 2), 18, `武道 · ${realmName}`, {
-        size: 12,
-        color: '#1d4663',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-    realmCard.add(
-      inkText(this, Math.round(dualW / 2), 43, `Lv.${hero.level}`, {
-        size: 20,
+    drawRealm(false)
+    realmCard.add([
+      realmG,
+      inkText(this, 14, 20, '武道十境', { size: 12, color: '#1d4663', bold: true, originX: 0, originY: 0.5 }),
+      inkText(this, dualW - 14, 20, '经脉冲穴 ▸', { size: 12, color: '#1d4663', bold: true, originX: 1, originY: 0.5 }),
+      inkText(this, 14, 54, `Lv.${hero.level}`, {
+        size: 22,
         variant: 'body',
         color: '#1f1b16',
         bold: true,
-        originX: 0.5,
+        originX: 0,
         originY: 0.5
-      })
-    )
-    realmCard.add(
-      inkText(this, Math.round(dualW / 2), 67, `武道攻击 +${lvBonusPct}%`, {
+      }),
+      inkText(this, dualW - 14, 56, `${realmName} · +${lvBonusPct}%`, {
         size: 12,
         color: '#2c5929',
         bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-    )
-    const acupCueG = this.add.graphics()
-    acupCueG.fillStyle(0xe4edf1, 0.96)
-    acupCueG.fillRoundedRect(8, dualH - 26, dualW - 16, 19, 3)
-    realmCard.add([
-      acupCueG,
-      inkText(this, Math.round(dualW / 2), dualH - 16, '经脉冲穴 ▸', {
-        size: 12,
-        color: '#1d4663',
-        bold: true,
-        originX: 0.5,
+        originX: 1,
         originY: 0.5
       })
     ])
     const realmHit = this.add
       .zone(Math.round(dualW / 2), Math.round(dualH / 2), dualW, dualH)
       .setInteractive({ useHandCursor: true })
-    realmHit.on('pointerover', () => drawRealmCard(true))
-    realmHit.on('pointerout', () => drawRealmCard(false))
+    realmHit.on('pointerover', () => drawRealm(true))
+    realmHit.on('pointerout', () => drawRealm(false))
     realmHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.22)
       if (!hero.isUnlocked) {
@@ -1062,58 +1164,20 @@ export default class HeroListScene extends Phaser.Scene {
     realmCard.add(realmHit)
     panel.add(realmCard)
 
-    // 4. 单行当前觉醒阶位速查条（清爽克制，点按直切战法页）
-    const stageStripY = 412
-    const stageStripH = 42
-    const stG = this.add.graphics()
-    stG.fillStyle(0xfcf9f2, 0.96)
-    stG.fillRoundedRect(stageLeft, stageStripY, stageW, stageStripH, 6)
-    stG.lineStyle(1, InkColor.inkFaint, 0.36)
-    stG.strokeRoundedRect(stageLeft, stageStripY, stageW, stageStripH, 6)
-    panel.add(stG)
-
-    panel.add(
-      inkText(this, stageLeft + 12, stageStripY + 21, `当前：${stageLabels[currentStage]}`, {
-        size: 13,
-        color: currentStage >= 3 ? InkText.cinnabar : '#1f1b16',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-    panel.add(
-      inkText(this, stageLeft + stageW - 12, stageStripY + 21, '查看脉络 ▸', {
-        size: 12,
-        color: InkText.cinnabar,
-        bold: true,
-        originX: 1,
-        originY: 0.5
-      })
-    )
-    const stHit = this.add
-      .zone(stageCx, stageStripY + 21, stageW, stageStripH)
-      .setInteractive({ useHandCursor: true })
-    stHit.on('pointerdown', () => {
-      SoundFX.bowSnap(0.2)
-      this.heroSubTab = 'skills'
-      this.updateDetailPanel(hero.id)
-    })
-    panel.add(stHit)
-
-    // 5. 底部双直达操作钮（演武沙盒 + 本命锦囊）
-    const sandboxBtnY = panelH - 86
+    // 5. 底部并排双钮（演武沙盒 ｜ 本命锦囊 / 去征战）
+    const actBtnY = 600
     panel.add(
       this.createStyledPillButton(
-        stageCx,
-        sandboxBtnY,
-        stageW,
+        dualLeft + Math.round(dualW / 2),
+        actBtnY,
+        dualW,
         38,
-        '◆ 演武沙盒 · 实演 4 阶战法',
+        '◆ 演武沙盒',
         {
           active: true,
           accent: InkColor.cinnabar,
           textHex: '#fbf7ee',
-          fontSize: 13,
+          fontSize: 14,
           onClick: () => {
             SoundFX.stamp(0.28)
             this.sandboxTier = currentStage
@@ -1124,51 +1188,82 @@ export default class HeroListScene extends Phaser.Scene {
     )
 
     const heroAug = AUGMENT_POOL.find((a) => a.heroRequirement === hero.id)
-    const bottomBtnLabel = heroAug
-      ? `本命策《${heroAug.name}》 · 览锦囊 ▸`
-      : '前往神兵灵石坊 ▸'
+    const rightBtnLabel = !hero.isUnlocked
+      ? '前往出师征战 ▸'
+      : heroAug
+        ? `本命策《${heroAug.name}》▸`
+        : '神兵灵石坊 ▸'
     panel.add(
-      this.createStyledPillButton(stageCx, panelH - 36, stageW, 34, bottomBtnLabel, {
-        active: false,
-        accent: 0x8f6b18,
-        textHex: '#78520e',
-        fontSize: 13,
-        onClick: () => {
-          SoundFX.stamp(0.25)
-          this.autoSave()
-          if (heroAug) {
-            this.scene.start('AugmentCompendiumScene', {
-              augmentId: heroAug.id,
-              returnScene: 'HeroListScene',
-              returnHeroId: hero.id
-            })
-          } else {
-            this.navigateToEquipment({
-              returnScene: 'HeroListScene',
-              returnHeroId: hero.id,
-              tab: 'artifact',
-              targetHeroId: hero.id
-            })
+      this.createStyledPillButton(
+        dualLeft + dualW + dualGap + Math.round(dualW / 2),
+        actBtnY,
+        dualW,
+        38,
+        rightBtnLabel,
+        {
+          active: false,
+          accent: 0x8f6b18,
+          textHex: '#78520e',
+          fontSize: 13,
+          onClick: () => {
+            SoundFX.stamp(0.25)
+            this.autoSave()
+            if (!hero.isUnlocked) {
+              this.scene.start('LevelSelectScene')
+            } else if (heroAug) {
+              this.scene.start('AugmentCompendiumScene', {
+                augmentId: heroAug.id,
+                returnScene: 'HeroListScene',
+                returnHeroId: hero.id
+              })
+            } else {
+              this.navigateToEquipment({
+                returnScene: 'HeroListScene',
+                returnHeroId: hero.id,
+                tab: 'artifact',
+                targetHeroId: hero.id
+              })
+            }
           }
         }
-      })
+      )
     )
   }
 
   /**
-   * 3B. 右子页一：属性 · 佩兵与嵌石（3+2 大字面板 + 2×2 舒展图文四槽 + 底部战法速览条）
+   * 3B. 右半幅：极简宋明宣纸器物卷轴（单外框 + 双墨线分三层，零长文噪音、零框套框）
    */
-  private renderLoadoutSubTab(
-    panel: Phaser.GameObjects.Container,
-    hero: Hero,
-    rightLeft: number,
-    rightW: number,
-    panelH: number
-  ): void {
-    // ===== 1. 五大基础属性（3 + 2 宽裕布局，去除策划说明噪音） =====
-    const statHeadY = 74
-    panel.add(
-      inkText(this, rightLeft, statHeadY, '◆ 基础属性面板', {
+  private renderMinimalistWorkshopScroll(panel: Phaser.GameObjects.Container, hero: Hero): void {
+    const px = HeroListScene.RIGHT_PANEL_X // 572
+    const py = HeroListScene.STAGE_TOP_Y // 148
+    const pw = HeroListScene.RIGHT_PANEL_W // 644
+    const ph = HeroListScene.RIGHT_PANEL_H // 532
+    const padX = 20
+    const innerW = pw - padX * 2 // 604
+    const pal = WUXING_PALETTE[hero.wuXing]
+
+    const scroll = this.add.container(px, py)
+    panel.add(scroll)
+
+    // 单一温润宣纸底卷 + 顶部五行色眉线 + 两条极细水平墨线分隔三层
+    const bg = this.add.graphics()
+    bg.fillStyle(0xf8f4ea, 0.94)
+    bg.fillRoundedRect(0, 0, pw, ph, 8)
+    bg.lineStyle(1.2, pal.border, 0.5)
+    bg.strokeRoundedRect(0, 0, pw, ph, 8)
+    bg.fillStyle(pal.color, 0.9)
+    bg.fillRoundedRect(0, 0, pw, 3.5, { tl: 8, tr: 8, bl: 0, br: 0 })
+    drawCornerBrackets(bg, 6, 8, pw - 12, ph - 14, 10, 0x8f7a5a, 0.36)
+
+    // 两条柔和宣纸墨线分隔三层
+    bg.lineStyle(1, InkColor.inkFaint, 0.18)
+    bg.lineBetween(padX, 114, pw - padX, 114)
+    bg.lineBetween(padX, 294, pw - padX, 294)
+    scroll.add(bg)
+
+    // ===== Band 1：实战属性（无框开放五列数字排版） =====
+    scroll.add(
+      inkText(this, padX, 26, '实战属性', {
         size: 14,
         color: '#1f1b16',
         bold: true,
@@ -1176,152 +1271,75 @@ export default class HeroListScene extends Phaser.Scene {
         originY: 0.5
       })
     )
-    panel.add(
-      this.createStyledPillButton(
-        rightLeft + rightW - 46,
-        statHeadY,
-        92,
-        24,
-        '属性构成 ▸',
-        {
-          active: false,
-          accent: InkColor.inkFaint,
-          textHex: '#383228',
-          fontSize: 12,
-          onClick: () => {
-            SoundFX.bowSnap(0.2)
-            this.showStatBreakdownDialog(hero)
-          }
-        }
-      )
+    scroll.add(
+      this.createTextLink(pw - padX, 26, '属性构成 ▸', '#78520e', () => {
+        this.showStatBreakdownDialog(hero)
+      })
     )
 
     const stats = this.getEffectiveStatsWithEquipment(hero)
-    const atkGainPct =
+    const atkGain =
       hero.baseStats.attack > 0
         ? Math.round(((stats.attack - hero.baseStats.attack) / hero.baseStats.attack) * 100)
         : 0
-    const spdGainPct =
+    const spdGain =
       hero.baseStats.attackSpeed > 0
         ? Math.round(
             ((stats.attackSpeed - hero.baseStats.attackSpeed) / hero.baseStats.attackSpeed) * 100
           )
         : 0
-    const rngGainPct =
+    const rngGain =
       hero.baseStats.attackRange > 0
         ? Math.round(
             ((stats.attackRange - hero.baseStats.attackRange) / hero.baseStats.attackRange) * 100
           )
         : 0
-    const baseCritRatePct = Math.round((hero.baseStats.critRate ?? 0.1) * 100)
-    const baseCritDmgPct = Math.round((hero.baseStats.critDamage ?? 0.5) * 100)
-    const curCritRatePct = Math.round(stats.critRate * 100)
-    const curCritDmgPct = Math.round(stats.critDamage * 100)
+    const critGain = Math.round(stats.critRate * 100) - Math.round((hero.baseStats.critRate ?? 0.1) * 100)
+    const cdmgGain =
+      Math.round(stats.critDamage * 100) - Math.round((hero.baseStats.critDamage ?? 0.5) * 100)
 
-    const row1Stats = [
-      {
-        label: '攻击力',
-        val: `${stats.attack}`,
-        gain: atkGainPct > 0 ? `+${atkGainPct}%` : '',
-        color: '#1f1b16',
-        bar: 0xa33229
-      },
-      {
-        label: '攻击速度',
-        val: `${stats.attackSpeed.toFixed(2)}/s`,
-        gain: spdGainPct > 0 ? `+${spdGainPct}%` : '',
-        color: '#1f1b16',
-        bar: 0x295b7a
-      },
-      {
-        label: '攻击范围',
-        val: `${stats.attackRange}`,
-        gain: rngGainPct > 0 ? `+${rngGainPct}%` : '',
-        color: '#1f1b16',
-        bar: 0x3b6b38
-      }
-    ]
-    const row2Stats = [
-      {
-        label: '暴击几率',
-        val: `${curCritRatePct}%`,
-        gain: curCritRatePct > baseCritRatePct ? `+${curCritRatePct - baseCritRatePct}%` : '',
-        color: InkText.cinnabar,
-        bar: InkColor.cinnabar
-      },
-      {
-        label: '暴击伤害',
-        val: `+${curCritDmgPct}%`,
-        gain: curCritDmgPct > baseCritDmgPct ? `+${curCritDmgPct - baseCritDmgPct}%` : '',
-        color: '#78520e',
-        bar: 0x8f6b18
-      }
+    const statItems = [
+      { label: '攻击', val: `${stats.attack}`, gain: atkGain > 0 ? `+${atkGain}%` : '', color: '#1f1b16' },
+      { label: '攻速', val: `${stats.attackSpeed.toFixed(2)}/s`, gain: spdGain > 0 ? `+${spdGain}%` : '', color: '#1f1b16' },
+      { label: '射程', val: `${stats.attackRange}`, gain: rngGain > 0 ? `+${rngGain}%` : '', color: '#1f1b16' },
+      { label: '暴率', val: `${Math.round(stats.critRate * 100)}%`, gain: critGain > 0 ? `+${critGain}%` : '', color: InkText.cinnabar },
+      { label: '暴伤', val: `+${Math.round(stats.critDamage * 100)}%`, gain: cdmgGain > 0 ? `+${cdmgGain}%` : '', color: '#78520e' }
     ]
 
-    const drawStatCard = (
-      cx: number,
-      cy: number,
-      cw: number,
-      ch: number,
-      sc: { label: string; val: string; gain: string; color: string; bar: number }
-    ) => {
-      const sG = this.add.graphics()
-      sG.fillStyle(0xfcf9f2, 0.98)
-      sG.fillRoundedRect(cx, cy, cw, ch, 5)
-      sG.lineStyle(1.1, sc.gain ? sc.bar : InkColor.inkFaint, sc.gain ? 0.62 : 0.36)
-      sG.strokeRoundedRect(cx, cy, cw, ch, 5)
-      sG.fillStyle(sc.bar, 0.92)
-      sG.fillRoundedRect(cx, cy, 4, ch, { tl: 5, bl: 5, tr: 0, br: 0 })
-      panel.add(sG)
-
-      panel.add(
-        inkText(this, cx + 12, cy + 16, sc.label, {
+    const colW = Math.floor(innerW / 5) // 120px
+    const statG = this.add.graphics()
+    statItems.forEach((sc, idx) => {
+      const sx = padX + idx * colW
+      if (idx > 0) {
+        statG.lineStyle(1, InkColor.inkFaint, 0.14)
+        statG.lineBetween(sx, 54, sx, 98)
+      }
+      const cxS = Math.round(sx + colW / 2)
+      scroll.add(
+        inkText(this, cxS, 58, sc.gain ? `${sc.label} ${sc.gain}` : sc.label, {
           size: 12,
-          color: '#484236',
+          color: sc.gain ? '#2c5929' : '#484236',
           bold: true,
-          originX: 0,
+          originX: 0.5,
           originY: 0.5
         })
       )
-      if (sc.gain) {
-        panel.add(
-          inkText(this, cx + cw - 10, cy + 16, sc.gain, {
-            size: 12,
-            color: '#2c5929',
-            bold: true,
-            originX: 1,
-            originY: 0.5
-          })
-        )
-      }
-      panel.add(
-        inkText(this, cx + 12, cy + 38, sc.val, {
-          size: 18,
+      scroll.add(
+        inkText(this, cxS, 86, sc.val, {
+          size: 20,
           variant: 'body',
           color: sc.color,
           bold: true,
-          originX: 0,
+          originX: 0.5,
           originY: 0.5
         })
       )
-    }
-
-    const r1Gap = 10
-    const r1W = Math.floor((rightW - r1Gap * 2) / 3) // 150px
-    row1Stats.forEach((sc, idx) => {
-      drawStatCard(rightLeft + idx * (r1W + r1Gap), 92, r1W, 55, sc)
     })
+    scroll.add(statG)
 
-    const r2Gap = 10
-    const r2W = Math.floor((rightW - r2Gap) / 2) // 230px
-    row2Stats.forEach((sc, idx) => {
-      drawStatCard(rightLeft + idx * (r2W + r2Gap), 155, r2W, 55, sc)
-    })
-
-    // ===== 2. 佩兵与灵石共鸣四槽（2×2 舒展大卡 230×124） =====
-    const eqHeadY = 232
-    panel.add(
-      inkText(this, rightLeft, eqHeadY, '◆ 佩兵与双槽灵石', {
+    // ===== Band 2：佩兵 · 灵石（四枚方印器物格，图为主、点格即操作、字数极简） =====
+    scroll.add(
+      inkText(this, padX, 138, '佩兵 · 灵石', {
         size: 14,
         color: '#1f1b16',
         bold: true,
@@ -1329,27 +1347,15 @@ export default class HeroListScene extends Phaser.Scene {
         originY: 0.5
       })
     )
-    panel.add(
-      this.createStyledPillButton(
-        rightLeft + rightW - 60,
-        eqHeadY,
-        120,
-        24,
-        '神兵灵石坊 ▸',
-        {
-          active: false,
-          accent: 0x8f6b18,
-          textHex: '#78520e',
-          fontSize: 12,
-          onClick: () =>
-            this.navigateToEquipment({
-              returnScene: 'HeroListScene',
-              returnHeroId: hero.id,
-              tab: 'artifact',
-              targetHeroId: hero.id
-            })
-        }
-      )
+    scroll.add(
+      this.createTextLink(pw - padX, 138, '神兵工坊 ▸', '#78520e', () => {
+        this.navigateToEquipment({
+          returnScene: 'HeroListScene',
+          returnHeroId: hero.id,
+          tab: 'artifact',
+          targetHeroId: hero.id
+        })
+      })
     )
 
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
@@ -1357,180 +1363,63 @@ export default class HeroListScene extends Phaser.Scene {
     const evo = artifact
       ? this.equipmentManager.getArtifactEvolutionStage(artifact.instanceId, hero.star)
       : null
-    const ctx = this.getDialogContext()
-
-    const slotGap = 10
-    const slotW = Math.floor((rightW - slotGap) / 2) // 230px
-    const slotH = 124
-    const row1Y = 250
-    const row2Y = row1Y + slotH + 10 // 384
-
-    renderLoadoutEquipCard(
-      ctx,
-      panel,
-      hero,
-      heroEquip.weapon,
-      'weapon',
-      '制式兵械槽',
-      rightLeft,
-      row1Y,
-      slotW,
-      slotH,
-      (instId, hId) => this.unequipEquipment(instId, hId)
-    )
-
-    renderLoadoutEquipCard(
-      ctx,
-      panel,
-      hero,
-      heroEquip.artifact,
-      'artifact',
-      '本命神兵槽',
-      rightLeft + slotW + slotGap,
-      row1Y,
-      slotW,
-      slotH,
-      (instId, hId) => this.unequipEquipment(instId, hId)
-    )
-
-    const detail = artifact
+    const artDetail = artifact
       ? (this.equipmentManager.getEquipmentDetail(artifact.instanceId) as any)
       : (artifacts.find(
           (a: any) => a.exclusiveHero === hero.name || a.exclusiveHeroes?.includes(hero.id)
         ) as any)
-    const reqWuXing = (detail?.gemSocket?.requiredWuXing || hero.wuXing) as WuXing
+    const reqWuXing = (artDetail?.gemSocket?.requiredWuXing || hero.wuXing) as WuXing
     const genWuXing = WuXingGeneratedBy[reqWuXing]
 
-    renderLoadoutGemCard(
-      ctx,
-      panel,
+    const relicGap = 12
+    const relicW = Math.floor((innerW - relicGap * 3) / 4) // 142
+    const relicH = 114
+    const relicY = 160
+
+    this.renderMinimalEquipSlot(scroll, hero, heroEquip.weapon, 'weapon', padX, relicY, relicW, relicH)
+    this.renderMinimalEquipSlot(
+      scroll,
+      hero,
+      heroEquip.artifact,
+      'artifact',
+      padX + (relicW + relicGap) * 1,
+      relicY,
+      relicW,
+      relicH
+    )
+    this.renderMinimalGemSlot(
+      scroll,
       hero,
       artifact,
       'same',
       2,
       reqWuXing,
       evo?.sameGem || null,
-      `2★ 同源石 (${WUXING_PALETTE[reqWuXing].char})`,
-      rightLeft,
-      row2Y,
-      slotW,
-      slotH,
-      () => this.showStarDestinyDetailDialog(hero)
+      padX + (relicW + relicGap) * 2,
+      relicY,
+      relicW,
+      relicH
     )
-
-    renderLoadoutGemCard(
-      ctx,
-      panel,
+    this.renderMinimalGemSlot(
+      scroll,
       hero,
       artifact,
       'generating',
       4,
       genWuXing,
       evo?.generatingGem || null,
-      `4★ 相生石 (${WUXING_PALETTE[genWuXing].char})`,
-      rightLeft + slotW + slotGap,
-      row2Y,
-      slotW,
-      slotH,
-      () => this.showStarDestinyDetailDialog(hero)
+      padX + (relicW + relicGap) * 3,
+      relicY,
+      relicW,
+      relicH
     )
 
-    // ===== 3. 底部当前战法速览条（完整一句卖点，告别半截省略号） =====
-    const stripY = row2Y + slotH + 12 // 520
-    const stripH = Math.max(66, panelH - stripY - 18)
-    const activeSkill = getSkill(hero.activeSkillId) as any
-    const rawCd = Number(activeSkill?.cooldown || 8)
-    const cdSec = rawCd >= 100 ? Number((rawCd / 1000).toFixed(1)) : rawCd
-    const oneLiner = HERO_ACTIVE_ONE_LINER[hero.id] || '释放五行专属主动战法'
-
-    const sBg = this.add.graphics()
-    sBg.fillStyle(0xfcf9f2, 0.98)
-    sBg.fillRoundedRect(rightLeft, stripY, rightW, stripH, 6)
-    sBg.lineStyle(1.1, InkColor.cinnabar, 0.48)
-    sBg.strokeRoundedRect(rightLeft, stripY, rightW, stripH, 6)
-    sBg.fillStyle(InkColor.cinnabar, 0.94)
-    sBg.fillRoundedRect(rightLeft, stripY, 4, stripH, { tl: 6, bl: 6, tr: 0, br: 0 })
-    panel.add(sBg)
-
-    panel.add(
-      inkText(
-        this,
-        rightLeft + 14,
-        stripY + 21,
-        `◆ 《${activeSkill?.name || '主动战法'}》  ·  CD ${cdSec}s`,
-        { size: 13, color: InkText.cinnabar, bold: true, originX: 0, originY: 0.5 }
-      )
-    )
-    panel.add(
-      inkText(this, rightLeft + 14, stripY + 46, oneLiner, {
-        size: 12,
-        color: '#383228',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
-    panel.add(
-      this.createStyledPillButton(
-        rightLeft + rightW - 58,
-        stripY + Math.round(stripH / 2),
-        96,
-        30,
-        '战法脉络 ▸',
-        {
-          active: false,
-          accent: InkColor.cinnabar,
-          textHex: InkText.cinnabar,
-          fontSize: 12,
-          onClick: () => {
-            SoundFX.bowSnap(0.22)
-            this.heroSubTab = 'skills'
-            this.updateDetailPanel(hero.id)
-          }
-        }
-      )
-    )
-  }
-
-  private extractSkillChips(raw: string): string[] {
-    const clean = raw.replace(/\s+/g, '')
-    const matches = clean.match(
-      /【[金水木火土]·[裂湿毒灼重]】|【[金水木火土]生[金水木火土]·[^】]+】|[\u4e00-\u9fa5]{2,4}[+-]?\d+(?:\.\d+)?[%s秒]|\d+(?:\.\d+)?%[\u4e00-\u9fa5]{2,5}|冷却-?\d+(?:\.\d+)?s/g
-    )
-    if (!matches) return []
-    const uniq: string[] = []
-    for (const m of matches) {
-      const s = m.trim()
-      if (s.length >= 3 && s.length <= 12 && /[\u4e00-\u9fa5]/.test(s) && !uniq.includes(s)) {
-        uniq.push(s)
-        if (uniq.length >= 3) break
-      }
-    }
-    return uniq
-  }
-
-  /**
-   * 3C. 右子页二：战法 · 进化脉络与特质（极简单行 4 阶步进条 + 数值芯片前置三详卡）
-   */
-  private renderSkillsSubTab(
-    panel: Phaser.GameObjects.Container,
-    hero: Hero,
-    rightLeft: number,
-    rightW: number,
-    panelH: number
-  ): void {
-    const cfg = getHeroConfig(hero.id)
+    // ===== Band 3：战法三绝（极简 4 阶步进文字链 + 三枚双行诗意印卡，点卡看全机制） =====
     const activeSkill = getSkill(hero.activeSkillId) as any
     const passiveSkill = getSkill(hero.passiveSkillId) as any
-    const pal = WUXING_PALETTE[hero.wuXing]
-    const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
-    const artifactInst = heroEquip.artifact
-    const evo = artifactInst
-      ? this.equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId, hero.star)
-      : null
+    const cfg = getHeroConfig(hero.id)
     const isExclusiveEquipped = Boolean(
-      artifactInst &&
-        this.equipmentManager.isExclusiveForHero(artifactInst.instanceId, hero.id, hero.name)
+      artifact && this.equipmentManager.isExclusiveForHero(artifact.instanceId, hero.id, hero.name)
     )
     const hasSameRes = Boolean(isExclusiveEquipped && hero.star >= 2 && evo?.sameGem)
     const hasGenRes = Boolean(isExclusiveEquipped && hero.star >= 4 && evo?.generatingGem)
@@ -1545,100 +1434,304 @@ export default class HeroListScene extends Phaser.Scene {
           ? 2
           : 1
 
-    const exclusiveArtifactCfg = artifacts.find(
-      (a: any) => a.exclusiveHero === hero.name || a.exclusiveHeroes?.includes(hero.id)
-    ) as any
-    const resCfg = exclusiveArtifactCfg?.exclusiveResonance
-    const ultShortName = (resCfg?.ultimateName || '圣兽法相').replace(/[《》]/g, '')
+    scroll.add(
+      inkText(this, padX, 318, '战法三绝', {
+        size: 14,
+        color: '#1f1b16',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
 
-    // 1. 顶部极简单行 4 阶进化步进条（74px 高，点击任一阶直开详情，告别臃肿 6 节点树）
-    const stepY = 66
-    const stepH = 74
-    const stepGap = 10
-    const stepW = Math.floor((rightW - stepGap * 3) / 4) // 110px
-    const stepItems: Array<{
-      tier: 1 | 2 | 3 | 4
-      title: string
-      sub: string
-      unlocked: boolean
-      focus: SkillDetailFocus
-      color: number
-    }> = [
-      { tier: 1, title: '① 原始战法', sub: '1★ 激活', unlocked: true, focus: 'active', color: pal.color },
-      {
-        tier: 2,
-        title: '② 神兵觉醒',
-        sub: isExclusiveEquipped ? '已佩专属' : '佩本命兵',
-        unlocked: isExclusiveEquipped,
-        focus: 'active',
-        color: InkColor.cinnabar
-      },
-      {
-        tier: 3,
-        title: '③ 灵石共鸣',
-        sub: hasGemResonance ? '双槽联动' : '2★/4★嵌石',
-        unlocked: hasGemResonance,
-        focus: hasGenRes ? 'genResonance' : 'sameResonance',
-        color: 0x295b7a
-      },
-      {
-        tier: 4,
-        title: '④ 圣兽法相',
-        sub: ultUnlocked ? '双Lv.5大成' : '5★+双Lv.5',
-        unlocked: ultUnlocked,
-        focus: 'ultimate',
-        color: 0x8f6b18
-      }
+    // 极简 4 阶觉醒单行步进（右对齐，无大盒子，点击任一阶直开详析）
+    const tiers: Array<{ tier: 1 | 2 | 3 | 4; label: string; unlocked: boolean; focus: SkillDetailFocus }> = [
+      { tier: 1, label: '①战法', unlocked: true, focus: 'active' },
+      { tier: 2, label: '②神兵', unlocked: isExclusiveEquipped, focus: 'active' },
+      { tier: 3, label: '③共鸣', unlocked: hasGemResonance, focus: hasGenRes ? 'genResonance' : 'sameResonance' },
+      { tier: 4, label: '④法相', unlocked: ultUnlocked, focus: 'ultimate' }
     ]
-
-    stepItems.forEach((st, idx) => {
-      const sx = rightLeft + idx * (stepW + stepGap)
-      const isCur = st.tier === currentStage
-      const sg = this.add.graphics()
-      const drawStep = (hovered: boolean) => {
-        sg.clear()
-        sg.fillStyle(
-          hovered ? 0xfffdf8 : isCur ? 0xfcf4e8 : st.unlocked ? 0xfcf9f2 : 0xf2ede1,
-          0.98
-        )
-        sg.fillRoundedRect(sx, stepY, stepW, stepH, 6)
-        sg.lineStyle(
-          isCur ? 1.8 : 1.1,
-          isCur ? InkColor.cinnabar : hovered ? st.color : InkColor.inkFaint,
-          isCur || hovered ? 0.95 : 0.42
-        )
-        sg.strokeRoundedRect(sx, stepY, stepW, stepH, 6)
-        sg.fillStyle(isCur ? InkColor.cinnabar : st.unlocked ? st.color : 0xa69b86, 0.92)
-        sg.fillRoundedRect(sx, stepY, stepW, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
-      }
-      drawStep(false)
-      panel.add(sg)
-
-      panel.add(
-        inkText(this, Math.round(sx + stepW / 2), stepY + 26, st.title, {
-          size: 13,
-          color: isCur ? InkText.cinnabar : st.unlocked ? '#1f1b16' : '#484236',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
-      panel.add(
-        inkText(this, Math.round(sx + stepW / 2), stepY + 50, st.sub, {
-          size: 12,
-          color: st.unlocked ? '#2c5929' : '#78520e',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
+    let tierCursorR = pw - padX
+    for (let i = tiers.length - 1; i >= 0; i--) {
+      const t = tiers[i]
+      const isCur = t.tier === currentStage
+      const tTxt = inkText(this, 0, 318, t.label, {
+        size: 12,
+        color: isCur ? InkText.cinnabar : t.unlocked ? '#1f1b16' : '#7c7466',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+      tTxt.setX(tierCursorR)
+      const tw = Math.round(tTxt.width)
       if (isCur) {
-        const bgCur = this.add.graphics()
-        bgCur.fillStyle(InkColor.cinnabar, 0.96)
-        bgCur.fillRoundedRect(sx + stepW - 36, stepY - 6, 34, 15, 3)
-        panel.add([
-          bgCur,
-          inkText(this, sx + stepW - 19, stepY + 1, '当前', {
+        const uG = this.add.graphics()
+        uG.lineStyle(2, InkColor.cinnabar, 0.92)
+        uG.lineBetween(tierCursorR - tw, 329, tierCursorR, 329)
+        scroll.add(uG)
+      }
+      const tHit = this.add
+        .zone(Math.round(tierCursorR - tw / 2), 318, tw + 6, 22)
+        .setInteractive({ useHandCursor: true })
+      tHit.on('pointerdown', () => {
+        SoundFX.stamp(0.2)
+        this.showSkillDetailDialog(hero, t.focus)
+      })
+      scroll.add([tTxt, tHit])
+      tierCursorR -= tw + 14
+      if (i > 0) {
+        scroll.add(
+          inkText(this, tierCursorR + 7, 318, '›', {
+            size: 12,
+            color: '#7c7466',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      }
+    }
+
+    // 三枚高雅战法印卡（3 × 192×164，双行诗意精要，点击查看完整详析）
+    const skillGap = 14
+    const skillW = Math.floor((innerW - skillGap * 2) / 3) // 192
+    const skillH = 164
+    const skillY = 344
+
+    const rawCd = Number(activeSkill?.cooldown || 8)
+    const cdSec = rawCd >= 100 ? Number((rawCd / 1000).toFixed(1)) : rawCd
+    const shortSet = HERO_SKILL_SHORT[hero.id]
+    const activeSummary = shortSet
+      ? ultUnlocked
+        ? shortSet.activeUlt
+        : isExclusiveEquipped
+          ? shortSet.activeEvo
+          : shortSet.activeRaw
+      : '释放本命五行战法'
+    const passiveSummary = shortSet?.passive || '常驻五行战斗增益'
+    const traitSummary = shortSet?.trait3 || '3★觉醒专属联动特质'
+    const traitName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '')
+
+    this.renderMinimalSkillCard(scroll, {
+      x: padX,
+      y: skillY,
+      w: skillW,
+      h: skillH,
+      sealChar: '主',
+      accent: InkColor.cinnabar,
+      titleColor: InkText.cinnabar,
+      name: activeSkill?.name || '主动战法',
+      meta: `CD ${cdSec}s`,
+      summary: activeSummary,
+      onClick: () => this.showSkillDetailDialog(hero, ultUnlocked ? 'ultimate' : 'active')
+    })
+
+    this.renderMinimalSkillCard(scroll, {
+      x: padX + skillW + skillGap,
+      y: skillY,
+      w: skillW,
+      h: skillH,
+      sealChar: '被',
+      accent: pal.color,
+      titleColor: pal.hex,
+      name: passiveSkill?.name || '基础被动',
+      meta: '常驻',
+      summary: passiveSummary,
+      onClick: () => this.showSkillDetailDialog(hero, 'passive')
+    })
+
+    this.renderMinimalSkillCard(scroll, {
+      x: padX + (skillW + skillGap) * 2,
+      y: skillY,
+      w: skillW,
+      h: skillH,
+      sealChar: '特',
+      accent: 0x6b4c7a,
+      titleColor: '#4f3566',
+      name: traitName,
+      meta: hasStar3Trait ? '3★已醒' : '3★解锁',
+      summary: traitSummary,
+      dimmed: !hasStar3Trait,
+      onClick: () => this.showSkillDetailDialog(hero, 'trait3')
+    })
+  }
+
+  /**
+   * 极简器物格（兵械 / 本命神兵）：图为主，点卡即选装，右上轻巧 × 一键卸下
+   */
+  private renderMinimalEquipSlot(
+    scroll: Phaser.GameObjects.Container,
+    hero: Hero,
+    equipment: EquipmentInstance | null,
+    type: 'weapon' | 'artifact',
+    x: number,
+    y: number,
+    w: number,
+    h: number
+  ): void {
+    const isExclusive = Boolean(
+      equipment &&
+        type === 'artifact' &&
+        this.equipmentManager.isExclusiveForHero(equipment.instanceId, hero.id, hero.name)
+    )
+    const borderCol = equipment
+      ? isExclusive
+        ? InkColor.cinnabar
+        : INK_RARITY[equipment.rarity as Rarity].border
+      : InkColor.inkFaint
+    const cx = Math.round(x + w / 2)
+
+    const bg = this.add.graphics()
+    const draw = (hovered: boolean) => {
+      bg.clear()
+      bg.fillStyle(hovered ? 0xfffdf8 : equipment ? 0xfcf9f2 : 0xf2ede1, 0.98)
+      bg.fillRoundedRect(x, y, w, h, 6)
+      bg.lineStyle(
+        hovered || equipment ? 1.3 : 1,
+        hovered ? InkColor.cinnabar : borderCol,
+        hovered ? 0.92 : equipment ? 0.72 : 0.34
+      )
+      bg.strokeRoundedRect(x, y, w, h, 6)
+    }
+    draw(false)
+    scroll.add(bg)
+
+    const cardHit = this.add
+      .zone(cx, Math.round(y + h / 2), w, h)
+      .setInteractive({ useHandCursor: true })
+    cardHit.on('pointerover', () => draw(true))
+    cardHit.on('pointerout', () => draw(false))
+    cardHit.on('pointerdown', () => {
+      SoundFX.bowSnap(0.2)
+      showEquipmentSelection(this.getDialogContext(), type, hero.id)
+    })
+    scroll.add(cardHit)
+
+    if (equipment) {
+      const detail = this.equipmentManager.getEquipmentDetail(equipment.instanceId) as any
+      // 顶部小签（专属 / 兵械）
+      scroll.add(
+        inkText(this, x + 8, y + 13, isExclusive ? '专属' : type === 'weapon' ? '兵械' : '神兵', {
+          size: 12,
+          color: isExclusive ? InkText.cinnabar : '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+
+      // 居中器物方框图标 (46×46)
+      const iconS = 46
+      const iconY = y + 48
+      const iG = this.add.graphics()
+      iG.fillStyle(0x26211b, 0.92)
+      iG.fillRoundedRect(Math.round(cx - iconS / 2), Math.round(iconY - iconS / 2), iconS, iconS, 5)
+      iG.lineStyle(1.1, borderCol, 0.8)
+      iG.strokeRoundedRect(Math.round(cx - iconS / 2), Math.round(iconY - iconS / 2), iconS, iconS, 5)
+      scroll.add(iG)
+
+      if (detail?.image && this.textures.exists(detail.image)) {
+        scroll.add(this.add.image(cx, iconY, detail.image).setDisplaySize(iconS - 4, iconS - 4))
+      } else {
+        scroll.add(
+          inkText(this, cx, iconY, detail?.name?.[0] || '兵', {
+            size: 18,
+            variant: 'calligraphy',
+            color: '#fbf7ee',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      }
+
+      // 器物名
+      scroll.add(
+        inkText(this, cx, y + 84, detail?.name || '已佩', {
+          size: 13,
+          color: isExclusive ? InkText.cinnabar : '#1f1b16',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      // 极简一行副信息
+      let shortSub = isExclusive ? '器灵已醒' : '点按更换'
+      if (type === 'weapon' && detail?.bonus) {
+        if (detail.bonus.attackPercent) shortSub = `攻+${Math.round(detail.bonus.attackPercent * 100)}%`
+        else if (detail.bonus.attackSpeedPercent) shortSub = `速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`
+        else if (detail.bonus.critRateBonus) shortSub = `暴率+${Math.round(detail.bonus.critRateBonus * 100)}%`
+      }
+      scroll.add(
+        inkText(this, cx, y + 101, shortSub, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      // 右上角极简卸下钮（×）
+      const ux = x + w - 12
+      const uy = y + 13
+      const uTxt = inkText(this, ux, uy, '×', {
+        size: 14,
+        color: '#484236',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      const uHit = this.add.zone(ux, uy, 22, 22).setInteractive({ useHandCursor: true })
+      uHit.on('pointerover', () => uTxt.setColor(InkText.cinnabar))
+      uHit.on('pointerout', () => uTxt.setColor('#484236'))
+      uHit.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+        ev?.stopPropagation?.()
+        SoundFX.bowSnap(0.18)
+        this.unequipEquipment(equipment.instanceId, hero.id)
+      })
+      scroll.add([uTxt, uHit])
+    } else {
+      const idleCount = this.equipmentManager
+        .getUnequippedEquipment()
+        .filter((e) => e.type === type).length
+
+      scroll.add(
+        inkText(this, cx, y + 44, '＋', {
+          size: 24,
+          color: idleCount > 0 ? InkText.cinnabar : '#7c7466',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      scroll.add(
+        inkText(this, cx, y + 76, type === 'weapon' ? '制式兵械' : '本命神兵', {
+          size: 13,
+          color: '#383228',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      scroll.add(
+        inkText(this, cx, y + 96, idleCount > 0 ? `${idleCount} 件可佩` : '未佩带', {
+          size: 12,
+          color: idleCount > 0 ? InkText.cinnabar : '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      if (idleCount > 0) {
+        const badgeG = this.add.graphics()
+        badgeG.fillStyle(InkColor.cinnabar, 0.96)
+        badgeG.fillCircle(x + w - 13, y + 13, 8.5)
+        scroll.add([
+          badgeG,
+          inkText(this, x + w - 13, y + 13, `${idleCount}`, {
             size: 12,
             color: '#fbf7ee',
             bold: true,
@@ -1647,189 +1740,285 @@ export default class HeroListScene extends Phaser.Scene {
           })
         ])
       }
-
-      const hit = this.add
-        .zone(Math.round(sx + stepW / 2), Math.round(stepY + stepH / 2), stepW, stepH)
-        .setInteractive({ useHandCursor: true })
-      hit.on('pointerover', () => drawStep(true))
-      hit.on('pointerout', () => drawStep(false))
-      hit.on('pointerdown', () => {
-        SoundFX.stamp(0.22)
-        this.showSkillDetailDialog(hero, st.focus)
-      })
-      panel.add(hit)
-    })
-
-    // 2. 三张高显数值芯片前置的清爽技能卡（零截断，权威统一术语）
-    const actY = stepY + stepH + 14 // 154
-    const remainH = panelH - actY - 18
-    const actH = Math.round(remainH * 0.37)
-    const pasH = Math.round((remainH - actH - 20) / 2)
-
-    const rawCd = Number(activeSkill?.cooldown || 8)
-    const cdSec = rawCd >= 100 ? Number((rawCd / 1000).toFixed(1)) : rawCd
-    const activeTierBadge = ultUnlocked
-      ? '阶IV · 圣兽法相'
-      : hasGemResonance
-        ? '阶III · 灵石共鸣'
-        : isExclusiveEquipped
-          ? '阶II · 神兵觉醒'
-          : '阶I · 原始战法'
-
-    let activeDesc = (activeSkill?.description || '造成五行战法伤害').replace(/\n/g, ' ').trim()
-    if (ultUnlocked && resCfg?.ultimateDesc) {
-      activeDesc = resCfg.ultimateDesc.replace(/\n/g, ' ').trim()
-    } else if (isExclusiveEquipped && resCfg?.evolvedSkillDesc) {
-      activeDesc = resCfg.evolvedSkillDesc.replace(/\n/g, ' ').trim()
     }
-
-    const activeDisplayName = ultUnlocked
-      ? `《${activeSkill?.name || '主动战法'}》· ${ultShortName}`
-      : `《${activeSkill?.name || '主动战法'}》`
-
-    this.renderSkillDetailCard(panel, {
-      x: rightLeft,
-      y: actY,
-      w: rightW,
-      h: actH,
-      accentColor: InkColor.cinnabar,
-      titleHex: InkText.cinnabar,
-      chipFill: 0xf7ebe7,
-      title: `◆ 主动战法 · ${activeDisplayName}`,
-      rightTag: `${activeTierBadge} · CD ${cdSec}s`,
-      rightTagHex: isExclusiveEquipped ? InkText.cinnabar : '#484236',
-      chips: this.extractSkillChips(activeDesc),
-      desc: activeDesc,
-      onClick: () => this.showSkillDetailDialog(hero, ultUnlocked ? 'ultimate' : 'active')
-    })
-
-    const pasY = actY + actH + 10
-    const passiveDesc = (passiveSkill?.description || '常驻战斗增益').replace(/\n/g, ' ').trim()
-    this.renderSkillDetailCard(panel, {
-      x: rightLeft,
-      y: pasY,
-      w: rightW,
-      h: pasH,
-      accentColor: pal.color,
-      titleHex: pal.hex,
-      chipFill: pal.fill,
-      title: `◆ 基础被动 · 《${passiveSkill?.name || '基础被动'}》`,
-      rightTag: '常驻生效',
-      rightTagHex: '#2c5929',
-      chips: this.extractSkillChips(passiveDesc),
-      desc: passiveDesc,
-      onClick: () => this.showSkillDetailDialog(hero, 'passive')
-    })
-
-    const traitY = pasY + pasH + 10
-    const traitName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '')
-    const traitDesc = (cfg?.star3TraitDesc || '3★觉醒武将专属联动特质').replace(/\n/g, ' ').trim()
-    this.renderSkillDetailCard(panel, {
-      x: rightLeft,
-      y: traitY,
-      w: rightW,
-      h: Math.max(108, panelH - traitY - 18),
-      accentColor: 0x6b4c7a,
-      titleHex: '#4f3566',
-      chipFill: 0xede7f0,
-      title: `◆ 3★ 本命特质 · 《${traitName}》`,
-      rightTag: hasStar3Trait ? '3★ 已觉醒' : '需 3★ 解锁',
-      rightTagHex: hasStar3Trait ? '#2c5929' : '#78520e',
-      chips: this.extractSkillChips(traitDesc),
-      desc: traitDesc,
-      onClick: () => this.showSkillDetailDialog(hero, 'trait3')
-    })
   }
 
-  private renderSkillDetailCard(
-    panel: Phaser.GameObjects.Container,
+  /**
+   * 极简灵石格（2★同源 / 4★相生）：未启仅显星印，已启点格即嵌石，彻底告别大段废话
+   */
+  private renderMinimalGemSlot(
+    scroll: Phaser.GameObjects.Container,
+    hero: Hero,
+    artifact: EquipmentInstance | null,
+    slotType: 'same' | 'generating',
+    requiredStar: number,
+    slotWuXing: WuXing,
+    socketedGem: Gem | null,
+    x: number,
+    y: number,
+    w: number,
+    h: number
+  ): void {
+    const pal = WUXING_PALETTE[slotWuXing]
+    const isStarUnlocked = hero.star >= requiredStar
+    const cx = Math.round(x + w / 2)
+
+    const bg = this.add.graphics()
+    const draw = (hovered: boolean) => {
+      bg.clear()
+      bg.fillStyle(
+        hovered ? 0xfffdf8 : socketedGem ? 0xfcf9f2 : isStarUnlocked ? 0xf5f1e6 : 0xeee9dc,
+        0.98
+      )
+      bg.fillRoundedRect(x, y, w, h, 6)
+      bg.lineStyle(
+        hovered || socketedGem ? 1.3 : 1,
+        hovered ? pal.border : socketedGem ? pal.border : InkColor.inkFaint,
+        hovered ? 0.92 : socketedGem ? 0.78 : 0.34
+      )
+      bg.strokeRoundedRect(x, y, w, h, 6)
+    }
+    draw(false)
+    scroll.add(bg)
+
+    const cardHit = this.add
+      .zone(cx, Math.round(y + h / 2), w, h)
+      .setInteractive({ useHandCursor: true })
+    cardHit.on('pointerover', () => draw(true))
+    cardHit.on('pointerout', () => draw(false))
+    cardHit.on('pointerdown', () => {
+      SoundFX.bowSnap(0.2)
+      if (!isStarUnlocked) {
+        this.showStarDestinyDetailDialog(hero)
+        return
+      }
+      if (!artifact) {
+        showEquipmentSelection(this.getDialogContext(), 'artifact', hero.id)
+        return
+      }
+      showHeroGemSocketDialog(this.getDialogContext(), hero, artifact, slotType, slotWuXing)
+    })
+    scroll.add(cardHit)
+
+    const roleLabel = slotType === 'same' ? '同源' : '相生'
+
+    if (!isStarUnlocked) {
+      // 极简未启态：雅致五行暗印 + `2★ 同源`
+      const sealG = this.add.graphics()
+      sealG.fillStyle(pal.fill, 0.65)
+      sealG.fillCircle(cx, y + 44, 19)
+      sealG.lineStyle(1.1, pal.border, 0.5)
+      sealG.strokeCircle(cx, y + 44, 19)
+      scroll.add([
+        sealG,
+        inkText(this, cx, y + 44, pal.char, {
+          size: 16,
+          variant: 'calligraphy',
+          color: pal.hex,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        }),
+        inkText(this, cx, y + 78, `${requiredStar}★ ${roleLabel}`, {
+          size: 13,
+          color: '#383228',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        }),
+        inkText(this, cx, y + 97, '未启封', {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      ])
+      return
+    }
+
+    if (socketedGem) {
+      scroll.add(
+        inkText(this, x + 8, y + 13, `${roleLabel}·${pal.char}`, {
+          size: 12,
+          color: pal.hex,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+      )
+      const iconKey = `gem_icon_${socketedGem.wuXing}_${socketedGem.level}`
+      if (this.textures.exists(iconKey)) {
+        scroll.add(this.add.image(cx, y + 47, iconKey).setScale(0.6))
+      }
+      scroll.add(
+        inkText(this, cx, y + 81, `Lv.${socketedGem.level} ${pal.char}石`, {
+          size: 13,
+          color: socketedGem.level === 5 ? InkText.cinnabar : '#1f1b16',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+      const firstAffix = socketedGem.affixes?.[0]
+      const affixStr = firstAffix
+        ? `${SHORT_GEM_STAT[firstAffix.stat] || firstAffix.stat}${firstAffix.isPercentage ? `+${(firstAffix.value * 100).toFixed(1)}%` : `+${firstAffix.value}`}`
+        : '已共鸣'
+      scroll.add(
+        inkText(this, cx, y + 99, affixStr, {
+          size: 12,
+          color: '#2c5929',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      )
+
+      // 右上角轻巧卸石钮（×）
+      if (artifact) {
+        const ux = x + w - 12
+        const uy = y + 13
+        const uTxt = inkText(this, ux, uy, '×', {
+          size: 14,
+          color: '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const uHit = this.add.zone(ux, uy, 22, 22).setInteractive({ useHandCursor: true })
+        uHit.on('pointerover', () => uTxt.setColor(InkText.cinnabar))
+        uHit.on('pointerout', () => uTxt.setColor('#484236'))
+        uHit.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+          ev?.stopPropagation?.()
+          SoundFX.bowSnap(0.18)
+          const ok = this.equipmentManager.unsocketGemSlotFromArtifact(artifact.instanceId, slotType)
+          if (ok) {
+            this.autoSave()
+            this.renderRoster()
+            this.updateCardSelection()
+            this.updateDetailPanel(hero.id)
+            this.showMessage('已卸下灵石')
+          }
+        })
+        scroll.add([uTxt, uHit])
+      }
+      return
+    }
+
+    // 已解锁但未嵌石
+    const availGems = this.equipmentManager
+      .getOwnedGems()
+      .filter((g) => g.wuXing === slotWuXing).length
+    scroll.add(
+      inkText(this, cx, y + 42, '＋', {
+        size: 24,
+        color: availGems > 0 && artifact ? pal.hex : '#7c7466',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+    scroll.add(
+      inkText(this, cx, y + 76, `${roleLabel} · ${pal.char}石`, {
+        size: 13,
+        color: pal.hex,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+    scroll.add(
+      inkText(this, cx, y + 96, !artifact ? '需先佩神兵' : availGems > 0 ? `${availGems} 颗可嵌` : '空槽', {
+        size: 12,
+        color: availGems > 0 && artifact ? InkText.cinnabar : '#484236',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+  }
+
+  /**
+   * 极简战法印卡（192×164）：方印 + 名号 + 双行诗意精要 + 详析，点卡弹出完整机制
+   */
+  private renderMinimalSkillCard(
+    scroll: Phaser.GameObjects.Container,
     opts: {
       x: number
       y: number
       w: number
       h: number
-      accentColor: number
-      titleHex: string
-      chipFill: number
-      title: string
-      rightTag: string
-      rightTagHex: string
-      chips: string[]
-      desc: string
+      sealChar: string
+      accent: number
+      titleColor: string
+      name: string
+      meta: string
+      summary: string
+      dimmed?: boolean
       onClick: () => void
     }
   ): void {
     const bg = this.add.graphics()
-    const drawBg = (hovered: boolean) => {
+    const draw = (hovered: boolean) => {
       bg.clear()
-      bg.fillStyle(hovered ? 0xfffdf8 : 0xfcf9f2, 0.98)
+      bg.fillStyle(hovered ? 0xfffdf8 : opts.dimmed ? 0xf2ede1 : 0xfcf9f2, 0.98)
       bg.fillRoundedRect(opts.x, opts.y, opts.w, opts.h, 6)
-      bg.lineStyle(hovered ? 1.5 : 1.1, opts.accentColor, hovered ? 0.92 : 0.56)
+      bg.lineStyle(
+        hovered ? 1.4 : 1,
+        hovered ? opts.accent : InkColor.inkFaint,
+        hovered ? 0.92 : opts.dimmed ? 0.34 : 0.44
+      )
       bg.strokeRoundedRect(opts.x, opts.y, opts.w, opts.h, 6)
-      bg.fillStyle(opts.accentColor, 0.94)
-      bg.fillRoundedRect(opts.x, opts.y, 4, opts.h, { tl: 6, bl: 6, tr: 0, br: 0 })
+      bg.fillStyle(opts.accent, opts.dimmed ? 0.48 : 0.92)
+      bg.fillRoundedRect(opts.x, opts.y, opts.w, 3, { tl: 6, tr: 6, bl: 0, br: 0 })
     }
-    drawBg(false)
-    panel.add(bg)
+    draw(false)
+    scroll.add(bg)
 
-    panel.add(
-      inkText(this, opts.x + 14, opts.y + 19, opts.title, {
-        size: 13,
-        color: opts.titleHex,
+    // 顶部方印 + 技能名 + 右上小标
+    const sG = this.add.graphics()
+    sG.fillStyle(opts.accent, opts.dimmed ? 0.6 : 0.94)
+    sG.fillRoundedRect(opts.x + 12, opts.y + 16, 22, 22, 4)
+    scroll.add([
+      sG,
+      inkText(this, opts.x + 23, opts.y + 27, opts.sealChar, {
+        size: 12,
+        variant: 'calligraphy',
+        color: '#fbf7ee',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      }),
+      inkText(this, opts.x + 41, opts.y + 27, opts.name, {
+        size: 14,
+        color: opts.titleColor,
         bold: true,
         originX: 0,
         originY: 0.5
-      })
-    )
-    panel.add(
-      inkText(this, opts.x + opts.w - 12, opts.y + 19, opts.rightTag, {
+      }),
+      inkText(this, opts.x + 12, opts.y + 52, opts.meta, {
         size: 12,
-        color: opts.rightTagHex,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      }),
+      inkText(this, opts.x + 12, opts.y + 74, opts.summary, {
+        size: 13,
+        color: '#1f1b16',
+        bold: true,
+        lineSpacing: 6,
+        originX: 0,
+        originY: 0
+      }),
+      inkText(this, opts.x + opts.w - 12, opts.y + opts.h - 15, '详析 ▸', {
+        size: 12,
+        color: '#78520e',
         bold: true,
         originX: 1,
         originY: 0.5
       })
-    )
-
-    let descY = opts.y + 36
-    if (opts.chips.length > 0) {
-      let cx = opts.x + 14
-      for (const label of opts.chips) {
-        const ct = inkText(this, 0, opts.y + 44, label, {
-          size: 12,
-          color: opts.titleHex,
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-        const cw = Math.round(ct.width + 14)
-        if (cx + cw > opts.x + opts.w - 12) {
-          ct.destroy()
-          break
-        }
-        ct.setX(Math.round(cx + cw / 2))
-        const cg = this.add.graphics()
-        cg.fillStyle(opts.chipFill, 0.96)
-        cg.fillRoundedRect(cx, opts.y + 34, cw, 20, 4)
-        cg.lineStyle(0.9, opts.accentColor, 0.52)
-        cg.strokeRoundedRect(cx, opts.y + 34, cw, 20, 4)
-        panel.add([cg, ct])
-        cx += cw + 6
-      }
-      descY = opts.y + 62
-    }
-
-    panel.add(
-      inkText(this, opts.x + 14, descY, opts.desc, {
-        size: 13,
-        color: '#1f1b16',
-        bold: false,
-        wrapWidth: opts.w - 26,
-        lineSpacing: 3,
-        originX: 0,
-        originY: 0
-      })
-    )
+    ])
 
     const hit = this.add
       .zone(
@@ -1839,13 +2028,13 @@ export default class HeroListScene extends Phaser.Scene {
         opts.h
       )
       .setInteractive({ useHandCursor: true })
-    hit.on('pointerover', () => drawBg(true))
-    hit.on('pointerout', () => drawBg(false))
+    hit.on('pointerover', () => draw(true))
+    hit.on('pointerout', () => draw(false))
     hit.on('pointerdown', () => {
       SoundFX.bowSnap(0.2)
       opts.onClick()
     })
-    panel.add(hit)
+    scroll.add(hit)
   }
 
   // ==================== 4. 弹窗委托 ====================
@@ -1980,7 +2169,6 @@ export default class HeroListScene extends Phaser.Scene {
     const node = STAR_DESTINY_NODES.find((n) => n.star === hero?.star)
     this.showMessage(`点亮 ${hero?.star}★【${node?.title || '命星'}】！`)
 
-    // 首次突破 2★/3★/4★/5★ 星阶时，立即弹出对应首次功能解锁水墨引导
     const starGuideMap: Record<number, string> = {
       2: 'guide_star2_same_socket',
       3: 'guide_star3_trait',

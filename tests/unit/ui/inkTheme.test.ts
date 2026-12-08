@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   inkText,
+  createPageBackButton,
   wrapCjkText,
   INK_FONT,
   INK_BODY_FONT,
@@ -301,5 +302,52 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
     SoundFX.setVolume(0.75)
     expect(SoundFX.getVolume()).toBe(0.75)
     SoundFX.setVolume(1)
+  })
+
+  it('14. createPageBackButton 必须置于右上角 (1200, 38) 且层级高于页头/画卷 (depth >= 20) 并低于模态遮罩', () => {
+    let containerDepth = 0
+    let containerPos = { x: 0, y: 0 }
+    const mockContainer: any = {
+      add: vi.fn().mockReturnThis(),
+      setAlpha: vi.fn().mockReturnThis(),
+      setScale: vi.fn().mockReturnThis(),
+      setDepth: vi.fn((d: number) => {
+        containerDepth = d
+        return mockContainer
+      })
+    }
+    const mockRect: any = {
+      setStrokeStyle: vi.fn().mockReturnThis(),
+      setInteractive: vi.fn().mockReturnThis(),
+      setFillStyle: vi.fn().mockReturnThis(),
+      on: vi.fn().mockReturnThis()
+    }
+    const mockGfx: any = {
+      lineStyle: vi.fn().mockReturnThis(),
+      lineBetween: vi.fn().mockReturnThis(),
+      beginPath: vi.fn().mockReturnThis(),
+      moveTo: vi.fn().mockReturnThis(),
+      lineTo: vi.fn().mockReturnThis(),
+      strokePath: vi.fn().mockReturnThis()
+    }
+    const mockScene: any = {
+      add: {
+        container: vi.fn((x: number, y: number) => {
+          containerPos = { x, y }
+          return mockContainer
+        }),
+        rectangle: vi.fn(() => mockRect),
+        text: vi.fn(() => ({
+          setOrigin: vi.fn().mockReturnThis(),
+          setColor: vi.fn().mockReturnThis()
+        })),
+        graphics: vi.fn(() => mockGfx)
+      }
+    }
+
+    createPageBackButton(mockScene, vi.fn())
+    expect(containerPos).toEqual({ x: 1200, y: 38 })
+    expect(containerDepth).toBeGreaterThanOrEqual(20)
+    expect(containerDepth).toBeLessThan(InkDepth.overlay)
   })
 })

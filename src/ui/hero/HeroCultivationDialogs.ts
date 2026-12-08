@@ -77,8 +77,8 @@ const ACUPOINTS: AcupointNode[] = [
     realm: '初阵',
     meridian: '任脉 · 下丹田正中',
     x: 224,
-    y: 312,
-    labelDx: -58,
+    y: 316,
+    labelDx: -68,
     labelDy: 0,
     desc: '先天元气汇聚之海，吐纳筑基之始，四肢百骸初具战阵威仪。'
   },
@@ -88,8 +88,8 @@ const ACUPOINTS: AcupointNode[] = [
     realm: '淬体',
     meridian: '任脉 · 丹田下三寸',
     x: 224,
-    y: 352,
-    labelDx: 58,
+    y: 356,
+    labelDx: 68,
     labelDy: 0,
     desc: '培元固本、淬炼筋骨皮膜，冲开后挥刃力道更胜从前。'
   },
@@ -98,10 +98,10 @@ const ACUPOINTS: AcupointNode[] = [
     name: '涌泉穴',
     realm: '凝气',
     meridian: '足少阴肾经 · 足底正中',
-    x: 165,
-    y: 410,
-    labelDx: -54,
-    labelDy: 0,
+    x: 168,
+    y: 412,
+    labelDx: -60,
+    labelDy: 4,
     desc: '引地脉精气凝练内息，下盘稳如泰山，攻守从容不迫。'
   },
   {
@@ -109,10 +109,10 @@ const ACUPOINTS: AcupointNode[] = [
     name: '命门穴',
     realm: '破锋',
     meridian: '督脉 · 后腰脊柱正中',
-    x: 261,
+    x: 248,
     y: 282,
-    labelDx: 54,
-    labelDy: 0,
+    labelDx: 64,
+    labelDy: 4,
     desc: '督脉阳气生发之枢，真气直透脊梁，腰马合一破阵摧锋。'
   },
   {
@@ -121,8 +121,8 @@ const ACUPOINTS: AcupointNode[] = [
     realm: '贯通',
     meridian: '任脉 · 胸堂正中',
     x: 224,
-    y: 218,
-    labelDx: -58,
+    y: 224,
+    labelDx: -68,
     labelDy: 0,
     desc: '中丹田宗气所聚，心肺气机枢纽，冲开则周身内息回环贯通。'
   },
@@ -131,9 +131,9 @@ const ACUPOINTS: AcupointNode[] = [
     name: '肩井穴',
     realm: '宗师',
     meridian: '足少阳胆经 · 右肩脊枢',
-    x: 277,
-    y: 174,
-    labelDx: 54,
+    x: 274,
+    y: 178,
+    labelDx: 64,
     labelDy: -6,
     desc: '三阳经交会要冲，肩背劲力直达双臂，开合间已具宗师气象。'
   },
@@ -142,10 +142,10 @@ const ACUPOINTS: AcupointNode[] = [
     name: '曲池穴',
     realm: '止水',
     meridian: '手阳明大肠经 · 右肘弯处',
-    x: 319,
-    y: 232,
-    labelDx: 48,
-    labelDy: -8,
+    x: 314,
+    y: 236,
+    labelDx: 56,
+    labelDy: -4,
     desc: '气贯肘腕收放自如，沙场挽弓挥戈皆如止水明镜。'
   },
   {
@@ -153,9 +153,9 @@ const ACUPOINTS: AcupointNode[] = [
     name: '劳宫穴',
     realm: '天人',
     meridian: '手厥阴心包经 · 左掌中心',
-    x: 133,
-    y: 250,
-    labelDx: -48,
+    x: 134,
+    y: 260,
+    labelDx: -52,
     labelDy: 0,
     desc: '掌心吐劲之门户，真气与天地五行交感共鸣，臻至天人合一。'
   },
@@ -164,9 +164,9 @@ const ACUPOINTS: AcupointNode[] = [
     name: '玉枕穴',
     realm: '无双',
     meridian: '足太阳膀胱经 · 后脑枕骨',
-    x: 191,
-    y: 138,
-    labelDx: -58,
+    x: 196,
+    y: 134,
+    labelDx: -64,
     labelDy: 0,
     desc: '冲破脑后天关铁壁，神识清明敏锐，纵横疆场国士无双。'
   },
@@ -177,10 +177,36 @@ const ACUPOINTS: AcupointNode[] = [
     meridian: '督脉 · 头顶正中天灵',
     x: 224,
     y: 94,
-    labelDx: 58,
+    labelDx: 68,
     labelDy: 0,
     desc: '百脉朝宗之巅，贯通则五气朝元，臻至武道十境大圆满。'
   }
+]
+
+/**
+ * 真实人体任督二脉与手足奇经流向定义（替代旧版 1→10 直线斜穿蜘蛛网）
+ */
+const ANATOMICAL_MERIDIAN_LINKS: ReadonlyArray<{
+  fromLv: number
+  toLv: number
+  ctrlX: number
+  ctrlY: number
+}> = [
+  // 下丹田任脉主轴：气海(1) ↔ 关元(2)
+  { fromLv: 1, toLv: 2, ctrlX: 224, ctrlY: 336 },
+  // 足少阴肾经支络：关元(2) 沿左大腿内侧曲流至 涌泉(3)
+  { fromLv: 2, toLv: 3, ctrlX: 186, ctrlY: 374 },
+  // 任督中轴上行：气海(1) → 命门(4) → 膻中(5)
+  { fromLv: 1, toLv: 4, ctrlX: 244, ctrlY: 300 },
+  { fromLv: 4, toLv: 5, ctrlX: 242, ctrlY: 252 },
+  // 右臂阳明/少阳支络：膻中(5) 沿右锁骨至 肩井(6) → 曲池(7)
+  { fromLv: 5, toLv: 6, ctrlX: 252, ctrlY: 192 },
+  { fromLv: 6, toLv: 7, ctrlX: 302, ctrlY: 200 },
+  // 左臂心包经支络：膻中(5) 沿左肩袖曲流至 劳宫(8)
+  { fromLv: 5, toLv: 8, ctrlX: 162, ctrlY: 204 },
+  // 督脉直冲天灵：膻中(5) 沿颈项至 玉枕(9) → 百会(10)
+  { fromLv: 5, toLv: 9, ctrlX: 208, ctrlY: 174 },
+  { fromLv: 9, toLv: 10, ctrlX: 202, ctrlY: 108 }
 ]
 
 const HERO_BEAST_MEDIA: Record<string, { key: string; beastName: string; skillTitle: string }> = {
@@ -273,10 +299,9 @@ function renderDialogHeader(
 }
 
 /**
- * 【武道化境 · 经脉推演台】（V3 结构与交互级重塑）
- * - 原位响应式重绘（零闪烁关闭重开），实时气脉光路连通 + 可冲穴脉动光环
- * - 右栏首屏「当前 → 目标」真实攻击力推演卡 + 支持「一键连冲多穴」
- * - 去除冗余 5×2 重复宫格，升级为「四重武道大境进度带 + 底部十穴珠链」
+ * 【武道十境 · 经脉推演台】（宋代天圣铜人重塑版）
+ * - 左屏：宋代水墨盘膝武者经脉图 + 真实任督手足曲流气脉（去底部冗余珠链与底部多余关闭钮，保留右上✕与ESC关闭）
+ * - 右屏：顶栏并列「本将功勋 + 兵法竹简余额」，推演卡 + 选穴详卡 + 完整 5×2 武道十境矩阵 + 口径 100% 一致的单冲/连冲/竹简补足行动条
  */
 export function showLevelDetailDialog(
   ctx: HeroDialogContext,
@@ -285,10 +310,13 @@ export function showLevelDetailDialog(
 ): void {
   const { scene } = ctx
   const dialogW = 880
-  const dialogH = 552
+  const dialogH = 548
+
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
-    strokeWidth: 2
+    strokeWidth: 2,
+    onClose: () => closeHandler()
   })
 
   const activeTweens: Phaser.Tweens.Tween[] = []
@@ -297,11 +325,15 @@ export function showLevelDetailDialog(
       activeTweens.pop()?.stop()
     }
   }
+  let closed = false
   const closeAll = () => {
+    if (closed) return
+    closed = true
     clearTweens()
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
   const defaultLv =
     initialSelectedLv ?? (hero.level < MAX_HERO_LEVEL ? hero.level + 1 : MAX_HERO_LEVEL)
@@ -348,6 +380,28 @@ export function showLevelDetailDialog(
     activeTweens.push(tw)
   }
 
+  const drawQuadraticQiCurve = (
+    g: Phaser.GameObjects.Graphics,
+    ax: number,
+    ay: number,
+    cxP: number,
+    cyP: number,
+    bx: number,
+    by: number,
+    steps: number = 14
+  ) => {
+    g.beginPath()
+    g.moveTo(ax, ay)
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps
+      const inv = 1 - t
+      const x = inv * inv * ax + 2 * inv * t * cxP + t * t * bx
+      const y = inv * inv * ay + 2 * inv * t * cyP + t * t * by
+      g.lineTo(x, y)
+    }
+    g.strokePath()
+  }
+
   const breakthroughToLevel = (targetLv: number) => {
     if (hero.level >= MAX_HERO_LEVEL) {
       ctx.showMessage(`${hero.name} 已贯通全部十大要穴，臻至武道十境大圆满！`)
@@ -356,7 +410,7 @@ export function showLevelDetailDialog(
     const clampedTarget = Math.min(MAX_HERO_LEVEL, Math.max(hero.level + 1, targetLv))
     const totalCost = getCumulativeCost(hero.level, clampedTarget)
     if (hero.experience < totalCost) {
-      ctx.showMessage(`功勋不足（当前 ${hero.experience}/${totalCost}），出战通关可获取功勋`)
+      ctx.showMessage(`功勋不足（当前 ${hero.experience}/${totalCost}），出战通关或使用兵法竹简可获取`)
       return
     }
 
@@ -373,14 +427,42 @@ export function showLevelDetailDialog(
     const endPt = ACUPOINTS.find((a) => a.lv === clampedTarget)!
     if (clampedTarget - oldLv > 1) {
       ctx.showMessage(
-        `连冲 ${clampedTarget - oldLv} 穴成功！直达【${endPt.name}】Lv.${clampedTarget}（基础攻击 +${bonusPct}%）`
+        `连冲 ${clampedTarget - oldLv} 境成功！直达【${endPt.realm}·${endPt.name}】Lv.${clampedTarget}（武道攻 +${bonusPct}%）`
       )
     } else {
-      ctx.showMessage(`冲穴成功！贯通【${endPt.name}】晋升 Lv.${clampedTarget}（基础攻击 +${bonusPct}%）`)
+      ctx.showMessage(`破境成功！贯通【${endPt.realm}·${endPt.name}】Lv.${clampedTarget}（武道攻 +${bonusPct}%）`)
     }
 
     renderView()
     spawnBurstRipple(endPt.x, endPt.y)
+  }
+
+  const investSharedAndMaybeBreakthrough = (targetLv: number) => {
+    if (hero.level >= MAX_HERO_LEVEL) return
+    const clampedTarget = Math.min(MAX_HERO_LEVEL, Math.max(hero.level + 1, targetLv))
+    const totalCost = getCumulativeCost(hero.level, clampedTarget)
+    const deficit = Math.max(0, totalCost - hero.experience)
+    const sharedPool = SaveManager.getInstance().getSharedExpPool()
+    const investAmt = Math.min(sharedPool, deficit)
+    if (investAmt <= 0) {
+      ctx.showMessage('通用兵法竹简经验不足，可通过出战通关获取')
+      return
+    }
+    const res = SaveManager.getInstance().investSharedExpToHero(hero.id, investAmt)
+    if (!res.success) {
+      ctx.showMessage(res.message)
+      return
+    }
+    SoundFX.stamp(0.32)
+    hero.experience += res.spent
+    if (hero.experience >= totalCost) {
+      breakthroughToLevel(clampedTarget)
+    } else {
+      ctx.autoSave()
+      ctx.onHeroUpdated(hero.id)
+      ctx.showMessage(`研习兵法竹简 +${res.spent} 经验（本将功勋 ${hero.experience}/${totalCost}）`)
+      renderView()
+    }
   }
 
   const renderView = () => {
@@ -390,33 +472,40 @@ export function showLevelDetailDialog(
     const pal = WUXING_PALETTE[hero.wuXing]
     const lvBonusPct = Math.round(getLevelStatBonus(hero.level) * 100)
     const curStats = ctx.getEffectiveStats(hero)
+    const sharedPool = SaveManager.getInstance().getSharedExpPool()
 
     renderDialogHeader(scene, dynamicGroup, dialogW, {
       sealChar: '境',
       sealColor: pal.color,
-      title: `${hero.name} · 武道化境经脉图`,
+      title: `${hero.name} · 武道十境经脉图`,
       pills: [
         {
-          text: `已通 ${hero.level}/${MAX_HERO_LEVEL} 穴 · 攻+${lvBonusPct}%`,
+          text: `已通 ${hero.level}/${MAX_HERO_LEVEL} 境 · 攻+${lvBonusPct}%`,
           fill: 0xf6ece8,
           border: InkColor.cinnabar,
           textColor: InkText.cinnabar
         },
         {
-          text: `当前功勋 ${hero.experience}`,
+          text: `本将功勋 ${hero.experience}`,
           fill: 0xf4ecd8,
           border: 0xa0782f,
           textColor: '#78520e'
+        },
+        {
+          text: `兵法竹简 ${sharedPool}`,
+          fill: sharedPool > 0 ? 0xeaf0e3 : 0xf2ede0,
+          border: sharedPool > 0 ? 0x2c5929 : InkColor.inkFaint,
+          textColor: sharedPool > 0 ? '#2c5929' : '#484236'
         }
       ],
       onClose: closeAll
     })
 
-    // ===== 左侧：任督经脉全息铜人图 + 底部十穴珠链 =====
+    // ===== 左侧：宋代水墨铜人腧穴画卷（无冗余珠链，留白舒展） =====
     const chartX = 22
     const chartY = 58
     const chartW = 404
-    const chartH = 442
+    const chartH = 468
     const cx = 224
 
     const chartBg = scene.add.graphics()
@@ -429,26 +518,55 @@ export function showLevelDetailDialog(
     drawBaguaWatermark(chartBg, cx, 260, 102, 138)
     drawInkMeridianBody(chartBg, cx)
 
-    // 经脉连线气路（贯通段金红发光，待冲段赭金导引）
-    for (let i = 0; i < ACUPOINTS.length - 1; i++) {
-      const a = ACUPOINTS[i]
-      const b = ACUPOINTS[i + 1]
-      const bothLit = hero.level >= b.lv
-      const isLeading = hero.level === a.lv && hero.level + 1 === b.lv
+    // 左上角古籍竖排题签「脉 · 奇经八脉」
+    chartBg.fillStyle(InkColor.cinnabar, 0.9)
+    chartBg.fillRoundedRect(chartX + 16, chartY + 14, 18, 18, 2)
+    dynamicGroup.add(chartBg)
+    dynamicGroup.add(
+      inkText(scene, chartX + 25, chartY + 23, '脉', {
+        size: 12,
+        variant: 'calligraphy',
+        color: '#fbf7ee',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      inkText(scene, chartX + 25, chartY + 42, '奇\n经\n八\n脉', {
+        size: 12,
+        variant: 'calligraphy',
+        color: '#484236',
+        bold: true,
+        lineSpacing: 3,
+        originX: 0.5,
+        originY: 0
+      })
+    )
+
+    // 真实任督手足曲流气脉（按人体自然走向弯折，彻底告别跨胸直线蜘蛛网）
+    const meridianG = scene.add.graphics()
+    for (const link of ANATOMICAL_MERIDIAN_LINKS) {
+      const a = ACUPOINTS.find((p) => p.lv === link.fromLv)
+      const b = ACUPOINTS.find((p) => p.lv === link.toLv)
+      if (!a || !b) continue
+      const highLv = Math.max(link.fromLv, link.toLv)
+      const bothLit = hero.level >= highLv
+      const isLeading = hero.level + 1 === highLv
       if (bothLit) {
-        chartBg.lineStyle(4.5, 0xc9a342, 0.22)
-        chartBg.lineBetween(a.x, a.y, b.x, b.y)
-        chartBg.lineStyle(1.8, InkColor.cinnabar, 0.85)
-        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+        meridianG.lineStyle(5, 0xc9a342, 0.24)
+        drawQuadraticQiCurve(meridianG, a.x, a.y, link.ctrlX, link.ctrlY, b.x, b.y)
+        meridianG.lineStyle(2, InkColor.cinnabar, 0.88)
+        drawQuadraticQiCurve(meridianG, a.x, a.y, link.ctrlX, link.ctrlY, b.x, b.y)
       } else if (isLeading) {
-        chartBg.lineStyle(1.8, 0xa0782f, 0.75)
-        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+        meridianG.lineStyle(2, 0xa0782f, 0.82)
+        drawQuadraticQiCurve(meridianG, a.x, a.y, link.ctrlX, link.ctrlY, b.x, b.y)
       } else {
-        chartBg.lineStyle(1, InkColor.inkFaint, 0.26)
-        chartBg.lineBetween(a.x, a.y, b.x, b.y)
+        meridianG.lineStyle(1.1, InkColor.inkFaint, 0.26)
+        drawQuadraticQiCurve(meridianG, a.x, a.y, link.ctrlX, link.ctrlY, b.x, b.y)
       }
     }
-    dynamicGroup.add(chartBg)
+    dynamicGroup.add(meridianG)
 
     for (const pt of ACUPOINTS) {
       const isUnlocked = hero.level >= pt.lv
@@ -456,8 +574,8 @@ export function showLevelDetailDialog(
       const isSelected = selectedLv === pt.lv
 
       if (isNext) {
-        const pulse = scene.add.circle(pt.x, pt.y, 14, 0xc9a342, 0.12)
-        pulse.setStrokeStyle(1.8, 0xa0782f, 0.88)
+        const pulse = scene.add.circle(pt.x, pt.y, 14, 0xc9a342, 0.14)
+        pulse.setStrokeStyle(1.8, 0xa0782f, 0.9)
         dynamicGroup.add(pulse)
         const tw = scene.tweens.add({
           targets: pulse,
@@ -474,30 +592,30 @@ export function showLevelDetailDialog(
       const nodeG = scene.add.graphics()
       if (isSelected) {
         nodeG.fillStyle(InkColor.cinnabar, 0.16)
-        nodeG.fillCircle(pt.x, pt.y, 17)
+        nodeG.fillCircle(pt.x, pt.y, 16)
         nodeG.lineStyle(1.8, InkColor.cinnabar, 0.96)
-        nodeG.strokeCircle(pt.x, pt.y, 17)
+        nodeG.strokeCircle(pt.x, pt.y, 16)
       }
 
       if (isUnlocked) {
-        nodeG.fillStyle(0xa0782f, 0.25)
-        nodeG.fillCircle(pt.x, pt.y, 12)
+        nodeG.fillStyle(0xa0782f, 0.26)
+        nodeG.fillCircle(pt.x, pt.y, 11.5)
         nodeG.fillStyle(InkColor.cinnabar, 1)
-        nodeG.fillCircle(pt.x, pt.y, 8)
+        nodeG.fillCircle(pt.x, pt.y, 7.5)
         nodeG.lineStyle(1.4, 0xf6e7c1, 0.95)
-        nodeG.strokeCircle(pt.x, pt.y, 8)
+        nodeG.strokeCircle(pt.x, pt.y, 7.5)
       } else if (isNext) {
         nodeG.fillStyle(0xfcf9f2, 1)
-        nodeG.fillCircle(pt.x, pt.y, 8.5)
-        nodeG.lineStyle(2, 0xa0782f, 1)
-        nodeG.strokeCircle(pt.x, pt.y, 8.5)
-        nodeG.fillStyle(InkColor.cinnabar, 0.92)
-        nodeG.fillCircle(pt.x, pt.y, 4)
-      } else {
-        nodeG.fillStyle(0xf4efe4, 0.95)
         nodeG.fillCircle(pt.x, pt.y, 8)
-        nodeG.lineStyle(1.2, InkColor.inkFaint, 0.72)
+        nodeG.lineStyle(2, 0xa0782f, 1)
         nodeG.strokeCircle(pt.x, pt.y, 8)
+        nodeG.fillStyle(InkColor.cinnabar, 0.92)
+        nodeG.fillCircle(pt.x, pt.y, 3.8)
+      } else {
+        nodeG.fillStyle(0xf4efe4, 0.96)
+        nodeG.fillCircle(pt.x, pt.y, 7.5)
+        nodeG.lineStyle(1.2, InkColor.inkFaint, 0.72)
+        nodeG.strokeCircle(pt.x, pt.y, 7.5)
       }
 
       const lx = pt.x + pt.labelDx
@@ -505,11 +623,11 @@ export function showLevelDetailDialog(
       nodeG.lineStyle(
         1,
         isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
-        0.58
+        0.55
       )
       nodeG.lineBetween(pt.x, pt.y, lx, ly)
 
-      const tagW = 72
+      const tagW = 70
       const tagH = 22
       nodeG.fillStyle(isSelected ? 0xfffdf8 : 0xf7f2e7, 0.98)
       nodeG.fillRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
@@ -549,56 +667,34 @@ export function showLevelDetailDialog(
       dynamicGroup.add([tagHit, dotHit])
     }
 
-    // 左侧底部：10 穴快捷经脉珠链（取代旧版重复 5×2 宫格，一键直跳任意穴位）
-    const beadY = chartY + chartH - 22
-    const beadStartX = chartX + 38
-    const beadStep = 36
-    const railG = scene.add.graphics()
-    railG.lineStyle(1.4, InkColor.inkFaint, 0.32)
-    railG.lineBetween(beadStartX, beadY, beadStartX + beadStep * 9, beadY)
-    if (hero.level > 1) {
-      railG.lineStyle(2.4, InkColor.cinnabar, 0.85)
-      railG.lineBetween(beadStartX, beadY, beadStartX + beadStep * (hero.level - 1), beadY)
-    }
-    dynamicGroup.add(railG)
+    // 左侧底部：极简图例带（替代旧版重复 1-10 珠链）
+    const legY = chartY + chartH - 22
+    const legG = scene.add.graphics()
+    legG.lineStyle(1, InkColor.inkFaint, 0.22)
+    legG.lineBetween(chartX + 18, legY - 18, chartX + chartW - 18, legY - 18)
+    legG.fillStyle(InkColor.cinnabar, 1)
+    legG.fillCircle(chartX + 44, legY, 4.5)
+    legG.fillStyle(0xfcf9f2, 1)
+    legG.fillCircle(chartX + 128, legY, 5)
+    legG.lineStyle(1.6, 0xa0782f, 1)
+    legG.strokeCircle(chartX + 128, legY, 5)
+    legG.fillStyle(InkColor.cinnabar, 0.9)
+    legG.fillCircle(chartX + 128, legY, 2.2)
+    legG.fillStyle(0xf4efe4, 1)
+    legG.fillCircle(chartX + 216, legY, 4.5)
+    legG.lineStyle(1.1, InkColor.inkFaint, 0.72)
+    legG.strokeCircle(chartX + 216, legY, 4.5)
+    dynamicGroup.add(legG)
 
-    ACUPOINTS.forEach((pt, idx) => {
-      const bx = beadStartX + idx * beadStep
-      const unlocked = hero.level >= pt.lv
-      const isNext = hero.level + 1 === pt.lv
-      const isSel = selectedLv === pt.lv
-      const bG = scene.add.graphics()
-      bG.fillStyle(
-        isSel ? InkColor.cinnabar : unlocked ? 0xf6ece8 : isNext ? 0xf4ecd8 : 0xf1ece0,
-        0.98
-      )
-      bG.fillCircle(bx, beadY, isSel ? 12 : 10.5)
-      bG.lineStyle(
-        isSel ? 1.8 : 1.1,
-        unlocked || isSel ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
-        0.92
-      )
-      bG.strokeCircle(bx, beadY, isSel ? 12 : 10.5)
-      dynamicGroup.add(bG)
-      dynamicGroup.add(
-        inkText(scene, bx, beadY, `${pt.lv}`, {
-          size: 12,
-          color: isSel ? '#fbf7ee' : unlocked ? InkText.cinnabar : isNext ? '#78520e' : '#484236',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
-      const hit = scene.add
-        .circle(bx, beadY, 14, 0x000000, 0.001)
-        .setInteractive({ useHandCursor: true })
-      hit.on('pointerdown', () => {
-        SoundFX.bowSnap(0.18)
-        selectedLv = pt.lv
-        renderView()
-      })
-      dynamicGroup.add(hit)
-    })
+    dynamicGroup.add(
+      inkText(scene, chartX + 54, legY, '已贯通', { size: 12, color: InkText.cinnabar, bold: true, originX: 0, originY: 0.5 })
+    )
+    dynamicGroup.add(
+      inkText(scene, chartX + 138, legY, '下一突破', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 })
+    )
+    dynamicGroup.add(
+      inkText(scene, chartX + 226, legY, '未冲穴 · 点击任意穴位推演', { size: 12, color: '#484236', bold: true, originX: 0, originY: 0.5 })
+    )
 
     // ===== 右侧：三层决断推演工作台 =====
     const rightX = 440
@@ -610,7 +706,7 @@ export function showLevelDetailDialog(
     const curRealmName = curPt.realm.endsWith('境') ? curPt.realm : `${curPt.realm}境`
     const curAtkPct = (curPt.lv - 1) * 4
 
-    // --- 卡片 1：实时冲穴面板推演（Before → After） ---
+    // --- 卡片 1：实时冲境面板推演（Before → After + 局外 +50% 上限进度感知） ---
     const simY = chartY
     const simH = 114
     const targetSimLv =
@@ -623,6 +719,7 @@ export function showLevelDetailDialog(
     const projectedAtk = Math.min(maxAllowedAtk, rawProjectedAtk)
     const deltaAtk = Math.max(0, projectedAtk - curStats.attack)
     const canAffordSim = simSteps > 0 && hero.experience >= simTotalCost
+    const simShortfall = Math.max(0, simTotalCost - hero.experience)
 
     const simG = scene.add.graphics()
     simG.fillStyle(0xfcf9f2, 0.98)
@@ -637,7 +734,7 @@ export function showLevelDetailDialog(
 
     if (hero.level >= MAX_HERO_LEVEL) {
       dynamicGroup.add(
-        inkText(scene, rightX + 18, simY + 28, '武道十境已大圆满', {
+        inkText(scene, rightX + 18, simY + 26, '武道十境已大圆满', {
           size: 15,
           variant: 'calligraphy',
           color: '#2c5929',
@@ -647,7 +744,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 18, simY + 56, `当前实战攻击 ${curStats.attack}（武道提供满额 +36% 增益）`, {
+        inkText(scene, rightX + 18, simY + 54, `当前实战攻击 ${curStats.attack}（武道提供满额 +36% 增益）`, {
           size: 13,
           color: '#1f1b16',
           bold: true,
@@ -656,7 +753,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 18, simY + 96, '◆ 剩余 +14% 局外成长空间可通过本命神兵与五行灵石补满', {
+        inkText(scene, rightX + 18, simY + 97, '◆ 剩余 +14% 局外上限（封顶 +50%）可由神兵与双槽灵石补满', {
           size: 12,
           color: '#484236',
           bold: true,
@@ -667,7 +764,7 @@ export function showLevelDetailDialog(
     } else {
       // 左：当前攻击
       dynamicGroup.add(
-        inkText(scene, rightX + 20, simY + 22, `当前实战攻击 (Lv.${hero.level})`, {
+        inkText(scene, rightX + 18, simY + 21, `当前实战攻击 (Lv.${hero.level})`, {
           size: 12,
           color: '#484236',
           bold: true,
@@ -676,7 +773,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 20, simY + 52, `${curStats.attack}`, {
+        inkText(scene, rightX + 18, simY + 50, `${curStats.attack}`, {
           size: 24,
           color: '#1f1b16',
           bold: true,
@@ -685,7 +782,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 86, simY + 54, `武道+${lvBonusPct}%`, {
+        inkText(scene, rightX + 82, simY + 52, `武道+${lvBonusPct}%`, {
           size: 12,
           color: '#484236',
           bold: true,
@@ -695,15 +792,15 @@ export function showLevelDetailDialog(
       )
 
       // 中：跃迁箭头
-      const arrowX = rightX + 194
+      const arrowX = rightX + 190
       const arrG = scene.add.graphics()
       arrG.fillStyle(0xf6ece8, 0.96)
-      arrG.fillRoundedRect(arrowX - 30, simY + 34, 60, 24, 4)
+      arrG.fillRoundedRect(arrowX - 30, simY + 32, 60, 24, 4)
       arrG.lineStyle(1, InkColor.cinnabar, 0.52)
-      arrG.strokeRoundedRect(arrowX - 30, simY + 34, 60, 24, 4)
+      arrG.strokeRoundedRect(arrowX - 30, simY + 32, 60, 24, 4)
       dynamicGroup.add(arrG)
       dynamicGroup.add(
-        inkText(scene, arrowX, simY + 46, simSteps > 1 ? `连冲${simSteps}穴` : '冲穴 ▸', {
+        inkText(scene, arrowX, simY + 44, simSteps > 1 ? `连冲${simSteps}境` : '破境 ▸', {
           size: 12,
           color: InkText.cinnabar,
           bold: true,
@@ -713,9 +810,9 @@ export function showLevelDetailDialog(
       )
 
       // 右：目标推演攻击
-      const targetX = rightX + 240
+      const targetX = rightX + 236
       dynamicGroup.add(
-        inkText(scene, targetX, simY + 22, `推演目标 (Lv.${targetSimLv})`, {
+        inkText(scene, targetX, simY + 21, `推演目标 (Lv.${targetSimLv})`, {
           size: 12,
           color: InkText.cinnabar,
           bold: true,
@@ -724,7 +821,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, targetX, simY + 52, `${projectedAtk}`, {
+        inkText(scene, targetX, simY + 50, `${projectedAtk}`, {
           size: 24,
           color: InkText.cinnabar,
           bold: true,
@@ -735,7 +832,7 @@ export function showLevelDetailDialog(
       const deltaStr =
         deltaAtk > 0 ? `+${deltaAtk} (+${Math.round(simBonusDelta * 100)}%)` : '已达局外封顶'
       dynamicGroup.add(
-        inkText(scene, targetX + 68, simY + 54, deltaStr, {
+        inkText(scene, targetX + 66, simY + 52, deltaStr, {
           size: 12,
           color: deltaAtk > 0 ? '#2c5929' : '#78520e',
           bold: true,
@@ -744,36 +841,40 @@ export function showLevelDetailDialog(
         })
       )
 
-      // 底部所需功勋一行总结
+      // 底部：统一口径的累计耗功勋与竹简补足提示
+      const costSummary =
+        simSteps > 1
+          ? `Lv.${hero.level}→Lv.${targetSimLv} 累计需 ${simTotalCost} 功勋`
+          : `突破 Lv.${targetSimLv} 需 ${simTotalCost} 功勋`
       dynamicGroup.add(
-        inkText(
-          scene,
-          rightX + 20,
-          simY + 96,
-          `需耗功勋 ${simTotalCost}  ｜  当前功勋 ${hero.experience}`,
-          { size: 12, color: '#383228', bold: true, originX: 0, originY: 0.5 }
-        )
+        inkText(scene, rightX + 18, simY + 97, costSummary, {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
       )
+
+      const statusRightStr = canAffordSim
+        ? '✓ 本将功勋充足'
+        : sharedPool >= simShortfall
+          ? `竹简可补足 (差${simShortfall})`
+          : `尚差 ${simShortfall} 功勋`
       dynamicGroup.add(
-        inkText(
-          scene,
-          rightX + rightW - 18,
-          simY + 96,
-          canAffordSim ? '✓ 功勋充足' : `尚差 ${simTotalCost - hero.experience} 功勋`,
-          {
-            size: 12,
-            color: canAffordSim ? '#2c5929' : InkText.cinnabar,
-            bold: true,
-            originX: 1,
-            originY: 0.5
-          }
-        )
+        inkText(scene, rightX + rightW - 16, simY + 97, statusRightStr, {
+          size: 12,
+          color: canAffordSim || sharedPool >= simShortfall ? '#2c5929' : InkText.cinnabar,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
       )
     }
 
     // --- 卡片 2：选中要穴详析 ---
-    const detY = simY + simH + 10
-    const detH = 148
+    const detY = simY + simH + 8 // 180
+    const detH = 128
     const detG = scene.add.graphics()
     detG.fillStyle(0xfcf9f2, 0.98)
     detG.fillRoundedRect(rightX, detY, rightW, detH, 6)
@@ -782,10 +883,10 @@ export function showLevelDetailDialog(
     detG.fillStyle(isCurUnlocked ? InkColor.cinnabar : 0xa0782f, 0.94)
     detG.fillRoundedRect(rightX, detY, 4, detH, { tl: 6, bl: 6, tr: 0, br: 0 })
     detG.lineStyle(1, InkColor.inkFaint, 0.22)
-    detG.lineBetween(rightX + 16, detY + 90, rightX + rightW - 16, detY + 90)
+    detG.lineBetween(rightX + 16, detY + 82, rightX + rightW - 16, detY + 82)
     dynamicGroup.add(detG)
 
-    const ptTitle = inkText(scene, rightX + 16, detY + 23, `第 ${curPt.lv} 穴 · ${curPt.name}`, {
+    const ptTitle = inkText(scene, rightX + 16, detY + 20, `第 ${curPt.lv} 境 · ${curPt.name}`, {
       size: 16,
       variant: 'calligraphy',
       color: '#1f1b16',
@@ -799,24 +900,24 @@ export function showLevelDetailDialog(
     const rBadgeT = inkText(
       scene,
       Math.round(rightX + 16 + ptTitle.width + 14),
-      detY + 23,
+      detY + 20,
       `${curRealmName} · Lv.${curPt.lv}`,
       { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 }
     )
     const rbw = Math.round(rBadgeT.width + 14)
     rBadgeG.fillStyle(0xf4ecd8, 0.96)
-    rBadgeG.fillRoundedRect(Math.round(rightX + 16 + ptTitle.width + 7), detY + 13, rbw, 20, 4)
+    rBadgeG.fillRoundedRect(Math.round(rightX + 16 + ptTitle.width + 7), detY + 10, rbw, 20, 4)
     dynamicGroup.add([rBadgeG, rBadgeT])
 
     const stLabel = isCurUnlocked
       ? '✓ 已贯通'
       : isCurNext
         ? hero.experience >= curCost
-          ? '◆ 可冲穴'
+          ? '◆ 可突破'
           : `差 ${curCost - hero.experience}`
         : `前需 Lv.${curPt.lv - 1}`
     dynamicGroup.add(
-      inkText(scene, rightX + rightW - 16, detY + 23, stLabel, {
+      inkText(scene, rightX + rightW - 16, detY + 20, stLabel, {
         size: 12,
         color: isCurUnlocked ? '#2c5929' : isCurNext && hero.experience >= curCost ? InkText.cinnabar : '#484236',
         bold: true,
@@ -825,10 +926,10 @@ export function showLevelDetailDialog(
       })
     )
 
-    // 3 枚精炼数值芯片
+    // 3 枚精炼数值芯片（明确标注「单境耗」，杜绝与上方累计功勋混淆）
     const chips = [
       {
-        label: curPt.lv === 1 ? '武道筑基' : '本穴攻 +4%',
+        label: curPt.lv === 1 ? '武道筑基' : '本境攻 +4%',
         fill: 0xf6ece8,
         border: InkColor.cinnabar,
         hex: InkText.cinnabar
@@ -840,7 +941,7 @@ export function showLevelDetailDialog(
         hex: '#2c5929'
       },
       {
-        label: `本穴耗 ${curCost} 功勋`,
+        label: curPt.lv === 1 ? '初始自带' : `单境耗 ${curCost} 功勋`,
         fill: 0xf4ecd8,
         border: 0xa0782f,
         hex: '#78520e'
@@ -849,7 +950,7 @@ export function showLevelDetailDialog(
     let cX = rightX + 16
     chips.forEach((ch) => {
       const cg = scene.add.graphics()
-      const ct = inkText(scene, cX + 8, detY + 52, ch.label, {
+      const ct = inkText(scene, cX + 8, detY + 46, ch.label, {
         size: 12,
         color: ch.hex,
         bold: true,
@@ -858,15 +959,15 @@ export function showLevelDetailDialog(
       })
       const cw = Math.round(ct.width + 16)
       cg.fillStyle(ch.fill, 0.96)
-      cg.fillRoundedRect(cX, detY + 41, cw, 22, 4)
+      cg.fillRoundedRect(cX, detY + 35, cw, 22, 4)
       cg.lineStyle(0.9, ch.border, 0.5)
-      cg.strokeRoundedRect(cX, detY + 41, cw, 22, 4)
+      cg.strokeRoundedRect(cX, detY + 35, cw, 22, 4)
       dynamicGroup.add([cg, ct])
       cX += cw + 7
     })
 
     dynamicGroup.add(
-      inkText(scene, rightX + 16, detY + 76, `归经定位：${curPt.meridian}`, {
+      inkText(scene, rightX + 16, detY + 69, `归经定位：${curPt.meridian}`, {
         size: 12,
         color: '#484236',
         bold: true,
@@ -875,19 +976,20 @@ export function showLevelDetailDialog(
       })
     )
     dynamicGroup.add(
-      inkText(scene, rightX + 16, detY + 99, curPt.desc, {
-        size: 13,
+      inkText(scene, rightX + 16, detY + 89, curPt.desc, {
+        size: 12,
         color: '#1f1b16',
+        bold: true,
         wrapWidth: rightW - 32,
-        lineSpacing: 4,
+        lineSpacing: 3,
         originX: 0,
         originY: 0
       })
     )
 
-    // --- 卡片 3：四重武道大境进度带 ---
-    const tierY = detY + detH + 10
-    const tierH = 104
+    // --- 卡片 3：武道十境全览矩阵（完整呈现十境：初阵~化境，5列 × 2行） ---
+    const tierY = detY + detH + 8 // 316
+    const tierH = 160
     const tierG = scene.add.graphics()
     tierG.fillStyle(0xfcf9f2, 0.98)
     tierG.fillRoundedRect(rightX, tierY, rightW, tierH, 6)
@@ -896,7 +998,7 @@ export function showLevelDetailDialog(
     dynamicGroup.add(tierG)
 
     dynamicGroup.add(
-      inkText(scene, rightX + 14, tierY + 18, '◆ 武道四重境界', {
+      inkText(scene, rightX + 14, tierY + 17, '◆ 武道十境', {
         size: 13,
         color: '#1f1b16',
         bold: true,
@@ -905,7 +1007,7 @@ export function showLevelDetailDialog(
       })
     )
     dynamicGroup.add(
-      inkText(scene, rightX + rightW - 14, tierY + 18, '每穴永久 +4% 攻击 · 满十穴 +36%', {
+      inkText(scene, rightX + rightW - 14, tierY + 17, '每境 +4% · 满十境 +36% (局外封顶 +50%)', {
         size: 12,
         color: '#484236',
         bold: true,
@@ -914,73 +1016,103 @@ export function showLevelDetailDialog(
       })
     )
 
-    const realms = [
-      { name: '筑基境', range: 'Lv.1~3', bonus: '+8%', minLv: 1, maxLv: 3, targetLv: 3 },
-      { name: '破锋境', range: 'Lv.4~6', bonus: '+20%', minLv: 4, maxLv: 6, targetLv: 6 },
-      { name: '宗师境', range: 'Lv.7~9', bonus: '+32%', minLv: 7, maxLv: 9, targetLv: 9 },
-      { name: '化境圆满', range: 'Lv.10', bonus: '+36%', minLv: 10, maxLv: 10, targetLv: 10 }
-    ]
-    const rw = 92
-    const rGap = 7
-    const rStartX = rightX + 14
-    realms.forEach((rm, idx) => {
-      const rx = rStartX + idx * (rw + rGap)
-      const ry = tierY + 34
-      const rh = 58
-      const done = hero.level >= rm.maxLv
-      const active = hero.level >= rm.minLv && hero.level < rm.maxLv
+    const cols = 5
+    const cellW = 74
+    const cellH = 56
+    const colGap = 6
+    const rowGap = 7
+    const rStartX = rightX + 12
+    const rStartY = tierY + 32
+
+    ACUPOINTS.forEach((pt, idx) => {
+      const col = idx % cols
+      const row = Math.floor(idx / cols)
+      const rx = rStartX + col * (cellW + colGap)
+      const ry = rStartY + row * (cellH + rowGap)
+      const done = hero.level >= pt.lv
+      const isNext = hero.level + 1 === pt.lv
+      const isSel = selectedLv === pt.lv
+      const bonusVal = (pt.lv - 1) * 4
+      const bonusLabel = pt.lv === 1 ? '筑基' : `+${bonusVal}%`
+
       const g = scene.add.graphics()
-      g.fillStyle(done ? 0xf6ece8 : active ? 0xf4ecd8 : 0xf4efe4, 0.98)
-      g.fillRoundedRect(rx, ry, rw, rh, 5)
-      g.lineStyle(
-        done || active ? 1.4 : 1,
-        done ? InkColor.cinnabar : active ? 0xa0782f : InkColor.inkFaint,
-        done || active ? 0.85 : 0.4
-      )
-      g.strokeRoundedRect(rx, ry, rw, rh, 5)
+      const fillColor = isSel
+        ? done
+          ? 0xfaf0ec
+          : 0xfffdf7
+        : done
+          ? 0xf6ece8
+          : isNext
+            ? 0xf6ecd8
+            : 0xf2ede1
+      const borderColor = isSel
+        ? InkColor.cinnabar
+        : done
+          ? InkColor.cinnabar
+          : isNext
+            ? 0xa0782f
+            : InkColor.inkFaint
+      const borderWidth = isSel ? 1.8 : isNext ? 1.4 : done ? 1.2 : 1
+      const borderAlpha = isSel ? 0.98 : isNext ? 0.88 : done ? 0.68 : 0.38
+
+      g.fillStyle(fillColor, 0.98)
+      g.fillRoundedRect(rx, ry, cellW, cellH, 5)
+      if (isSel) {
+        g.fillStyle(InkColor.cinnabar, 0.92)
+        g.fillRoundedRect(rx, ry, cellW, 3, { tl: 5, tr: 5, bl: 0, br: 0 })
+      }
+      g.lineStyle(borderWidth, borderColor, borderAlpha)
+      g.strokeRoundedRect(rx, ry, cellW, cellH, 5)
       dynamicGroup.add(g)
 
-      const cxR = Math.round(rx + rw / 2)
+      const cxR = Math.round(rx + cellW / 2)
       dynamicGroup.add(
-        inkText(scene, cxR, ry + 15, rm.name, {
-          size: 12,
-          color: done ? InkText.cinnabar : active ? '#78520e' : '#383228',
+        inkText(scene, cxR, ry + 15, pt.realm, {
+          size: 13,
+          color: done || isSel ? InkText.cinnabar : isNext ? '#78520e' : '#1f1b16',
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
       )
       dynamicGroup.add(
-        inkText(scene, cxR, ry + 32, rm.range, {
+        inkText(scene, cxR, ry + 31, `Lv.${pt.lv}`, {
           size: 12,
           color: '#484236',
+          bold: true,
           originX: 0.5,
           originY: 0.5
         })
       )
       dynamicGroup.add(
-        inkText(scene, cxR, ry + 48, done ? `✓ ${rm.bonus}` : rm.bonus, {
-          size: 12,
-          color: done ? '#2c5929' : '#78520e',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
+        inkText(
+          scene,
+          cxR,
+          ry + 46,
+          done ? `✓ ${bonusLabel}` : isNext ? `◆ ${bonusLabel}` : bonusLabel,
+          {
+            size: 12,
+            color: done ? '#2c5929' : isNext ? '#78520e' : '#484236',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          }
+        )
       )
 
       const hit = scene.add
-        .zone(cxR, ry + Math.round(rh / 2), rw, rh)
+        .zone(cxR, ry + Math.round(cellH / 2), cellW, cellH)
         .setInteractive({ useHandCursor: true })
       hit.on('pointerdown', () => {
         SoundFX.bowSnap(0.18)
-        selectedLv = rm.targetLv
+        selectedLv = pt.lv
         renderView()
       })
       dynamicGroup.add(hit)
     })
 
-    // --- 底部冲穴主行动条（支持单穴冲开 + 一键连冲） ---
-    const ctaY = chartY + chartH - 22
+    // --- 底部冲境行动条（与推演卡口径 100% 统一，支持单冲 / 连冲选中境 / 竹简一键补足） ---
+    const ctaY = chartY + chartH - 19 // 507 (bottom = 526, 与左侧画卷底齐平)
     if (hero.level >= MAX_HERO_LEVEL) {
       const doneG = scene.add.graphics()
       doneG.fillStyle(0xeaf0e3, 0.96)
@@ -1000,15 +1132,25 @@ export function showLevelDetailDialog(
     } else {
       const nextPt = ACUPOINTS.find((a) => a.lv === hero.level + 1)!
       const nextCost = getExpRequiredForLevel(nextPt.lv)
+      const nextDeficit = Math.max(0, nextCost - hero.experience)
       const canSingle = hero.experience >= nextCost
       const maxAffLv = getMaxAffordableLevel()
-      const canMulti = maxAffLv >= hero.level + 2
+      const isDistantSelected = selectedLv > hero.level + 1
+      const halfW = 204
 
-      if (canMulti) {
-        const multiTarget =
-          selectedLv > hero.level + 1 && selectedLv <= maxAffLv ? selectedLv : maxAffLv
-        const multiCost = getCumulativeCost(hero.level, multiTarget)
-        const halfW = 204
+      if (isDistantSelected) {
+        // 选中远期目标：左钮「冲下一境」，右钮「连冲至选中境」（与卡片1累计耗功勋完全一致！）
+        const selTotalCost = getCumulativeCost(hero.level, selectedLv)
+        const selDeficit = Math.max(0, selTotalCost - hero.experience)
+        const canMultiDirect = hero.experience >= selTotalCost
+        const canMultiWithPool = !canMultiDirect && sharedPool >= selDeficit && selDeficit > 0
+        const canSingleWithPool = !canSingle && sharedPool > 0 && nextDeficit > 0
+
+        const leftLabel = canSingle
+          ? `冲下一境·${nextPt.realm}(耗${nextCost})`
+          : canSingleWithPool
+            ? `竹简冲${nextPt.realm}(+${Math.min(sharedPool, nextDeficit)})`
+            : `下一境·${nextPt.realm}(需${nextCost})`
         dynamicGroup.add(
           createInkButton(
             scene,
@@ -1016,12 +1158,68 @@ export function showLevelDetailDialog(
             ctaY,
             halfW,
             38,
-            `冲【${nextPt.name}】(耗${nextCost})`,
+            leftLabel,
+            {
+              fill: canSingle ? InkColor.inkStrong : canSingleWithPool ? 0x2c5929 : 0xf1ece0,
+              hoverFill: canSingle ? InkColor.ink : canSingleWithPool ? 0x3b6b38 : 0xe8e0ce,
+              textColor: canSingle || canSingleWithPool ? '#fbf7ee' : '#484236',
+              fontSize: 12,
+              stroke: canSingle ? InkColor.inkStrong : canSingleWithPool ? 0x2c5929 : InkColor.inkFaint,
+              onClick: () =>
+                canSingle
+                  ? breakthroughToLevel(nextPt.lv)
+                  : canSingleWithPool
+                    ? investSharedAndMaybeBreakthrough(nextPt.lv)
+                    : breakthroughToLevel(nextPt.lv)
+            }
+          )
+        )
+
+        const rightLabel = canMultiDirect
+          ? `◆ 连冲至${curPt.realm}(耗${selTotalCost})`
+          : canMultiWithPool
+            ? `◆ 竹简连冲至${curPt.realm}`
+            : `连冲至${curPt.realm}(差${selDeficit})`
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            rightX + rightW - Math.round(halfW / 2),
+            ctaY,
+            halfW,
+            38,
+            rightLabel,
+            {
+              fill: canMultiDirect ? InkColor.cinnabar : canMultiWithPool ? 0x2c5929 : 0xf1ece0,
+              hoverFill: canMultiDirect ? 0xb2362e : canMultiWithPool ? 0x3b6b38 : 0xe8e0ce,
+              textColor: canMultiDirect || canMultiWithPool ? '#fbf7ee' : '#484236',
+              fontSize: 12,
+              stroke: canMultiDirect ? InkColor.cinnabar : canMultiWithPool ? 0x2c5929 : InkColor.inkFaint,
+              onClick: () =>
+                canMultiDirect
+                  ? breakthroughToLevel(selectedLv)
+                  : canMultiWithPool
+                    ? investSharedAndMaybeBreakthrough(selectedLv)
+                    : breakthroughToLevel(selectedLv)
+            }
+          )
+        )
+      } else if (maxAffLv >= hero.level + 2) {
+        // 本将功勋充足连冲多境
+        const multiCost = getCumulativeCost(hero.level, maxAffLv)
+        const multiPt = ACUPOINTS.find((a) => a.lv === maxAffLv)!
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            rightX + Math.round(halfW / 2),
+            ctaY,
+            halfW,
+            38,
+            `冲【${nextPt.realm}·${nextPt.name}】(耗${nextCost})`,
             {
               fill: InkColor.inkStrong,
               hoverFill: InkColor.ink,
               textColor: '#fbf7ee',
-              fontSize: 13,
+              fontSize: 12,
               stroke: InkColor.inkStrong,
               onClick: () => breakthroughToLevel(nextPt.lv)
             }
@@ -1034,113 +1232,65 @@ export function showLevelDetailDialog(
             ctaY,
             halfW,
             38,
-            `◆ 连冲至 Lv.${multiTarget}(耗${multiCost})`,
+            `◆ 连冲至${multiPt.realm}(耗${multiCost})`,
             {
               fill: InkColor.cinnabar,
               hoverFill: 0xb2362e,
               textColor: '#fbf7ee',
-              fontSize: 13,
+              fontSize: 12,
               stroke: InkColor.cinnabar,
-              onClick: () => breakthroughToLevel(multiTarget)
+              onClick: () => breakthroughToLevel(maxAffLv)
+            }
+          )
+        )
+      } else if (!canSingle && sharedPool > 0 && nextDeficit > 0) {
+        // 功勋不足但兵法竹简可用：一键传功补足
+        const investAmt = Math.min(sharedPool, nextDeficit)
+        const canBreakNow = sharedPool >= nextDeficit
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            Math.round(rightX + rightW / 2),
+            ctaY,
+            rightW,
+            38,
+            canBreakNow
+              ? `◆ 研习兵法竹简 +${investAmt} · 立即突破【${nextPt.realm}】 ◆`
+              : `◆ 研习兵法竹简 +${investAmt} 经验（尚差 ${nextDeficit - investAmt}） ◆`,
+            {
+              fill: 0x2c5929,
+              hoverFill: 0x3b6b38,
+              textColor: '#fbf7ee',
+              fontSize: 13,
+              stroke: 0x2c5929,
+              onClick: () => investSharedAndMaybeBreakthrough(nextPt.lv)
             }
           )
         )
       } else {
-        const sharedPool = SaveManager.getInstance().getSharedExpPool()
-        const deficit = Math.max(0, nextCost - hero.experience)
-        if (!canSingle && sharedPool > 0 && deficit > 0) {
-          const investAmt = Math.min(sharedPool, deficit)
-          const halfW = 204
-          dynamicGroup.add(
-            createInkButton(
-              scene,
-              rightX + Math.round(halfW / 2),
-              ctaY,
-              halfW,
-              38,
-              `研习兵法竹简 +${investAmt}`,
-              {
-                fill: 0x2c5929,
-                hoverFill: 0x3b6b38,
-                textColor: '#fbf7ee',
-                fontSize: 13,
-                stroke: 0x2c5929,
-                onClick: () => {
-                  const res = SaveManager.getInstance().investSharedExpToHero(hero.id, investAmt)
-                  if (res.success) {
-                    SoundFX.stamp(0.32)
-                    hero.experience += res.spent
-                    if (res.newLevel > hero.level) {
-                      hero.level = res.newLevel
-                      selectedLv = Math.min(MAX_HERO_LEVEL, hero.level + 1)
-                    }
-                    ctx.autoSave()
-                    ctx.onHeroUpdated(hero.id)
-                    ctx.showMessage(res.message)
-                    renderView()
-                  } else {
-                    ctx.showMessage(res.message)
-                  }
-                }
-              }
-            )
+        const label = canSingle
+          ? `◆ 消耗 ${nextCost} 功勋 · 突破【${nextPt.realm}·${nextPt.name}】(Lv.${nextPt.lv}) ◆`
+          : `突破【${nextPt.realm}】需 ${nextCost} 功勋 · 尚差 ${nextDeficit}（出战通关获取）`
+        dynamicGroup.add(
+          createInkButton(
+            scene,
+            Math.round(rightX + rightW / 2),
+            ctaY,
+            rightW,
+            38,
+            label,
+            {
+              fill: canSingle ? InkColor.cinnabar : 0xf1ece0,
+              hoverFill: canSingle ? 0xb2362e : 0xe8e0ce,
+              textColor: canSingle ? '#fbf7ee' : '#484236',
+              fontSize: 13,
+              stroke: canSingle ? InkColor.cinnabar : InkColor.inkFaint,
+              onClick: () => breakthroughToLevel(nextPt.lv)
+            }
           )
-          dynamicGroup.add(
-            createInkButton(
-              scene,
-              rightX + rightW - Math.round(halfW / 2),
-              ctaY,
-              halfW,
-              38,
-              `竹简余 ${sharedPool} · 需 ${deficit}`,
-              {
-                fill: 0xf1ece0,
-                hoverFill: 0xf1ece0,
-                textColor: '#484236',
-                fontSize: 12,
-                stroke: InkColor.inkFaint,
-                onClick: () => {
-                  ctx.showMessage(`通用兵法竹简余 ${sharedPool}，点击左侧按钮即可传授经验`)
-                }
-              }
-            )
-          )
-        } else {
-          const label = canSingle
-            ? `◆ 消耗 ${nextCost} 功勋 · 冲开【${nextPt.name}】(Lv.${nextPt.lv}) ◆`
-            : `功勋不足（需 ${nextCost} · 当前 ${hero.experience}，出战通关获取）`
-          dynamicGroup.add(
-            createInkButton(
-              scene,
-              Math.round(rightX + rightW / 2),
-              ctaY,
-              rightW,
-              38,
-              label,
-              {
-                fill: canSingle ? InkColor.cinnabar : 0xf1ece0,
-                hoverFill: canSingle ? 0xb2362e : 0xe8e0ce,
-                textColor: canSingle ? '#fbf7ee' : '#484236',
-                fontSize: 13,
-                stroke: canSingle ? InkColor.cinnabar : InkColor.inkFaint,
-                onClick: () => breakthroughToLevel(nextPt.lv)
-              }
-            )
-          )
-        }
+        )
       }
     }
-
-    dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2), dialogH - 24, 128, 30, '关闭经脉图', {
-        fill: 0xf1ece0,
-        hoverFill: 0xfcf9f2,
-        textColor: '#1f1b16',
-        fontSize: 13,
-        stroke: InkColor.inkFaint,
-        onClick: closeAll
-      })
-    )
   }
 
   renderView()
@@ -2638,7 +2788,7 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     dynamicGroup.add(legendBarG)
 
     dynamicGroup.add(
-      inkText(scene, rightX + 26, leftY + 14, '武道化境', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 })
+      inkText(scene, rightX + 26, leftY + 14, '武道十境', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 })
     )
     dynamicGroup.add(
       inkText(scene, rightX + 96, leftY + 14, '兵械神兵', { size: 12, color: '#1d4663', bold: true, originX: 0, originY: 0.5 })

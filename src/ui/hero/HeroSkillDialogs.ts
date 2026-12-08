@@ -653,14 +653,20 @@ export function showSkillDetailDialog(
   const { scene, equipmentManager } = ctx
   const dialogW = 880
   const dialogH = 536
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    onClose: () => closeHandler()
   })
+  let closed = false
   const closeAll = () => {
+    if (closed) return
+    closed = true
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
   let currentFocus: SkillDetailFocus = initialFocus
   const contentGroup = scene.add.container(0, 0)

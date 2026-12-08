@@ -15,7 +15,8 @@ import {
   INK_WUXING,
   drawPaperBackground,
   inkText,
-  createPageBackButton
+  createPageBackButton,
+  hasActiveInkModal
 } from '@/ui/InkTheme'
 import { drawCunfaMountains, drawInkPineTree, drawInkPavilion, drawInkBoat } from '@/render/background/ProceduralCunfaPainter'
 import { SoundFX } from '@/effects/SoundFX'
@@ -55,7 +56,34 @@ export default class LevelSelectScene extends Phaser.Scene {
     this.isTransitioning = false
     if (this.input) this.input.enabled = true
 
+    const returnToTitle = () => {
+      if (this.isTransitioning) return
+      this.isTransitioning = true
+      SoundFX.stamp(0.4)
+      this.time.delayedCall(600, () => {
+        if (this.scene.isActive()) {
+          this.isTransitioning = false
+          if (this.input) this.input.enabled = true
+        }
+      })
+      try {
+        this.scene.start('TitleScene')
+      } catch (err) {
+        console.error('[LevelSelectScene] 返回主页异常:', err)
+        this.isTransitioning = false
+        if (this.input) this.input.enabled = true
+      }
+    }
+
+    const onEscBack = () => {
+      if (!hasActiveInkModal()) {
+        returnToTitle()
+      }
+    }
+    this.input?.keyboard?.on('keydown-ESC', onEscBack)
+
     this.events.once('shutdown', () => {
+      this.input?.keyboard?.off('keydown-ESC', onEscBack)
       this.clearAllTweens()
       this.isTransitioning = false
     })
@@ -72,26 +100,9 @@ export default class LevelSelectScene extends Phaser.Scene {
     this.createDriftingMist(width, height)
     this.createFloatingInkMotes(width, height)
 
-    // 2. 古典匾额卷首顶栏与返回按钮
+    // 2. 古典匾额卷首顶栏与右上角返回按钮
     this.renderClassicalHeader(width)
-
-    createPageBackButton(this, () => {
-      if (this.isTransitioning) return
-      this.isTransitioning = true
-      this.time.delayedCall(600, () => {
-        if (this.scene.isActive()) {
-          this.isTransitioning = false
-          if (this.input) this.input.enabled = true
-        }
-      })
-      try {
-        this.scene.start('TitleScene')
-      } catch (err) {
-        console.error('[LevelSelectScene] 返回主页异常:', err)
-        this.isTransitioning = false
-        if (this.input) this.input.enabled = true
-      }
-    })
+    createPageBackButton(this, returnToTitle)
 
     this.scrollsContainer = this.add.container(0, 0)
     this.scrollsContainer.setDepth(10)
@@ -309,38 +320,48 @@ export default class LevelSelectScene extends Phaser.Scene {
 
     header.add([g, titleTxt, sealTxt, subTxt])
 
-    // 右上角：观星每日首胜双倍 + 无尽解锁态铭牌
+    // 左上角：观星每日首胜双倍 + 无尽解锁态铭牌（与右上角 1200,38 返回钮左右对称，避开遮挡）
     const remFirstWin = this.saveManager.getDailyFirstWinRemaining()
     const endlessReady = this.saveManager.isEndlessUnlocked()
-    const badgeW = 196
-    const badgeX = Math.round(width - badgeW - 22)
-    const badgeY = 20
+    const badgeW = 212
+    const badgeH = 42
+    const badgeX = 32
+    const badgeY = 17
+    const badgeContainer = this.add.container(badgeX, badgeY)
+    badgeContainer.setDepth(12)
+
     const bG = this.add.graphics()
-    bG.setDepth(12)
     bG.fillStyle(remFirstWin > 0 ? 0xf6ecd8 : 0xefe9db, 0.96)
-    bG.fillRoundedRect(badgeX, badgeY, badgeW, 40, 5)
-    bG.lineStyle(1.3, remFirstWin > 0 ? 0xa0782f : InkColor.inkFaint, 0.8)
-    bG.strokeRoundedRect(badgeX, badgeY, badgeW, 40, 5)
-    inkText(this, badgeX + Math.round(badgeW / 2), badgeY + 13, `观星首胜双倍 · 余 ${remFirstWin}/2 次`, {
+    bG.fillRoundedRect(0, 0, badgeW, badgeH, 5)
+    bG.lineStyle(1.3, remFirstWin > 0 ? 0xa0782f : InkColor.inkFaint, 0.82)
+    bG.strokeRoundedRect(0, 0, badgeW, badgeH, 5)
+    bG.lineStyle(0.9, remFirstWin > 0 ? 0xa0782f : InkColor.inkFaint, 0.28)
+    bG.strokeRoundedRect(3, 3, badgeW - 6, badgeH - 6, 3)
+    bG.fillStyle(remFirstWin > 0 ? 0xa0782f : InkColor.cinnabar, 0.82)
+    bG.fillRect(7, 8, 3, badgeH - 16)
+
+    const textCenterX = Math.round(badgeW / 2) + 3
+    const firstWinTxt = inkText(this, textCenterX, 13, `观星首胜双倍 · 余 ${remFirstWin}/2 次`, {
       size: 12,
       color: remFirstWin > 0 ? '#78520e' : InkText.faint,
       bold: true,
       originX: 0.5,
       originY: 0.5
     })
-    inkText(
+    const endlessTxt = inkText(
       this,
-      badgeX + Math.round(badgeW / 2),
-      badgeY + 29,
+      textCenterX,
+      29,
       endlessReady ? '百战无尽 · 已解封' : '破关卷五解封 · 百战无尽',
       {
         size: 12,
-        color: endlessReady ? InkText.cinnabar : '#484236',
+        color: endlessReady ? InkText.cinnabar : InkText.faint,
         bold: true,
         originX: 0.5,
         originY: 0.5
       }
-    ).setDepth(12)
+    )
+    badgeContainer.add([bG, firstWinTxt, endlessTxt])
   }
 
   // ==========================================

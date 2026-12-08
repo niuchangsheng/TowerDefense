@@ -9,7 +9,6 @@ import {
   STRATAGEM_STYLE_MAP,
   getAugmentOneLiner
 } from '@/ui/AugmentSelectModal'
-import { AugmentStatusModal } from '@/ui/AugmentStatusModal'
 import { WUXING_PALETTE } from '@/data/mechanics'
 import { WuXing } from '@/types'
 import {
@@ -408,93 +407,16 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       tabX += pillW + tabGap
     }
 
-    // 右侧演练台操作按钮（自右向左齐边排布）
-    const simPickedCount = this.simAugmentManager.getActiveAugments().length
-
-    // 1. 已选构筑按钮
-    const statusLabel = simPickedCount > 0 ? `已选构筑 (${simPickedCount})` : '已选构筑 (0)'
-    const statusTxt = inkText(this, 0, 0, statusLabel, {
-      size: 12,
-      color: simPickedCount > 0 ? InkText.cinnabar : InkText.strong,
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const statusW = Math.round(Math.max(106, statusTxt.width + 22))
-    const statusCx = Math.round(rightEdge - statusW / 2)
-    const statusBtn = this.add.container(statusCx, barY)
-    const statusBg = this.add.graphics()
-    const drawStatusBg = (hovered: boolean) => {
-      statusBg.clear()
-      statusBg.fillStyle(hovered ? 0xf6f0e3 : InkColor.paperPanel, 0.94)
-      statusBg.fillRoundedRect(-statusW / 2, -15, statusW, 30, 5)
-      statusBg.lineStyle(
-        1.2,
-        simPickedCount > 0 || hovered ? InkColor.cinnabar : InkColor.inkFaint,
-        simPickedCount > 0 || hovered ? 0.85 : 0.48
-      )
-      statusBg.strokeRoundedRect(-statusW / 2, -15, statusW, 30, 5)
-    }
-    drawStatusBg(false)
-    const statusHit = this.add.zone(0, 0, statusW, 30).setInteractive({ useHandCursor: true })
-    statusHit.on('pointerover', () => drawStatusBg(true))
-    statusHit.on('pointerout', () => drawStatusBg(false))
-    statusHit.on('pointerdown', () => {
-      SoundFX.thud(0.2)
-      new AugmentStatusModal(
-        this,
-        this.simAugmentManager,
-        () => {
-          this.renderToolbar(width)
-        },
-        () => {
-          this.simAugmentManager.reset()
-          this.simWaveStep = 0
-          const savedScroll = this.listScrollY
-          this.renderToolbar(width)
-          this.filterAndRenderList()
-          this.scrollListTo(savedScroll, false)
-          inkToast(this, '已清空已选锦囊，可重新模拟三选一或自由试装', 678)
-        }
-      )
-    })
-    statusBtn.add([statusBg, statusTxt, statusHit])
-
-    // 2. 模拟拆策按钮（泥金鎏边印钮 + 矢量锦囊微标）
-    const simW = 114
-    const simCx = Math.round(statusCx - statusW / 2 - 10 - simW / 2)
-    const simBtn = this.add.container(simCx, barY)
-    const simBg = this.add.graphics()
-    const drawSimBg = (hovered: boolean) => {
-      simBg.clear()
-      simBg.fillStyle(hovered ? 0xa37820 : 0x8f6b18, 0.96)
-      simBg.fillRoundedRect(-simW / 2, -15, simW, 30, 5)
-      simBg.lineStyle(1.1, 0xf6e6be, 0.72)
-      simBg.strokeRoundedRect(-simW / 2 + 2, -13, simW - 4, 26, 3.5)
-
-      // 小型锦囊矢量微标
-      const ix = -36
-      simBg.lineStyle(1.3, 0xfbf7ee, 0.95)
-      simBg.strokeRoundedRect(ix - 5, -4, 10, 10, 3)
-      simBg.lineBetween(ix - 3, -4, ix - 4, -7)
-      simBg.lineBetween(ix + 3, -4, ix + 4, -7)
-      simBg.lineBetween(ix - 4, -7, ix + 4, -7)
-    }
-    drawSimBg(false)
-    const simTxt = inkText(this, 8, 0, '模拟拆策', {
-      size: 12,
-      color: '#fbf7ee',
-      bold: true,
-      originX: 0.5,
-      originY: 0.5
-    })
-    const simHit = this.add.zone(0, 0, simW, 30).setInteractive({ useHandCursor: true })
-    simHit.on('pointerover', () => drawSimBg(true))
-    simHit.on('pointerout', () => drawSimBg(false))
-    simHit.on('pointerdown', () => this.openSimulateDraftModal(width))
-    simBtn.add([simBg, simTxt, simHit])
-
-    this.toolbarContainer.add([statusBtn, simBtn])
+    // 右侧静雅卷册题注（模拟拆策与构筑统一收口至右栏下方「当前模拟构筑」工作台）
+    this.toolbarContainer.add(
+      inkText(this, rightEdge, barY, '全卷 30 策 · 单局 5 次三选一', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+    )
   }
 
   public getTabCount(tab: FilterTab): number {
@@ -1565,38 +1487,20 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     if (spdSum > 0) totalSummaryParts.push({ label: `攻速 +${spdSum}%`, color: '#1d4663', bg: 0xe4edf1 })
     if (critDSum > 0) totalSummaryParts.push({ label: `暴伤 +${critDSum}%`, color: '#78520e', bg: 0xf2ebd8 })
 
-    if (activeBuild.length > 0) {
-      let sumX = 166
-      for (const sp of totalSummaryParts.slice(0, 5)) {
-        const st = inkText(this, 0, 18, sp.label, {
-          size: 12,
-          color: sp.color,
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-        const sw = Math.round(st.width + 14)
-        if (sumX + sw > contentW - 68) {
-          st.destroy()
-          break
-        }
-        st.setX(Math.round(sumX + sw / 2))
-        const sg = this.add.graphics()
-        sg.fillStyle(sp.bg, 0.96)
-        sg.fillRoundedRect(sumX, 8, sw, 20, 4)
-        bdBox.add([sg, st])
-        sumX += sw + 6
-      }
+    // 右侧统一操作钮（自右向左：清空 [非空时] + 随机三选一）
+    let rightActionEdge = contentW - 12
 
-      // 清空构筑按钮
-      const clrW = 48
-      const clrCx = contentW - 14 - clrW / 2
-      const clrBtn = this.add.container(Math.round(clrCx), 18)
+    if (activeBuild.length > 0) {
+      const clrW = 46
+      const clrCx = Math.round(rightActionEdge - clrW / 2)
+      const clrBtn = this.add.container(clrCx, 18)
       const clrBg = this.add.graphics()
       const drawClr = (hovered: boolean) => {
         clrBg.clear()
         clrBg.fillStyle(hovered ? InkColor.cinnabar : 0xf1ece0, 0.96)
-        clrBg.fillRoundedRect(-clrW / 2, -10, clrW, 20, 4)
+        clrBg.fillRoundedRect(-clrW / 2, -11, clrW, 22, 4)
+        clrBg.lineStyle(1, InkColor.cinnabar, hovered ? 0.95 : 0.45)
+        clrBg.strokeRoundedRect(-clrW / 2, -11, clrW, 22, 4)
       }
       drawClr(false)
       const clrTxt = inkText(this, 0, 0, '清空', {
@@ -1626,18 +1530,79 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       })
       clrBtn.add([clrBg, clrTxt, clrHit])
       bdBox.add(clrBtn)
+      rightActionEdge -= clrW + 8
+    }
+
+    // 「随机三选一」泥金印钮（原顶栏「模拟拆策」统一收口至此，与手选「＋ 试装构筑」共用下方 5 槽）
+    const draftW = 98
+    const draftCx = Math.round(rightActionEdge - draftW / 2)
+    const draftBtn = this.add.container(draftCx, 18)
+    const draftBg = this.add.graphics()
+    const drawDraft = (hovered: boolean) => {
+      draftBg.clear()
+      draftBg.fillStyle(hovered ? 0xa37820 : 0x8f6b18, 0.96)
+      draftBg.fillRoundedRect(-draftW / 2, -11, draftW, 22, 4)
+      draftBg.lineStyle(1, 0xf6e6be, 0.72)
+      draftBg.strokeRoundedRect(-draftW / 2 + 1.5, -9.5, draftW - 3, 19, 3)
+
+      // 微型矢量锦囊标识
+      const ix = -33
+      draftBg.lineStyle(1.2, 0xfbf7ee, 0.95)
+      draftBg.strokeRoundedRect(ix - 4, -3.5, 8, 8, 2.5)
+      draftBg.lineBetween(ix - 2.5, -3.5, ix - 3.5, -6)
+      draftBg.lineBetween(ix + 2.5, -3.5, ix + 3.5, -6)
+      draftBg.lineBetween(ix - 3.5, -6, ix + 3.5, -6)
+    }
+    drawDraft(false)
+    const draftTxt = inkText(this, 7, 0, '随机三选一', {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const draftHit = this.add.zone(0, 0, draftW, 22).setInteractive({ useHandCursor: true })
+    draftHit.on('pointerover', () => drawDraft(true))
+    draftHit.on('pointerout', () => drawDraft(false))
+    draftHit.on('pointerdown', () => this.openSimulateDraftModal(this.cameras.main.width))
+    draftBtn.add([draftBg, draftTxt, draftHit])
+    bdBox.add(draftBtn)
+    rightActionEdge -= draftW + 10
+
+    if (activeBuild.length > 0) {
+      let sumX = 166
+      for (const sp of totalSummaryParts.slice(0, 5)) {
+        const st = inkText(this, 0, 18, sp.label, {
+          size: 12,
+          color: sp.color,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const sw = Math.round(st.width + 14)
+        if (sumX + sw > rightActionEdge) {
+          st.destroy()
+          break
+        }
+        st.setX(Math.round(sumX + sw / 2))
+        const sg = this.add.graphics()
+        sg.fillStyle(sp.bg, 0.96)
+        sg.fillRoundedRect(sumX, 8, sw, 20, 4)
+        bdBox.add([sg, st])
+        sumX += sw + 6
+      }
     } else {
       bdBox.add(
         inkText(
           this,
-          contentW - 14,
+          166,
           18,
-          '点右上【＋ 试装构筑】或【模拟拆策】，实时演算 5 卷 BD 累计收益',
+          '点右上【＋ 试装构筑】手选，或点【随机三选一】模拟拆策',
           {
             size: 12,
             color: '#484236',
             bold: true,
-            originX: 1,
+            originX: 0,
             originY: 0.5
           }
         )
@@ -1691,20 +1656,44 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
         })
         bdBox.add(sHit)
       } else {
-        sG.fillStyle(0xf4efe4, 0.85)
-        sG.fillRoundedRect(sx, slotY, slotW, slotH, 5)
-        sG.lineStyle(1, InkColor.inkFaint, 0.34)
-        sG.strokeRoundedRect(sx, slotY, slotW, slotH, 5)
+        const drawEmptySlot = (hovered: boolean) => {
+          sG.clear()
+          sG.fillStyle(hovered ? 0xf9f3e4 : 0xf4efe4, hovered ? 0.96 : 0.85)
+          sG.fillRoundedRect(sx, slotY, slotW, slotH, 5)
+          sG.lineStyle(1, hovered ? 0x8f6b18 : InkColor.inkFaint, hovered ? 0.78 : 0.34)
+          sG.strokeRoundedRect(sx, slotY, slotW, slotH, 5)
+        }
+        drawEmptySlot(false)
         bdBox.add(sG)
-        bdBox.add(
-          inkText(this, Math.round(sx + slotW / 2), Math.round(slotY + slotH / 2), `锦囊槽 ${s + 1}`, {
+        const emptyTxt = inkText(
+          this,
+          Math.round(sx + slotW / 2),
+          Math.round(slotY + slotH / 2),
+          `＋ 锦囊槽 ${s + 1}`,
+          {
             size: 12,
-            color: '#6e6659',
+            color: '#484236',
             bold: true,
             originX: 0.5,
             originY: 0.5
-          })
+          }
         )
+        bdBox.add(emptyTxt)
+        const emptyHit = this.add
+          .zone(Math.round(sx + slotW / 2), Math.round(slotY + slotH / 2), slotW, slotH)
+          .setInteractive({ useHandCursor: true })
+        emptyHit.on('pointerover', () => {
+          drawEmptySlot(true)
+          emptyTxt.setColor('#78520e')
+        })
+        emptyHit.on('pointerout', () => {
+          drawEmptySlot(false)
+          emptyTxt.setColor('#484236')
+        })
+        emptyHit.on('pointerdown', () => {
+          this.openSimulateDraftModal(this.cameras.main.width)
+        })
+        bdBox.add(emptyHit)
       }
     }
 

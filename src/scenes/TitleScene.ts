@@ -4,9 +4,9 @@ import {
   InkColor,
   InkText,
   drawPaperBackground,
+  drawCornerBrackets,
   ShanshuiShaderHandle,
   inkText,
-  createInkButton,
   inkToast
 } from '@/ui/InkTheme'
 import { SoundFX } from '@/effects/SoundFX'
@@ -87,23 +87,107 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   private createAudioToggle(width: number): void {
-    const getLabel = () => (SoundFX.isMuted() ? '静音中' : '音效 开')
-    const btn = createInkButton(this, width - 64, 34, 88, 30, getLabel(), {
-      fill: InkColor.paperPanel,
-      hoverFill: InkColor.paperDeep,
-      textColor: SoundFX.isMuted() ? InkText.cinnabar : InkText.ink,
-      fontSize: 12,
-      stroke: InkColor.inkFaint,
-      onClick: () => {
-        const muted = SoundFX.toggleMuted()
-        const labelTxt = btn.getAt(1) as Phaser.GameObjects.Text
-        labelTxt?.setText(getLabel())
-        labelTxt?.setColor(muted ? InkText.cinnabar : InkText.ink)
-        if (!muted) SoundFX.bowSnap(0.22)
-        inkToast(this, muted ? '已静音' : '已开启音效', 648)
-      }
-    })
+    const btnW = 40
+    const btnH = 36
+    const btn = this.add.container(Math.round(width - 48), 38)
     btn.setDepth(12)
+
+    const bgGfx = this.add.graphics()
+    const iconGfx = this.add.graphics()
+    const hitZone = this.add
+      .zone(0, 0, btnW, btnH)
+      .setInteractive({ useHandCursor: true })
+
+    let isHovered = false
+    let isPressedInside = false
+
+    const redraw = () => {
+      const muted = SoundFX.isMuted()
+      const fill = muted
+        ? isHovered
+          ? 0xe3dac6
+          : 0xeae3d3
+        : isHovered
+          ? InkColor.paperDeep
+          : InkColor.paperPanel
+      const borderCol = muted ? InkColor.cinnabar : InkColor.inkFaint
+      const borderAlpha = muted ? 0.88 : isHovered ? 0.92 : 0.72
+
+      bgGfx.clear()
+      bgGfx.fillStyle(fill, 0.96)
+      bgGfx.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 4)
+      bgGfx.lineStyle(muted ? 1.3 : 1.2, borderCol, borderAlpha)
+      bgGfx.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 4)
+      drawCornerBrackets(
+        bgGfx,
+        -btnW / 2 + 3,
+        -btnH / 2 + 3,
+        btnW - 6,
+        btnH - 6,
+        4,
+        borderCol,
+        muted ? 0.42 : 0.34
+      )
+
+      iconGfx.clear()
+      const col = muted ? InkColor.inkFaint : InkColor.inkStrong
+      // 喇叭主体（矩形音腔 + 梯形扩音筒）
+      iconGfx.fillStyle(col, 0.94)
+      iconGfx.fillRoundedRect(-10, -3.5, 4.5, 7, 1)
+      iconGfx.beginPath()
+      iconGfx.moveTo(-6, -3.5)
+      iconGfx.lineTo(1, -8.5)
+      iconGfx.lineTo(1, 8.5)
+      iconGfx.lineTo(-6, 3.5)
+      iconGfx.closePath()
+      iconGfx.fillPath()
+
+      if (muted) {
+        // 静音态：朱砂交叉叉号
+        iconGfx.lineStyle(2, InkColor.cinnabar, 0.96)
+        iconGfx.lineBetween(4, -3.8, 10.5, 3.8)
+        iconGfx.lineBetween(10.5, -3.8, 4, 3.8)
+      } else {
+        // 开启态：双层水墨声波弧线
+        iconGfx.lineStyle(1.6, col, 0.88)
+        iconGfx.beginPath()
+        iconGfx.arc(2.2, 0, 4.5, -Math.PI * 0.35, Math.PI * 0.35, false)
+        iconGfx.strokePath()
+        iconGfx.beginPath()
+        iconGfx.arc(2.2, 0, 8, -Math.PI * 0.38, Math.PI * 0.38, false)
+        iconGfx.strokePath()
+      }
+    }
+
+    hitZone.on('pointerover', () => {
+      isHovered = true
+      redraw()
+    })
+    hitZone.on('pointerout', () => {
+      isHovered = false
+      isPressedInside = false
+      btn.setScale(1)
+      redraw()
+    })
+    hitZone.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+      isPressedInside = true
+      btn.setScale(0.95)
+    })
+    hitZone.on('pointerup', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+      ev?.stopPropagation?.()
+      const wasDown = isPressedInside
+      isPressedInside = false
+      btn.setScale(1)
+      if (!wasDown) return
+      const muted = SoundFX.toggleMuted()
+      redraw()
+      if (!muted) SoundFX.bowSnap(0.22)
+      inkToast(this, muted ? '已静音' : '已开启音效', 648)
+    })
+
+    redraw()
+    btn.add([bgGfx, iconGfx, hitZone])
   }
 
   // ==================== 1. 宋画动态山水氛围 ====================

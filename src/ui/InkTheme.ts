@@ -250,13 +250,13 @@ export function renderPageHeader(
 }
 
 /**
- * 页面右上角返回按钮（中心 1200,38，96×32）。
+ * 页面右上角返回按钮（中心 1200,38，96×32，depth=20 保证不被常规页头/背景遮挡且低于模态遮罩）。
  */
 export function createPageBackButton(
   scene: Phaser.Scene,
   onClick: () => void
 ): Phaser.GameObjects.Container {
-  return createInkButton(scene, 1200, 38, 96, 32, '返回', {
+  const btn = createInkButton(scene, 1200, 38, 96, 32, '返回', {
     fill: InkColor.paperPanel,
     hoverFill: InkColor.paperDeep,
     textColor: InkText.ink,
@@ -264,6 +264,8 @@ export function createPageBackButton(
     stroke: InkColor.ink,
     onClick
   })
+  btn.setDepth(20)
+  return btn
 }
 
 /**

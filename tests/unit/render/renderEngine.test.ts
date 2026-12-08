@@ -122,8 +122,16 @@ describe('水墨表现渲染引擎 (Render Engine Architecture Tests)', () => {
       strokeRoundedRect: vi.fn().mockReturnThis(),
       fillCircle: vi.fn().mockReturnThis(),
       strokeCircle: vi.fn().mockReturnThis(),
+      fillEllipse: vi.fn().mockReturnThis(),
+      strokeEllipse: vi.fn().mockReturnThis(),
       fillRect: vi.fn().mockReturnThis(),
-      lineBetween: vi.fn().mockReturnThis()
+      lineBetween: vi.fn().mockReturnThis(),
+      beginPath: vi.fn().mockReturnThis(),
+      moveTo: vi.fn().mockReturnThis(),
+      lineTo: vi.fn().mockReturnThis(),
+      closePath: vi.fn().mockReturnThis(),
+      fillPath: vi.fn().mockReturnThis(),
+      strokePath: vi.fn().mockReturnThis()
     }
 
     drawInkMeridianBody(mockGfx, 215)
