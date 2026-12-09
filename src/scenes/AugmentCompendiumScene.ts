@@ -4,6 +4,11 @@ import { AUGMENT_POOL, REPEATABLE_AUGMENTS } from '@/data/augments'
 import { heroes, getHeroConfig } from '@/data/heroes'
 import { AugmentManager } from '@/core/augment/AugmentManager'
 import {
+  AugmentTacticalContext,
+  getAugmentTacticalProfile
+} from '@/core/augment/AugmentTacticalAdvisor'
+import { WeatherSystem } from '@/core/battle/WeatherSystem'
+import {
   AugmentSelectModal,
   getStratagemStyle,
   STRATAGEM_STYLE_MAP,
@@ -78,8 +83,9 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   private selectedWuXingFilter: WuXing | 'all' = 'all'
   private selectedAugmentId: string | null = null
 
-  // 模拟拆锦囊演练管理器（独立沙盒实例）
+  // 模拟拆锦囊演练管理器（独立沙盒实例 + 模拟动态天时流转）
   private simAugmentManager: AugmentManager = new AugmentManager()
+  private simWeatherSystem: WeatherSystem = new WeatherSystem()
   private simWaveStep: number = 0
 
   // 场景资源与容器
@@ -122,6 +128,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
     this.returnHeroId = data?.returnHeroId
     this.selectedAugmentId = data?.augmentId || this.allAugments[0]?.id || null
     this.simAugmentManager.reset()
+    this.simWeatherSystem.reset()
     this.simWaveStep = 0
     this.cardRefs = []
   }
@@ -455,13 +462,39 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
 
     if (this.simAugmentManager.getActiveAugments().length >= 5 && this.simWaveStep >= 5) {
       this.simAugmentManager.reset()
+      this.simWeatherSystem.reset()
       this.simWaveStep = 0
       inkToast(this, '已重置 5 次选策模拟，重新开启第 1 轮三选一', 678)
     }
 
     this.simAugmentManager.grantInstantStratagem()
+    this.simWeatherSystem.onWaveStart(currentWave)
+    const simWeather = this.simWeatherSystem.getCurrentWeather()
+    const simNextWeather = this.simWeatherSystem.getNextWeatherForecast()
+    const simSeg = this.simWeatherSystem.getSegmentIndex(currentWave)
     const deployedHeroIds = heroes.map((h) => h.id)
     const deployedWuXing: WuXing[] = ['metal', 'wood', 'water', 'fire', 'earth']
+    const simContext: AugmentTacticalContext = {
+      mode: 'compendium',
+      currentWave,
+      isEndless: false,
+      deployedHeroIds,
+      deployedWuXing,
+      availableHeroIds: deployedHeroIds,
+      availableWuXing: deployedWuXing,
+      activeLeylinePairs: [
+        ['water', 'wood'],
+        ['wood', 'fire'],
+        ['fire', 'earth'],
+        ['earth', 'metal'],
+        ['metal', 'water']
+      ],
+      currentWeatherId: simWeather.id,
+      nextWeatherId: simNextWeather.id,
+      upcomingBossId: simSeg <= 1 ? simWeather.vanguardBossId : 'enemy_boss_lvbu',
+      stageBossId: 'enemy_boss_lvbu',
+      activeAugmentIds: this.simAugmentManager.getActiveAugments().map((a) => a.id)
+    }
 
     new AugmentSelectModal(
       this,
@@ -483,7 +516,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       () => {
         this.renderToolbar(width)
       },
-      { backdropAlpha: 0.62 }
+      { backdropAlpha: 0.62, tacticalContext: simContext }
     )
   }
 
@@ -1409,15 +1442,17 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
           originY: 0.5
         })
       )
-      qCard.add(
-        inkText(this, 12, 38, ti.value, {
-          size: 14,
-          color: ti.color,
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
-      )
+      const valTxt = inkText(this, 12, 38, ti.value, {
+        size: 14,
+        color: ti.color,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      if (valTxt.width > stripColW - 22) {
+        valTxt.setScale((stripColW - 22) / valTxt.width)
+      }
+      qCard.add(valTxt)
 
       if (ti.linkLabel && ti.onLinkClick) {
         const lTxt = inkText(this, stripColW - 10, 16, ti.linkLabel, {
@@ -1521,6 +1556,7 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
       })
       clrHit.on('pointerdown', () => {
         this.simAugmentManager.reset()
+        this.simWeatherSystem.reset()
         this.simWaveStep = 0
         const savedScroll = this.listScrollY
         this.renderToolbar(this.cameras.main.width)
@@ -1997,21 +2033,10 @@ export default class AugmentCompendiumScene extends Phaser.Scene {
   }
 
   private getShortWeatherTitle(aug: Augment): string {
-    const w = aug.synergyWeather || ''
-    const match = w.match(/【([^】]+)】/)
-    if (match) {
-      return match[1].length > 10 ? `${match[1].slice(0, 10)}` : match[1]
-    }
-    return '全天时通用'
+    return getAugmentTacticalProfile(aug).compendiumWeatherTitle
   }
 
   private getShortBossTitle(aug: Augment): string {
-    const b = aug.counterBoss || ''
-    const match = b.match(/【([^】]+)】/)
-    if (match) {
-      return match[1].length > 10 ? `${match[1].slice(0, 10)}` : match[1]
-    }
-    if (b.includes('五大统帅')) return '通杀五大统帅'
-    return '全兵种 / 首领'
+    return getAugmentTacticalProfile(aug).compendiumBossTitle
   }
 }

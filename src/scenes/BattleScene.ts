@@ -2391,11 +2391,16 @@ export default class BattleScene extends Phaser.Scene {
       this.battleSystem.setPaused(true)
     }
 
+    const deployedHeroIds = this.battleSystem.getDeployedHeroIds()
+    const deployedWuXing = this.battleSystem.getDeployedWuXing()
+    const drawHeroIds = deployedHeroIds.length > 0 ? deployedHeroIds : this.battleSystem.getUnlockedHeroIds()
+    const drawWuXing = deployedWuXing.length > 0 ? deployedWuXing : this.battleSystem.getUnlockedWuXing()
+
     this.augmentModal = new AugmentSelectModal(
       this,
       this.battleSystem.getAugmentManager(),
-      this.battleSystem.getDeployedHeroIds(),
-      this.battleSystem.getDeployedWuXing(),
+      drawHeroIds,
+      drawWuXing,
       (selected) => {
         this.augmentModal = null
         if (!wasPaused && !this.pauseOverlay) {
@@ -2411,6 +2416,9 @@ export default class BattleScene extends Phaser.Scene {
           this.battleSystem.setPaused(false)
         }
         this.energyGaugeBar.updateProgress()
+      },
+      {
+        tacticalContext: this.battleSystem.getTacticalDraftContext()
       }
     )
   }

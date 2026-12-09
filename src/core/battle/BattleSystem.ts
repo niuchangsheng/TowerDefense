@@ -30,6 +30,7 @@ import { getStarDeploymentCostReduction } from '@/data/heroes'
 import { SaveManager } from '@/core/save/SaveManager'
 import { ProgressionManager } from '@/core/progression/ProgressionManager'
 import { AugmentManager } from '@/core/augment/AugmentManager'
+import { AugmentTacticalContext } from '@/core/augment/AugmentTacticalAdvisor'
 import { ElementalReactionManager } from '@/core/elemental/ElementalReactionManager'
 import { WuXing } from '@/types/wuxing.types'
 import { EndlessModeManager } from '@/core/level/EndlessModeManager'
@@ -1395,6 +1396,90 @@ export class BattleSystem {
 
   public getDeployedWuXing(): WuXing[] {
     return Array.from(this.deployedHeroEntities.values()).map(h => h.getHeroData().wuXing)
+  }
+
+  public getUnlockedHeroIds(): string[] {
+    return Array.from(this.heroConfigs.values())
+      .filter(h => h.isUnlocked)
+      .map(h => h.id)
+  }
+
+  public getUnlockedWuXing(): WuXing[] {
+    return Array.from(this.heroConfigs.values())
+      .filter(h => h.isUnlocked)
+      .map(h => h.wuXing)
+  }
+
+  /**
+   * 汇总当前战局的阵容、阵脉、天时与来敌统帅情报，供「军师定计」三选一弹窗实时评估与高亮推荐
+   */
+  public getTacticalDraftContext(): AugmentTacticalContext {
+    const isEndless = this.isEndlessMode()
+    const rawWave = this.waveManager.getCurrentWave()
+    const effectiveWave = Math.max(1, rawWave)
+    const activeEnemies = this.enemyManager.getActiveEnemies()
+    const activeBoss = activeEnemies.find(e => e.getEnemyData().type === 'boss')
+
+    // 战役模式第 15 波镇守主帅 ID
+    let stageBossId: string | undefined
+    if (!isEndless && this.levelConfig.waves.length >= 15) {
+      const wave15 = this.levelConfig.waves[14]
+      const bossEntry = wave15?.enemies.find(e => getEnemyConfig(e.enemyId)?.type === 'boss')
+      stageBossId = bossEntry?.enemyId
+    }
+
+    // 当前在场或本段即将登场的统帅 Boss ID
+    let upcomingBossId: string | undefined
+    if (activeBoss) {
+      upcomingBossId = activeBoss.getEnemyData().id
+    } else if (!isEndless) {
+      const seg = this.weatherSystem.getSegmentIndex(effectiveWave)
+      upcomingBossId = seg <= 1
+        ? this.weatherSystem.getWeatherForSegment(seg).vanguardBossId
+        : stageBossId
+    } else {
+      const nextBossWave = Math.ceil(effectiveWave / 5) * 5
+      const bossWaveCfg = EndlessModeManager.generateWave(nextBossWave)
+      const bossEntry = bossWaveCfg.enemies.find(e => getEnemyConfig(e.enemyId)?.type === 'boss')
+      upcomingBossId = bossEntry?.enemyId
+    }
+
+    // 汇总当前在场与下波敌军 ID（用于识别重甲/疾行/高韧/高血来敌特征）
+    const enemyIdSet = new Set<string>()
+    for (const e of activeEnemies) {
+      enemyIdSet.add(e.getEnemyData().id)
+    }
+    const nextWave = this.getNextWaveConfig()
+    if (nextWave) {
+      for (const item of nextWave.enemies) {
+        enemyIdSet.add(item.enemyId)
+      }
+    }
+
+    const activeLeylinePairs: Array<[WuXing, WuXing]> = this.heroBattleManager
+      .getLeylineConnections()
+      .map(conn => [conn.sourceWuXing, conn.targetWuXing])
+
+    return {
+      mode: 'battle',
+      currentWave: effectiveWave,
+      isEndless,
+      deployedHeroIds: this.getDeployedHeroIds(),
+      deployedWuXing: this.getDeployedWuXing(),
+      availableHeroIds: this.getUnlockedHeroIds(),
+      availableWuXing: this.getUnlockedWuXing(),
+      activeLeylinePairs,
+      currentWeatherId: this.weatherSystem.getCurrentWeather().id,
+      nextWeatherId: this.weatherSystem.getNextWeatherForecast().id,
+      secondaryWeatherId: this.weatherSystem.getCurrentSecondaryWeather()?.id ?? null,
+      upcomingBossId,
+      isBossActiveOnField: Boolean(activeBoss),
+      stageBossId,
+      upcomingEnemyIds: Array.from(enemyIdSet),
+      playerHealth: this.playerHealth,
+      maxPlayerHealth: this.maxPlayerHealth,
+      activeAugmentIds: this.augmentManager.getActiveAugments().map(a => a.id)
+    }
   }
 
   public getHeroBattleManager(): HeroBattleManager {
