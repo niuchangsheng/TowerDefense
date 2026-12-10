@@ -22,6 +22,7 @@ import {
   HeroDialogContext,
   showStarDestinyDetailDialog
 } from './HeroCultivationDialogs'
+import { showHeroGemSocketDialog } from './HeroLoadoutDialogs'
 
 export type SkillDetailFocus =
   | 'active'
@@ -78,7 +79,7 @@ const HERO_BEAST_INFO: Record<
   hero_zhaoyun: {
     key: 'beast_xuanwu',
     beastName: '北方玄武法相',
-    skillTitle: '《龙胆惊鸿》',
+    skillTitle: '《龙胆惊鸿·七进七出》',
     poem: '常山子龙浑身胆，银枪寒芒七进出'
   }
 }
@@ -609,6 +610,14 @@ function renderInlineChips(
 /**
  * 查找某五行的两条相生反应（生我 / 我生）及推荐搭档
  */
+const WUXING_HERO_ID_MAP: Record<WuXing, string> = {
+  water: 'hero_zhaoyun',
+  wood: 'hero_guanyu',
+  fire: 'hero_huangzhong',
+  earth: 'hero_zhangfei',
+  metal: 'hero_machao'
+}
+
 function getHeroGeneratingSynergies(heroWuXing: WuXing) {
   const genByWx = WuXingGeneratedBy[heroWuXing]
   const genToWx = WuXingGenerate[heroWuXing]
@@ -622,6 +631,7 @@ function getHeroGeneratingSynergies(heroWuXing: WuXing) {
     {
       role: '生我搭档',
       partnerWx: genByWx,
+      partnerHeroId: WUXING_HERO_ID_MAP[genByWx],
       partnerName: ELEMENT_GENERAL_MAP[genByWx].name,
       rxName: incomingRx?.name || `${WUXING_PALETTE[genByWx].char}生${WUXING_PALETTE[heroWuXing].char}`,
       rxSummary: incomingRx?.summary || '触发双向相生化学连锁'
@@ -629,6 +639,7 @@ function getHeroGeneratingSynergies(heroWuXing: WuXing) {
     {
       role: '我生搭档',
       partnerWx: genToWx,
+      partnerHeroId: WUXING_HERO_ID_MAP[genToWx],
       partnerName: ELEMENT_GENERAL_MAP[genToWx].name,
       rxName: outgoingRx?.name || `${WUXING_PALETTE[heroWuXing].char}生${WUXING_PALETTE[genToWx].char}`,
       rxSummary: outgoingRx?.summary || '触发双向相生化学连锁'
@@ -652,23 +663,36 @@ export function showSkillDetailDialog(
 ): void {
   const { scene, equipmentManager } = ctx
   const dialogW = 880
-  const dialogH = 536
+  const dialogH = 524
   let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
     strokeWidth: 2,
+    closeOnBackdrop: true,
     onClose: () => closeHandler()
   })
   let closed = false
+  let onKeyUp: (() => void) | null = null
+  let onKeyDown: (() => void) | null = null
   const closeAll = () => {
     if (closed) return
     closed = true
+    if (onKeyUp) scene.input?.keyboard?.off('keydown-UP', onKeyUp)
+    if (onKeyDown) scene.input?.keyboard?.off('keydown-DOWN', onKeyDown)
     overlay.destroy()
     panel.destroy()
   }
   closeHandler = closeAll
 
   let currentFocus: SkillDetailFocus = initialFocus
+  const FOCUS_ORDER: readonly SkillDetailFocus[] = [
+    'active',
+    'passive',
+    'sameResonance',
+    'trait3',
+    'genResonance',
+    'ultimate'
+  ]
   const contentGroup = scene.add.container(0, 0)
   panel.add(contentGroup)
 
@@ -677,7 +701,7 @@ export function showSkillDetailDialog(
   const heroEquip = equipmentManager.getHeroEquipment(hero.id)
   const artifactInst = heroEquip.artifact
   const evo = artifactInst
-    ? equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId)
+    ? equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId, hero.star)
     : null
   const isExclusiveEquipped = Boolean(
     artifactInst &&
@@ -813,17 +837,25 @@ export function showSkillDetailDialog(
       const ny = nStartY + idx * (nH + nGap)
       const active = currentFocus === nd.key
       const nG = scene.add.graphics()
-      nG.fillStyle(active ? 0xfffaf2 : 0xfcf9f2, 0.98)
-      nG.fillRoundedRect(spineX + 8, ny, spineW - 16, nH, 5)
-      nG.lineStyle(active ? 1.7 : 1, active ? InkColor.cinnabar : nd.unlocked ? nd.accent : InkColor.inkFaint, active ? 0.95 : 0.45)
-      nG.strokeRoundedRect(spineX + 8, ny, spineW - 16, nH, 5)
-      if (active) {
-        nG.fillStyle(InkColor.cinnabar, 0.96)
-        nG.fillRoundedRect(spineX + 8, ny, 4, nH, { tl: 5, bl: 5, tr: 0, br: 0 })
+      const drawSpineNode = (hovered: boolean) => {
+        nG.clear()
+        nG.fillStyle(active || hovered ? 0xfffaf2 : 0xfcf9f2, 0.98)
+        nG.fillRoundedRect(spineX + 8, ny, spineW - 16, nH, 5)
+        nG.lineStyle(
+          active ? 1.7 : hovered ? 1.4 : 1,
+          active || hovered ? InkColor.cinnabar : nd.unlocked ? nd.accent : InkColor.inkFaint,
+          active || hovered ? 0.95 : 0.45
+        )
+        nG.strokeRoundedRect(spineX + 8, ny, spineW - 16, nH, 5)
+        if (active) {
+          nG.fillStyle(InkColor.cinnabar, 0.96)
+          nG.fillRoundedRect(spineX + 8, ny, 4, nH, { tl: 5, bl: 5, tr: 0, br: 0 })
+        }
+        // 脊柱圆印
+        nG.fillStyle(active ? InkColor.cinnabar : nd.unlocked ? nd.accent : 0x7c7466, 0.95)
+        nG.fillCircle(spineX + 30, ny + Math.round(nH / 2), 14)
       }
-      // 脊柱圆印
-      nG.fillStyle(active ? InkColor.cinnabar : nd.unlocked ? nd.accent : 0x7c7466, 0.95)
-      nG.fillCircle(spineX + 30, ny + Math.round(nH / 2), 14)
+      drawSpineNode(false)
       contentGroup.add(nG)
 
       contentGroup.add(
@@ -869,6 +901,8 @@ export function showSkillDetailDialog(
       const hit = scene.add
         .zone(spineX + Math.round(spineW / 2), ny + Math.round(nH / 2), spineW - 16, nH)
         .setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => drawSpineNode(true))
+      hit.on('pointerout', () => drawSpineNode(false))
       hit.on('pointerdown', () => {
         SoundFX.bowSnap(0.18)
         currentFocus = nd.key
@@ -1112,12 +1146,16 @@ export function showSkillDetailDialog(
         const ph = synH - 44
         const pPal = WUXING_PALETTE[syn.partnerWx]
         const pg = scene.add.graphics()
-        pg.fillStyle(0xf6f2e8, 0.98)
-        pg.fillRoundedRect(px, py, pW, ph, 5)
-        pg.lineStyle(1, pPal.border, 0.55)
-        pg.strokeRoundedRect(px, py, pW, ph, 5)
-        pg.fillStyle(pPal.color, 0.94)
-        pg.fillRoundedRect(px, py, 4, ph, { tl: 5, bl: 5, tr: 0, br: 0 })
+        const drawPartner = (hovered: boolean) => {
+          pg.clear()
+          pg.fillStyle(hovered ? 0xfffdf8 : 0xf6f2e8, 0.98)
+          pg.fillRoundedRect(px, py, pW, ph, 5)
+          pg.lineStyle(hovered ? 1.5 : 1, hovered ? InkColor.cinnabar : pPal.border, hovered ? 0.92 : 0.55)
+          pg.strokeRoundedRect(px, py, pW, ph, 5)
+          pg.fillStyle(hovered ? InkColor.cinnabar : pPal.color, 0.94)
+          pg.fillRoundedRect(px, py, 4, ph, { tl: 5, bl: 5, tr: 0, br: 0 })
+        }
+        drawPartner(false)
         contentGroup.add(pg)
 
         contentGroup.add(
@@ -1129,15 +1167,14 @@ export function showSkillDetailDialog(
             originY: 0.5
           })
         )
-        contentGroup.add(
-          inkText(scene, px + pW - 10, py + 17, syn.rxName.split('【')[0], {
-            size: 12,
-            color: InkText.cinnabar,
-            bold: true,
-            originX: 1,
-            originY: 0.5
-          })
-        )
+        const rxLbl = inkText(scene, px + pW - 10, py + 17, `${syn.rxName.split('【')[0]} ▸`, {
+          size: 12,
+          color: InkText.cinnabar,
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        contentGroup.add(rxLbl)
         contentGroup.add(
           inkText(scene, px + 14, py + 34, syn.rxSummary, {
             size: 12,
@@ -1148,6 +1185,28 @@ export function showSkillDetailDialog(
             originY: 0
           })
         )
+
+        const partnerHero = ctx.getHero(syn.partnerHeroId)
+        if (partnerHero) {
+          const pHit = scene.add
+            .zone(Math.round(px + pW / 2), Math.round(py + ph / 2), pW, ph)
+            .setInteractive({ useHandCursor: true })
+          pHit.on('pointerover', () => {
+            drawPartner(true)
+            rxLbl.setText('切至该将 ▸')
+          })
+          pHit.on('pointerout', () => {
+            drawPartner(false)
+            rxLbl.setText(`${syn.rxName.split('【')[0]} ▸`)
+          })
+          pHit.on('pointerdown', () => {
+            SoundFX.bowSnap(0.2)
+            closeAll()
+            ctx.selectHero?.(partnerHero.id)
+            showSkillDetailDialog(ctx, partnerHero, 'active')
+          })
+          contentGroup.add(pHit)
+        }
       })
     } else if (currentFocus === 'passive' || currentFocus === 'trait3') {
       const isTrait = currentFocus === 'trait3'
@@ -1270,10 +1329,14 @@ export function showSkillDetailDialog(
         const sy = botY + 76 + idx * 60
         const sPal = WUXING_PALETTE[syn.partnerWx]
         const sg = scene.add.graphics()
-        sg.fillStyle(0xf6f2e8, 0.98)
-        sg.fillRoundedRect(rx + 16, sy, rw - 32, 52, 5)
-        sg.lineStyle(1, sPal.border, 0.45)
-        sg.strokeRoundedRect(rx + 16, sy, rw - 32, 52, 5)
+        const drawSynCard = (hovered: boolean) => {
+          sg.clear()
+          sg.fillStyle(hovered ? 0xfffdf8 : 0xf6f2e8, 0.98)
+          sg.fillRoundedRect(rx + 16, sy, rw - 32, 52, 5)
+          sg.lineStyle(hovered ? 1.4 : 1, hovered ? InkColor.cinnabar : sPal.border, hovered ? 0.9 : 0.45)
+          sg.strokeRoundedRect(rx + 16, sy, rw - 32, 52, 5)
+        }
+        drawSynCard(false)
         contentGroup.add(sg)
 
         contentGroup.add(
@@ -1285,6 +1348,14 @@ export function showSkillDetailDialog(
             originY: 0.5
           })
         )
+        const jumpHint = inkText(scene, rx + rw - 28, sy + 16, '看此将 ▸', {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        contentGroup.add(jumpHint)
         contentGroup.add(
           inkText(scene, rx + 28, sy + 35, syn.rxSummary, {
             size: 12,
@@ -1294,6 +1365,27 @@ export function showSkillDetailDialog(
             originY: 0.5
           })
         )
+        const partnerHero = ctx.getHero(syn.partnerHeroId)
+        if (partnerHero) {
+          const sHit = scene.add
+            .zone(Math.round(rx + rw / 2), sy + 26, rw - 32, 52)
+            .setInteractive({ useHandCursor: true })
+          sHit.on('pointerover', () => {
+            drawSynCard(true)
+            jumpHint.setColor(InkText.cinnabar)
+          })
+          sHit.on('pointerout', () => {
+            drawSynCard(false)
+            jumpHint.setColor('#78520e')
+          })
+          sHit.on('pointerdown', () => {
+            SoundFX.bowSnap(0.2)
+            closeAll()
+            ctx.selectHero?.(partnerHero.id)
+            showSkillDetailDialog(ctx, partnerHero, 'active')
+          })
+          contentGroup.add(sHit)
+        }
       })
     } else if (currentFocus === 'sameResonance' || currentFocus === 'genResonance') {
       const isSame = currentFocus === 'sameResonance'
@@ -1385,24 +1477,40 @@ export function showSkillDetailDialog(
         )
       }
 
+      const bagMatchingGems = equipmentManager
+        .getOwnedGems()
+        .filter((g) => g.wuXing === slotWx).length
+      const canSocketNow = Boolean(isExclusiveEquipped && artifactInst && hero.star >= reqStar && bagMatchingGems > 0)
       contentGroup.add(
-        createInkButton(scene, rx + rw - 82, ry + 56, 134, 24, '工坊嵌石 / 升阶 ▸', {
-          fill: 0xf4ecd8,
-          hoverFill: 0xfcf9f2,
-          textColor: InkText.cinnabar,
-          fontSize: 12,
-          stroke: InkColor.cinnabar,
-          onClick: () => {
-            closeAll()
-            ctx.navigateToEquipment({
-              returnScene: 'HeroListScene',
-              returnHeroId: hero.id,
-              tab: 'gem',
-              targetHeroId: hero.id,
-              gemWuXing: slotWx
-            })
+        createInkButton(
+          scene,
+          rx + rw - 82,
+          ry + 56,
+          134,
+          24,
+          canSocketNow ? `就地镶嵌${slotPal.char}石 ▸` : '工坊嵌石 / 升阶 ▸',
+          {
+            fill: canSocketNow ? InkColor.cinnabar : 0xf4ecd8,
+            hoverFill: canSocketNow ? 0xb2362e : 0xfcf9f2,
+            textColor: canSocketNow ? '#fbf7ee' : InkText.cinnabar,
+            fontSize: 12,
+            stroke: InkColor.cinnabar,
+            onClick: () => {
+              closeAll()
+              if (canSocketNow && artifactInst) {
+                showHeroGemSocketDialog(ctx, hero, artifactInst, isSame ? 'same' : 'generating', slotWx)
+              } else {
+                ctx.navigateToEquipment({
+                  returnScene: 'HeroListScene',
+                  returnHeroId: hero.id,
+                  tab: 'gem',
+                  targetHeroId: hero.id,
+                  gemWuXing: slotWx
+                })
+              }
+            }
           }
-        })
+        )
       )
 
       const focusRaw = (descs[activePreviewLv] || descs[activePreviewLv - 1] || '')
@@ -1430,7 +1538,7 @@ export function showSkillDetailDialog(
         })
       )
 
-      // 下卡：Lv.1 ~ Lv.5 全阶成长对照梯（点击任意行联动上方游标）
+      // 下卡：Lv.1 ~ Lv.5 全阶成长对照梯（支持悬停高亮，点击任意行联动上方游标）
       const listTop = ry + topH + 10
       const rowH = 46
       const rowGap = 6
@@ -1443,12 +1551,20 @@ export function showSkillDetailDialog(
         const isCur = isUnlocked && curGem?.level === lv
 
         const rG = scene.add.graphics()
-        rG.fillStyle(isSel ? 0xfffaf2 : 0xfcf9f2, 0.98)
-        rG.fillRoundedRect(rx, ly, rw, rowH, 5)
-        rG.lineStyle(isSel ? 1.5 : 1, isSel ? InkColor.cinnabar : isCur ? slotPal.border : InkColor.inkFaint, isSel ? 0.94 : 0.36)
-        rG.strokeRoundedRect(rx, ly, rw, rowH, 5)
-        rG.fillStyle(isSel || isCur ? InkColor.cinnabar : slotPal.color, isSel || isCur ? 0.96 : 0.84)
-        rG.fillRoundedRect(rx + 8, ly + 12, 44, 22, 4)
+        const drawLadderRow = (hovered: boolean) => {
+          rG.clear()
+          rG.fillStyle(isSel || hovered ? 0xfffaf2 : 0xfcf9f2, 0.98)
+          rG.fillRoundedRect(rx, ly, rw, rowH, 5)
+          rG.lineStyle(
+            isSel ? 1.5 : hovered ? 1.3 : 1,
+            isSel || hovered ? InkColor.cinnabar : isCur ? slotPal.border : InkColor.inkFaint,
+            isSel || hovered ? 0.94 : 0.36
+          )
+          rG.strokeRoundedRect(rx, ly, rw, rowH, 5)
+          rG.fillStyle(isSel || isCur || hovered ? InkColor.cinnabar : slotPal.color, isSel || isCur ? 0.96 : 0.84)
+          rG.fillRoundedRect(rx + 8, ly + 12, 44, 22, 4)
+        }
+        drawLadderRow(false)
         contentGroup.add(rG)
 
         contentGroup.add(
@@ -1465,7 +1581,7 @@ export function showSkillDetailDialog(
             size: 12,
             color: isSel ? InkText.cinnabar : '#1f1b16',
             bold: isSel || isCur,
-            wrapWidth: rw - (isCur ? 132 : 76),
+            wrapWidth: rw - (isCur ? 140 : 84),
             lineSpacing: 2,
             originX: 0,
             originY: 0.5
@@ -1473,7 +1589,7 @@ export function showSkillDetailDialog(
         )
         if (isCur) {
           contentGroup.add(
-            inkText(scene, rx + rw - 12, ly + 23, '当前生效', {
+            inkText(scene, rx + rw - 14, ly + 23, '当前生效', {
               size: 12,
               color: '#2c5929',
               bold: true,
@@ -1486,6 +1602,8 @@ export function showSkillDetailDialog(
         const hit = scene.add
           .zone(Math.round(rx + rw / 2), ly + Math.round(rowH / 2), rw, rowH)
           .setInteractive({ useHandCursor: true })
+        hit.on('pointerover', () => drawLadderRow(true))
+        hit.on('pointerout', () => drawLadderRow(false))
         hit.on('pointerdown', () => {
           SoundFX.bowSnap(0.18)
           if (isSame) previewSameLv = lv
@@ -1518,8 +1636,8 @@ export function showSkillDetailDialog(
       const ultName = (resCfg?.ultimateName || beastInfo?.skillTitle || '五行法相').replace(/[《》]/g, '')
       const txtLeft = rx + 190
       contentGroup.add(
-        inkText(scene, txtLeft, ry + 28, `5★ 圣兽法相 · 《${ultName}》`, {
-          size: 18,
+        inkText(scene, txtLeft, ry + 28, `5★ 法相 · 《${ultName}》`, {
+          size: 16,
           variant: 'calligraphy',
           color: '#f5dfa2',
           bold: true,
@@ -1527,15 +1645,20 @@ export function showSkillDetailDialog(
           originY: 0.5
         })
       )
-      contentGroup.add(
-        inkText(scene, rx + rw - 14, ry + 28, ultUnlocked ? '✓ 已觉醒' : '待觉醒', {
-          size: 12,
-          color: ultUnlocked ? '#8bd987' : '#f5a67a',
-          bold: true,
-          originX: 1,
-          originY: 0.5
-        })
-      )
+      const stPillG = scene.add.graphics()
+      const stPillT = inkText(scene, rx + rw - 20, ry + 28, ultUnlocked ? '✓ 已觉醒' : '待觉醒', {
+        size: 12,
+        color: ultUnlocked ? '#a8e6a3' : '#f5a67a',
+        bold: true,
+        originX: 1,
+        originY: 0.5
+      })
+      const stPillW = Math.round(stPillT.width + 14)
+      stPillG.fillStyle(ultUnlocked ? 0x1e2e1d : 0x35221b, 0.96)
+      stPillG.fillRoundedRect(rx + rw - 13 - stPillW, ry + 18, stPillW, 20, 4)
+      stPillG.lineStyle(1, ultUnlocked ? 0x5c9c58 : 0xc2654c, 0.72)
+      stPillG.strokeRoundedRect(rx + rw - 13 - stPillW, ry + 18, stPillW, 20, 4)
+      contentGroup.add([stPillG, stPillT])
       contentGroup.add(
         inkText(
           scene,
@@ -1546,7 +1669,7 @@ export function showSkillDetailDialog(
         )
       )
 
-      // 三重可点击觉醒门
+      // 三重可点击觉醒门（支持悬停提亮）
       const gates = [
         {
           ok: isExclusiveEquipped,
@@ -1597,10 +1720,14 @@ export function showSkillDetailDialog(
         const gy = ry + 78 + idx * 33
         const gw = rw - 206
         const gg = scene.add.graphics()
-        gg.fillStyle(gt.ok ? 0x1e2e1d : 0x2b221b, 0.96)
-        gg.fillRoundedRect(txtLeft, gy, gw, 26, 4)
-        gg.lineStyle(1, gt.ok ? 0x5c9c58 : 0xa0782f, 0.72)
-        gg.strokeRoundedRect(txtLeft, gy, gw, 26, 4)
+        const drawGate = (hovered: boolean) => {
+          gg.clear()
+          gg.fillStyle(gt.ok ? 0x1e2e1d : hovered ? 0x3b2c20 : 0x2b221b, 0.96)
+          gg.fillRoundedRect(txtLeft, gy, gw, 26, 4)
+          gg.lineStyle(hovered ? 1.4 : 1, gt.ok ? 0x5c9c58 : hovered ? 0xf5dfa2 : 0xa0782f, hovered ? 0.96 : 0.72)
+          gg.strokeRoundedRect(txtLeft, gy, gw, 26, 4)
+        }
+        drawGate(false)
         contentGroup.add(gg)
 
         contentGroup.add(
@@ -1613,18 +1740,25 @@ export function showSkillDetailDialog(
           })
         )
         if (!gt.ok) {
-          contentGroup.add(
-            inkText(scene, txtLeft + gw - 10, gy + 13, '去达成 ▸', {
-              size: 12,
-              color: '#f5a67a',
-              bold: true,
-              originX: 1,
-              originY: 0.5
-            })
-          )
+          const goT = inkText(scene, txtLeft + gw - 10, gy + 13, '去达成 ▸', {
+            size: 12,
+            color: '#f5a67a',
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
+          contentGroup.add(goT)
           const hit = scene.add
             .zone(txtLeft + Math.round(gw / 2), gy + 13, gw, 26)
             .setInteractive({ useHandCursor: true })
+          hit.on('pointerover', () => {
+            drawGate(true)
+            goT.setColor('#fff3c4')
+          })
+          hit.on('pointerout', () => {
+            drawGate(false)
+            goT.setColor('#f5a67a')
+          })
           hit.on('pointerdown', () => {
             SoundFX.bowSnap(0.2)
             gt.onJump()
@@ -1633,7 +1767,7 @@ export function showSkillDetailDialog(
         }
       })
 
-      // 下卡：大招机制详情 + 演武直达
+      // 下卡：大招机制详情（无堆叠重复演武按钮，由底部统一行动条承载）
       const descY = ry + heroBannerH + 12
       const descH = rh - heroBannerH - 12
       const uG = scene.add.graphics()
@@ -1653,7 +1787,7 @@ export function showSkillDetailDialog(
         scene,
         contentGroup,
         rx + 18,
-        descY + 16,
+        descY + 18,
         rx + rw - 18,
         extractDetailMetricChips(ultDesc),
         InkColor.cinnabar,
@@ -1661,64 +1795,72 @@ export function showSkillDetailDialog(
         0xf6ece8
       )
       contentGroup.add(
-        inkText(scene, rx + 18, uChipEnd + 6, ultDesc, {
+        inkText(scene, rx + 18, uChipEnd + 10, ultDesc, {
           size: 14,
           color: '#1f1b16',
           wrapWidth: rw - 36,
-          lineSpacing: 5,
+          lineSpacing: 6,
           originX: 0,
           originY: 0
         })
       )
       contentGroup.add(
-        createInkButton(
+        inkText(
           scene,
-          Math.round(rx + rw / 2),
-          descY + descH - 28,
-          246,
-          32,
-          '◆ 立即在演武沙盒试演圣兽法相 ▸',
-          {
-            fill: InkColor.cinnabar,
-            hoverFill: 0xb2362e,
-            textColor: '#fbf7ee',
-            fontSize: 13,
-            stroke: InkColor.cinnabar,
-            onClick: () => {
-              ctx.setSandboxTier(4)
-              closeAll()
-              showSkillSandboxDialog(ctx, hero)
-            }
-          }
+          rx + 18,
+          descY + descH - 18,
+          '◆ 触发瞬间自动进入 0.35s 暗场聚焦并展开名将诗号卷轴，不遮挡战局走位',
+          { size: 12, color: '#484236', bold: true, originX: 0, originY: 0.5 }
         )
       )
     }
 
-    const btnY = dialogH - 24
+    // 底部单一主行动条（撤除多余关闭按钮，随当前检视焦距自动对齐沙盒预演阶位）
+    const targetSandboxTier: 1 | 2 | 3 | 4 =
+      currentFocus === 'ultimate'
+        ? 4
+        : currentFocus === 'sameResonance' || currentFocus === 'genResonance'
+          ? 3
+          : isExclusiveEquipped
+            ? 2
+            : 1
+    const footerLabel =
+      currentFocus === 'ultimate'
+        ? '◆ 立即在演武沙盒试演 5★ 圣兽法相 ▸'
+        : '◆ 进入四阶实景演武场试演 ▸'
+    const btnY = dialogH - 22
     contentGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2 - 84), btnY, 152, 32, '◆ 四阶实景演武', {
+      createInkButton(scene, Math.round(dialogW / 2), btnY, 268, 32, footerLabel, {
         fill: InkColor.cinnabar,
         hoverFill: 0xb2362e,
         textColor: '#fbf7ee',
         fontSize: 13,
         stroke: InkColor.cinnabar,
         onClick: () => {
+          ctx.setSandboxTier(targetSandboxTier)
           closeAll()
           showSkillSandboxDialog(ctx, hero)
         }
       })
     )
-    contentGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2 + 84), btnY, 112, 32, '关闭全解', {
-        fill: 0xf1ece0,
-        hoverFill: 0xfcf9f2,
-        textColor: '#1f1b16',
-        fontSize: 13,
-        stroke: InkColor.inkFaint,
-        onClick: closeAll
-      })
-    )
   }
+
+  onKeyUp = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    const idx = FOCUS_ORDER.indexOf(currentFocus)
+    currentFocus = FOCUS_ORDER[(idx + FOCUS_ORDER.length - 1) % FOCUS_ORDER.length]
+    renderView()
+  }
+  onKeyDown = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    const idx = FOCUS_ORDER.indexOf(currentFocus)
+    currentFocus = FOCUS_ORDER[(idx + 1) % FOCUS_ORDER.length]
+    renderView()
+  }
+  scene.input?.keyboard?.on('keydown-UP', onKeyUp)
+  scene.input?.keyboard?.on('keydown-DOWN', onKeyDown)
 
   renderView()
 }
@@ -1733,10 +1875,13 @@ export function showSkillDetailDialog(
 export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void {
   const { scene, equipmentManager } = ctx
   const dialogW = 840
-  const dialogH = 544
+  const dialogH = 528
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: 0xa0782f,
-    strokeWidth: 2
+    strokeWidth: 2,
+    closeOnBackdrop: true,
+    onClose: () => closeHandler()
   })
 
   const activeTweens: Phaser.Tweens.Tween[] = []
@@ -1745,11 +1890,18 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
     while (activeTweens.length > 0) activeTweens.pop()?.stop()
     while (activeTimers.length > 0) activeTimers.pop()?.remove(false)
   }
+  let closed = false
+  let replayCastRef: (() => void) | null = null
+  const kbBindings: Array<{ evt: string; fn: () => void }> = []
   const closeAll = () => {
+    if (closed) return
+    closed = true
+    kbBindings.forEach(({ evt, fn }) => scene.input?.keyboard?.off(evt, fn))
     clearAnimations()
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
   const pal = WUXING_PALETTE[hero.wuXing]
   const genWx = WuXingGeneratedBy[hero.wuXing]
@@ -1766,7 +1918,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
   const heroEquip = equipmentManager.getHeroEquipment(hero.id)
   const artifactInst = heroEquip.artifact
   const evo = artifactInst
-    ? equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId)
+    ? equipmentManager.getArtifactEvolutionStage(artifactInst.instanceId, hero.star)
     : null
   const isExclusiveEquipped = Boolean(
     artifactInst &&
@@ -1854,7 +2006,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
       0x8f6b18,
       `${hero.name} · 四阶实景演武场`,
       [
-        { text: `当前实战：阶${stageRoman}`, fill: 0xeaf0e3, border: 0x3b6b38, hex: '#2c5929' },
+        { text: `当前实战：阶 ${stageRoman}`, fill: 0xeaf0e3, border: 0x3b6b38, hex: '#2c5929' },
         { text: `${pal.char}系 · 《${heroSkillName}》`, fill: pal.fill, border: pal.border, hex: pal.hex }
       ],
       closeAll
@@ -2323,13 +2475,37 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
               })
             )
           }
+          // 定格木人受击战报胶囊（招式动画结束后持续驻留，清晰读数）
+          const readoutStr =
+            synergyMode && synergyRx
+              ? `受击 ${showCrit ? `暴击 ${critDmg}` : baseDmg}  ·  【${pal.char}·${heroStatus?.char || '印'}】+ ${synergyRx.name.split('【')[0]} +${rxDmg}`
+              : `受击 ${showCrit ? `暴击 ${critDmg}` : baseDmg}  ·  已挂【${pal.char}·${heroStatus?.char || '印'}】`
+          const roY = tier === 4 ? 46 : 58
+          const roBox = scene.add.container(targetX - 18, roY)
+          const roT = inkText(scene, 0, 0, readoutStr, {
+            size: 12,
+            color: '#fff3c4',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+          const roW = Math.min(340, Math.round(roT.width + 20))
+          const roG = scene.add.graphics()
+          roG.fillStyle(0x261d16, 0.94)
+          roG.fillRoundedRect(-Math.round(roW / 2), -12, roW, 24, 4)
+          roG.lineStyle(1, showCrit ? 0xe8c468 : pal.glow, 0.85)
+          roG.strokeRoundedRect(-Math.round(roW / 2), -12, roW, 24, 4)
+          roBox.add([roG, roT])
+          fxLayer.add(roBox)
         })
       )
     }
 
+    replayCastRef = () => triggerSkillCast(true)
+
     // 演武台底部中央重播钮
     sbInner.add(
-      createInkButton(scene, 0, Math.round(sbH / 2 - 22), 162, 28, '◆ 再次发动战法', {
+      createInkButton(scene, 0, Math.round(sbH / 2 - 22), 166, 28, '◆ 再次发动战法（空格）', {
         fill: InkColor.cinnabar,
         hoverFill: 0xb53a32,
         textColor: '#fbf7ee',
@@ -2386,7 +2562,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
         scene,
         36,
         botY + botH - 16,
-        `基于当前攻击(${effStats.attack})推算：普伤 ~${estNormal}  ｜  暴击 ~${estCrit}`,
+        `基于当前攻击（${effStats.attack}）推算：普伤 ~${estNormal}  ｜  暴击 ~${estCrit}`,
         { size: 12, color: '#484236', bold: true, originX: 0, originY: 0.5 }
       )
     )
@@ -2428,7 +2604,7 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
       const jumpLabel =
         tier === 4 && hero.star < 5 ? '前往北斗命盘升星 ▸' : '前往神兵灵石工坊 ▸'
       dynamicGroup.add(
-        inkText(scene, rightX + 14, botY + 20, `◆ 解锁阶${['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'][tier]}条件`, {
+        inkText(scene, rightX + 14, botY + 20, `◆ 解锁阶 ${['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'][tier]} 条件`, {
           size: 12,
           color: InkText.cinnabar,
           bold: true,
@@ -2470,9 +2646,18 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
       )
     }
 
-    const btnY = dialogH - 26
+    const btnY = dialogH - 22
     dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2 - 80), btnY, 138, 32, '查看战法全解', {
+      inkText(scene, 24, btnY, '快捷键：1~4 切换四阶 · 空格 / R 立即重播', {
+        size: 12,
+        color: '#484236',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      createInkButton(scene, dialogW - 104, btnY, 164, 30, '查看战法与特质全解 ▸', {
         fill: 0xfcf9f2,
         hoverFill: 0xf6ece8,
         textColor: InkText.cinnabar,
@@ -2484,17 +2669,30 @@ export function showSkillSandboxDialog(ctx: HeroDialogContext, hero: Hero): void
         }
       })
     )
-    dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2 + 80), btnY, 112, 32, '关闭演武', {
-        fill: 0xf1ece0,
-        hoverFill: 0xfcf9f2,
-        textColor: '#1f1b16',
-        fontSize: 13,
-        stroke: InkColor.inkFaint,
-        onClick: closeAll
-      })
-    )
   }
+
+  // 键盘快捷键：1~4 切换四阶、空格 / R 重播演武
+  ;(['keydown-ONE', 'keydown-TWO', 'keydown-THREE', 'keydown-FOUR'] as const).forEach((evt, idx) => {
+    const fn = () => {
+      if (closed) return
+      const nextTier = (idx + 1) as 1 | 2 | 3 | 4
+      if (ctx.getSandboxTier() !== nextTier) {
+        SoundFX.stamp(0.22)
+        ctx.setSandboxTier(nextTier)
+        renderSandbox()
+      }
+    }
+    kbBindings.push({ evt, fn })
+    scene.input?.keyboard?.on(evt, fn)
+  })
+  ;(['keydown-SPACE', 'keydown-R'] as const).forEach((evt) => {
+    const fn = () => {
+      if (closed) return
+      replayCastRef?.()
+    }
+    kbBindings.push({ evt, fn })
+    scene.input?.keyboard?.on(evt, fn)
+  })
 
   renderSandbox()
 }

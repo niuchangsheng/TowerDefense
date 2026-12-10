@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   inkText,
   createPageBackButton,
+  createInkDialog,
   wrapCjkText,
   INK_FONT,
   INK_BODY_FONT,
@@ -349,5 +350,86 @@ describe('水墨文字系统与高清晰度渲染测试 (InkTheme Typography & S
     expect(containerPos).toEqual({ x: 1200, y: 38 })
     expect(containerDepth).toBeGreaterThanOrEqual(20)
     expect(containerDepth).toBeLessThan(InkDepth.overlay)
+  })
+
+  it('15. createInkDialog 必须为弹窗面板挂载底层实体拦截垫与边界双守卫，防止面板内空白点击穿透触发 closeOnBackdrop', () => {
+    resetInkModalCount()
+    const overlayHandlers: Record<string, Function> = {}
+    const guardHandlers: Record<string, Function> = {}
+    const kbHandlers: Record<string, Function> = {}
+
+    const mockOverlay: any = {
+      setInteractive: vi.fn().mockReturnThis(),
+      on: vi.fn((evt: string, fn: Function) => {
+        overlayHandlers[evt] = fn
+        return mockOverlay
+      }),
+      once: vi.fn().mockReturnThis(),
+      setDepth: vi.fn().mockReturnThis()
+    }
+    const mockGuard: any = {
+      setInteractive: vi.fn().mockReturnThis(),
+      on: vi.fn((evt: string, fn: Function) => {
+        guardHandlers[evt] = fn
+        return mockGuard
+      })
+    }
+    const mockPanel: any = {
+      x: 340,
+      y: 160,
+      add: vi.fn().mockReturnThis(),
+      setDepth: vi.fn().mockReturnThis()
+    }
+    const mockGfx: any = {
+      fillStyle: vi.fn().mockReturnThis(),
+      fillRoundedRect: vi.fn().mockReturnThis(),
+      lineStyle: vi.fn().mockReturnThis(),
+      strokeRoundedRect: vi.fn().mockReturnThis(),
+      lineBetween: vi.fn().mockReturnThis()
+    }
+    let rectCall = 0
+    const mockScene: any = {
+      cameras: { main: { width: 1280, height: 720 } },
+      input: {
+        keyboard: {
+          on: vi.fn((evt: string, fn: Function) => {
+            kbHandlers[evt] = fn
+          }),
+          off: vi.fn()
+        }
+      },
+      add: {
+        rectangle: vi.fn(() => (++rectCall === 1 ? mockOverlay : mockGuard)),
+        container: vi.fn((x: number, y: number) => {
+          mockPanel.x = x
+          mockPanel.y = y
+          return mockPanel
+        }),
+        graphics: vi.fn(() => mockGfx)
+      }
+    }
+
+    const onClose = vi.fn()
+    createInkDialog(mockScene, 600, 400, { closeOnBackdrop: true, onClose })
+
+    // 1. 面板内点击必须由实体拦截垫 stopPropagation 阻止冒泡到 overlay
+    const stopPropagation = vi.fn()
+    expect(typeof guardHandlers.pointerdown).toBe('function')
+    guardHandlers.pointerdown({}, 0, 0, { stopPropagation })
+    expect(stopPropagation).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+
+    // 2. 即便落点直达 overlay，位于面板矩形内部坐标 (640, 360) 亦绝不可关闭弹窗
+    overlayHandlers.pointerdown({ x: 640, y: 360 }, 0, 0, { stopPropagation: vi.fn() })
+    expect(onClose).not.toHaveBeenCalled()
+
+    // 3. 点击蒙层外部坐标 (50, 50) 应正常关闭弹窗
+    overlayHandlers.pointerdown({ x: 50, y: 50 }, 0, 0, { stopPropagation: vi.fn() })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    // 4. 按下 ESC 应关闭弹窗
+    kbHandlers['keydown-ESC']()
+    expect(onClose).toHaveBeenCalledTimes(2)
+    resetInkModalCount()
   })
 })

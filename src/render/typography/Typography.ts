@@ -11,9 +11,9 @@ import { InkText, InkFontSize } from './InkPalette'
 export const INK_FONT =
   '"STKaiti", "华文楷体", "KaiTi", "楷体", "SimKai", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", "Microsoft YaHei", "PingFang SC", serif'
 
-/** 清晰正文与数值字体栈（用于 <=14px 说明正文、属性数值、区间与徽标，笔画均匀锐利抗缩放模糊） */
+/** 清晰正文与数值字体栈（拉丁数字/小数点优先无衬线紧凑字形，中文无缝衔接高清黑体） */
 export const INK_BODY_FONT =
-  '"PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", -apple-system, BlinkMacSystemFont, sans-serif'
+  '"Inter", "Segoe UI", "Roboto", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", sans-serif'
 
 /**
  * 水墨字体默认分辨率（DPI 超采样系数）

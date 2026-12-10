@@ -17,9 +17,13 @@ export {
 } from './HeroSkillDialogs'
 
 export {
+  calcHeroExpectedDps,
+  simulateHeroStatsWithEquipment,
+  formatEquipmentCompactStats,
   renderLoadoutEquipCard,
   renderLoadoutGemCard,
   showHeroGemSocketDialog,
+  showGemSlotLockedPreviewDialog,
   showAcquisitionGuideDialog,
   showEquipmentSelection
 } from './HeroLoadoutDialogs'

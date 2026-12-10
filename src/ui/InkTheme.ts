@@ -371,19 +371,52 @@ export function createInkDialog(
 
   const overlay = scene.add.rectangle(width / 2, height / 2, width, height, InkColor.ink, overlayAlpha)
   overlay.setInteractive()
-  overlay.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
-    event?.stopPropagation?.()
-    if (closeOnBackdrop && onClose) {
-      onClose()
-    }
-  })
-  overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
-    event?.stopPropagation?.()
-  })
   overlay.setDepth(InkDepth.overlay)
 
   const panel = createPanel(scene, (width - w) / 2, (height - h) / 2, w, h, options)
   panel.setDepth(InkDepth.popup)
+
+  overlay.on('pointerdown', (pointer: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+    event?.stopPropagation?.()
+    if (!closeOnBackdrop || !onClose) return
+    // 双保险边界守卫：若落点仍在弹窗面板矩形内，绝不误触发蒙层关闭
+    const px = pointer?.worldX ?? pointer?.x
+    const py = pointer?.worldY ?? pointer?.y
+    if (
+      typeof px === 'number' &&
+      typeof py === 'number' &&
+      typeof panel.x === 'number' &&
+      typeof panel.y === 'number' &&
+      px >= panel.x &&
+      px <= panel.x + w &&
+      py >= panel.y &&
+      py <= panel.y + h
+    ) {
+      return
+    }
+    onClose()
+  })
+  overlay.on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+    event?.stopPropagation?.()
+  })
+
+  // 底层渲染实体拦截垫（Rectangle 进入 camera.renderList，确保在 Phaser 容器深度排序中稳定高于 overlay）
+  const panelGuard = scene.add
+    .rectangle(Math.round(w / 2), Math.round(h / 2), w, h, 0x000000, 0.001)
+    .setInteractive()
+  panelGuard.on(
+    'pointerdown',
+    (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+      event?.stopPropagation?.()
+    }
+  )
+  panelGuard.on(
+    'pointerup',
+    (_p: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+      event?.stopPropagation?.()
+    }
+  )
+  panel.add(panelGuard)
 
   let escHandler: (() => void) | undefined
   if (closeOnEsc && onClose && scene.input?.keyboard) {

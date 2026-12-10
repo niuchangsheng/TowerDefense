@@ -7,8 +7,10 @@ import {
   Gem
 } from '@/types'
 import { EquipmentInstance, EquipmentManager } from '@/core/equipment/EquipmentManager'
+import { DamageCalculator } from '@/core/battle/DamageCalculator'
+import { getLevelStatBonus } from '@/data/heroes/levelConfig'
 import { getGemName } from '@/data/equipment/gems'
-import { artifacts } from '@/data/equipment'
+import { artifacts, getWeapon } from '@/data/equipment'
 import { WUXING_PALETTE } from '@/data/mechanics'
 import {
   InkColor,
@@ -21,7 +23,7 @@ import {
   createInkButton,
   createInkDialog
 } from '@/ui/InkTheme'
-import { HeroDialogContext } from './HeroCultivationDialogs'
+import { HeroDialogContext, showStarDestinyDetailDialog } from './HeroCultivationDialogs'
 
 const SHORT_GEM_STAT_LABELS: Record<string, string> = {
   attack: '攻',
@@ -29,6 +31,152 @@ const SHORT_GEM_STAT_LABELS: Record<string, string> = {
   attackRange: '距',
   critRate: '暴率',
   critDamage: '暴伤'
+}
+
+export function calcHeroExpectedDps(stats: {
+  attack: number
+  attackSpeed: number
+  critRate: number
+  critDamage: number
+}): number {
+  return Math.round(stats.attack * stats.attackSpeed * (1 + stats.critRate * stats.critDamage))
+}
+
+/**
+ * 纯函数预演：在不改动背包状态的前提下，按战斗引擎唯一口径（含 <= +50% 局外上限）推演换装后的实战面板
+ */
+export function simulateHeroStatsWithEquipment(
+  equipmentManager: EquipmentManager,
+  hero: Hero,
+  weaponInst: EquipmentInstance | null,
+  artifactInst: EquipmentInstance | null
+): {
+  attack: number
+  attackSpeed: number
+  attackRange: number
+  critRate: number
+  critDamage: number
+  expectedDps: number
+} {
+  let attackFlat = 0
+  let attackPercent = 0
+  let attackRangeFlat = 0
+  let attackSpeedPercent = 0
+  let critRateBonus = 0
+  let critDamageBonus = 0
+
+  if (weaponInst) {
+    const weaponDetail = getWeapon(weaponInst.equipmentId)
+    if (weaponDetail?.bonuses) {
+      if (weaponDetail.bonuses.attack) attackFlat += weaponDetail.bonuses.attack
+      if (weaponDetail.bonuses.attackSpeed) attackSpeedPercent += weaponDetail.bonuses.attackSpeed
+      if (weaponDetail.bonuses.attackRange) attackRangeFlat += weaponDetail.bonuses.attackRange
+    }
+  }
+
+  if (artifactInst) {
+    const affixes = equipmentManager.ensureArtifactStatAffixes(artifactInst)
+    for (const affix of affixes) {
+      switch (affix.stat) {
+        case 'attack':
+          attackPercent += affix.value
+          break
+        case 'attackSpeed':
+          attackSpeedPercent += affix.value
+          break
+        case 'attackRange':
+          attackRangeFlat += affix.isPercentage ? Math.round(160 * affix.value) : affix.value
+          break
+        case 'critRate':
+          critRateBonus += affix.value
+          break
+        case 'critDamage':
+          critDamageBonus += affix.value
+          break
+      }
+    }
+
+    const { sameGem, generatingGem } = equipmentManager.getArtifactSocketedGems(artifactInst.instanceId)
+    const activeGems: Gem[] = []
+    if (sameGem && hero.star >= 2) activeGems.push(sameGem)
+    if (generatingGem && hero.star >= 4 && generatingGem.id !== sameGem?.id) {
+      activeGems.push(generatingGem)
+    }
+    for (const gem of activeGems) {
+      for (const affix of gem.affixes || []) {
+        switch (affix.stat) {
+          case 'attack':
+            attackPercent += affix.value
+            break
+          case 'attackSpeed':
+            attackSpeedPercent += affix.value
+            break
+          case 'attackRange':
+            attackRangeFlat += affix.isPercentage ? Math.round(160 * affix.value) : affix.value
+            break
+          case 'critRate':
+            critRateBonus += affix.value
+            break
+          case 'critDamage':
+            critDamageBonus += affix.value
+            break
+        }
+      }
+    }
+  }
+
+  const levelBonus = getLevelStatBonus(hero.level)
+  const weaponFlatRatio = hero.baseStats.attack > 0 ? attackFlat / hero.baseStats.attack : 0
+  const totalOutAtkBonus = DamageCalculator.clampOutOfBattleBonus(
+    levelBonus + attackPercent + weaponFlatRatio
+  )
+  const attack = Math.floor(hero.baseStats.attack * (1 + totalOutAtkBonus))
+  const totalOutSpdBonus = DamageCalculator.clampOutOfBattleBonus(attackSpeedPercent)
+  const attackSpeed = Number((hero.baseStats.attackSpeed * (1 + totalOutSpdBonus)).toFixed(2))
+  const attackRange = Math.round(hero.baseStats.attackRange + Math.min(48, attackRangeFlat))
+  const critRate = Math.min(1.0, (hero.baseStats.critRate ?? 0.15) + critRateBonus)
+  const critDamage = (hero.baseStats.critDamage ?? 0.5) + critDamageBonus
+  const expectedDps = calcHeroExpectedDps({ attack, attackSpeed, critRate, critDamage })
+
+  return { attack, attackSpeed, attackRange, critRate, critDamage, expectedDps }
+}
+
+/**
+ * 统一格式化制式兵械（detail.bonuses）与神兵（statAffixes / detail.bonus）的精简词条文本
+ */
+export function formatEquipmentCompactStats(
+  equipmentManager: EquipmentManager,
+  equip: EquipmentInstance,
+  maxItems: number = 2
+): string {
+  const detail = equipmentManager.getEquipmentDetail(equip.instanceId) as any
+  const parts: string[] = []
+
+  if (equip.type === 'weapon' && detail?.bonuses) {
+    if (detail.bonuses.attack) parts.push(`攻+${detail.bonuses.attack}`)
+    if (detail.bonuses.attackSpeed) {
+      parts.push(`速+${Math.round(detail.bonuses.attackSpeed * 100)}%`)
+    }
+    if (detail.bonuses.attackRange) parts.push(`距+${detail.bonuses.attackRange}`)
+  } else if (equip.type === 'artifact') {
+    const affixes = equipmentManager.ensureArtifactStatAffixes(equip)
+    for (const af of affixes.slice(0, maxItems)) {
+      const lbl = SHORT_GEM_STAT_LABELS[af.stat] || af.stat
+      const val = af.isPercentage ? `+${Math.round(af.value * 100)}%` : `+${af.value}`
+      parts.push(`${lbl}${val}`)
+    }
+  } else if (detail?.bonus) {
+    if (detail.bonus.attackPercent) parts.push(`攻+${Math.round(detail.bonus.attackPercent * 100)}%`)
+    if (detail.bonus.attackSpeedPercent) {
+      parts.push(`速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`)
+    }
+    if (detail.bonus.critRateBonus) parts.push(`暴+${Math.round(detail.bonus.critRateBonus * 100)}%`)
+    if (detail.bonus.critDamageBonus) {
+      parts.push(`暴伤+${Math.round(detail.bonus.critDamageBonus * 100)}%`)
+    }
+  }
+
+  return parts.slice(0, maxItems).join(' · ')
 }
 
 /**
@@ -540,10 +688,14 @@ export function showHeroGemSocketDialog(
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: pal.border,
     strokeWidth: 2,
+    closeOnBackdrop: true,
     onClose: () => closeAll()
   })
 
+  let closed = false
   closeAll = () => {
+    if (closed) return
+    closed = true
     overlay.destroy()
     panel.destroy()
   }
@@ -705,9 +857,9 @@ export function showHeroGemSocketDialog(
 
   const synthBtn = createInkButton(
     scene,
-    Math.round(dialogW / 2 - 74),
+    Math.round(dialogW / 2),
     dialogH - 26,
-    158,
+    180,
     30,
     '前往炼石坊升阶 ▸',
     {
@@ -729,16 +881,249 @@ export function showHeroGemSocketDialog(
       }
     }
   )
+  panel.add(synthBtn)
+}
 
-  const closeBtn = createInkButton(scene, Math.round(dialogW / 2 + 84), dialogH - 26, 96, 30, '关闭', {
-    fill: 0xf1ece0,
-    hoverFill: 0xfcf9f2,
-    textColor: '#1f1b16',
-    fontSize: 12,
-    stroke: InkColor.inkFaint,
-    onClick: closeAll
+/**
+ * 未启封灵石槽专属预览弹窗（点击 2★同源 / 4★相生 灵石槽不再突兀跳入将星命盘，
+ * 先清晰呈现该槽位五行属性、共鸣特效、背包可用灵石存量，再由玩家自主决定前往升星或炼石坊）
+ */
+export function showGemSlotLockedPreviewDialog(
+  ctx: HeroDialogContext,
+  hero: Hero,
+  slotType: 'same' | 'generating',
+  requiredStar: number,
+  slotWuXing: WuXing
+): void {
+  const { scene, equipmentManager } = ctx
+  const pal = WUXING_PALETTE[slotWuXing]
+  const roleLabel = slotType === 'same' ? '同源' : '相生'
+  const exclusiveCfg = artifacts.find(
+    (a: any) => a.exclusiveHero === hero.name || a.exclusiveHeroes?.includes(hero.id)
+  ) as any
+  const resCfg = exclusiveCfg?.exclusiveResonance
+  const levelDescs: Record<number, string> =
+    (slotType === 'same' ? resCfg?.sameLevelDescs : resCfg?.generatingLevelDescs) || {}
+  const effectTitle =
+    (slotType === 'same' ? resCfg?.sameEffectTitle : resCfg?.generatingEffectTitle) ||
+    `【${roleLabel}灵石共鸣】`
+  const lv1Desc = (levelDescs[1] || `镶嵌${pal.char}系灵石激发初阶${roleLabel}特效`)
+    .replace(/^Lv\.\d+\s*[^:：]+[:：]\s*/, '')
+    .trim()
+  const lv5Desc = (levelDescs[5] || `镶嵌满级${pal.char}系灵石激发巅峰${roleLabel}增幅`)
+    .replace(/^Lv\.\d+\s*[^:：]+[:：]\s*/, '')
+    .trim()
+
+  const bagCount = equipmentManager
+    .getOwnedGems()
+    .filter((g) => g.wuXing === slotWuXing).length
+
+  const dialogW = 556
+  const dialogH = 356
+  let closeHandler = () => {}
+  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
+    stroke: pal.border,
+    strokeWidth: 2,
+    closeOnBackdrop: true,
+    onClose: () => closeHandler()
   })
-  panel.add([synthBtn, closeBtn])
+  let closed = false
+  const closeAll = () => {
+    if (closed) return
+    closed = true
+    overlay.destroy()
+    panel.destroy()
+  }
+  closeHandler = closeAll
+
+  // 顶部标题栏
+  const hG = scene.add.graphics()
+  hG.fillStyle(pal.color, 0.96)
+  hG.fillRoundedRect(22, 16, 24, 24, 4)
+  hG.lineStyle(1, InkColor.inkFaint, 0.25)
+  hG.lineBetween(22, 48, dialogW - 22, 48)
+  panel.add(hG)
+
+  panel.add(
+    inkText(scene, 34, 28, pal.char, {
+      size: 13,
+      variant: 'calligraphy',
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+  )
+  panel.add(
+    inkText(scene, 54, 28, `${hero.name} · ${requiredStar}★ ${roleLabel}灵石槽`, {
+      size: 17,
+      variant: 'calligraphy',
+      color: '#1f1b16',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+  )
+  panel.add(
+    createInkButton(scene, dialogW - 34, 28, 26, 24, '✕', {
+      fill: 0xf1ece0,
+      hoverFill: 0xfcf9f2,
+      textColor: '#1f1b16',
+      fontSize: 13,
+      stroke: InkColor.inkFaint,
+      onClick: closeAll
+    })
+  )
+
+  // 上卡：灵石槽位身份 + 启封条件 + 背包存量
+  const topG = scene.add.graphics()
+  topG.fillStyle(0xfcf9f2, 0.98)
+  topG.fillRoundedRect(22, 60, dialogW - 44, 78, 6)
+  topG.lineStyle(1.2, pal.border, 0.55)
+  topG.strokeRoundedRect(22, 60, dialogW - 44, 78, 6)
+  topG.fillStyle(pal.fill, 0.92)
+  topG.fillRoundedRect(36, 73, 52, 52, 6)
+  topG.lineStyle(1.1, pal.border, 0.72)
+  topG.strokeRoundedRect(36, 73, 52, 52, 6)
+  panel.add(topG)
+
+  const previewGemKey = `gem_icon_${slotWuXing}_5`
+  if (scene.textures.exists(previewGemKey)) {
+    panel.add(scene.add.image(62, 99, previewGemKey).setScale(0.7))
+  } else {
+    panel.add(
+      inkText(scene, 62, 99, pal.char, {
+        size: 18,
+        variant: 'calligraphy',
+        color: pal.hex,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+    )
+  }
+
+  panel.add(
+    inkText(
+      scene,
+      102,
+      82,
+      `需镶嵌【${pal.char}系】灵石  ·  专属特效 ${effectTitle}`,
+      { size: 13, color: '#1f1b16', bold: true, originX: 0, originY: 0.5 }
+    )
+  )
+  panel.add(
+    inkText(
+      scene,
+      102,
+      104,
+      `当前 ${hero.star}★，晋升至 ${requiredStar}★ 并佩带《${exclusiveCfg?.name || '本命神兵'}》即自动启封`,
+      { size: 12, color: InkText.cinnabar, bold: true, originX: 0, originY: 0.5 }
+    )
+  )
+  panel.add(
+    inkText(
+      scene,
+      102,
+      123,
+      bagCount > 0
+        ? `✓ 背包已有 ${bagCount} 颗可用${pal.char}系灵石，启封后可立即镶嵌`
+        : `○ 背包暂无${pal.char}系灵石，可通过战役结算、无尽北伐与三才炼石炉获取`,
+      { size: 12, color: bagCount > 0 ? '#2c5929' : '#484236', bold: true, originX: 0, originY: 0.5 }
+    )
+  )
+
+  // 中卡：Lv.1 初启 vs Lv.5 满阶共鸣预览
+  const midY = 148
+  const midH = 136
+  const midG = scene.add.graphics()
+  midG.fillStyle(0xf7f2e7, 0.98)
+  midG.fillRoundedRect(22, midY, dialogW - 44, midH, 6)
+  midG.lineStyle(1, InkColor.inkFaint, 0.36)
+  midG.strokeRoundedRect(22, midY, dialogW - 44, midH, 6)
+  midG.fillStyle(pal.color, 0.92)
+  midG.fillRoundedRect(22, midY, 4, midH, { tl: 6, bl: 6, tr: 0, br: 0 })
+  midG.lineStyle(1, InkColor.inkFaint, 0.18)
+  midG.lineBetween(36, midY + 68, dialogW - 36, midY + 68)
+  panel.add(midG)
+
+  const drawTierPreview = (yOff: number, tag: string, tagFill: number, tagColor: string, desc: string) => {
+    const bG = scene.add.graphics()
+    bG.fillStyle(tagFill, 0.96)
+    bG.fillRoundedRect(36, midY + yOff, 68, 20, 4)
+    panel.add([
+      bG,
+      inkText(scene, 70, midY + yOff + 10, tag, {
+        size: 12,
+        color: tagColor,
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      }),
+      inkText(scene, 114, midY + yOff + 2, desc, {
+        size: 12,
+        color: '#1f1b16',
+        bold: true,
+        wrapWidth: dialogW - 150,
+        lineSpacing: 3,
+        originX: 0,
+        originY: 0
+      })
+    ])
+  }
+  drawTierPreview(12, 'Lv.1 初启', pal.fill, pal.hex, lv1Desc)
+  drawTierPreview(78, 'Lv.5 巅峰', 0xf6ece8, InkText.cinnabar, lv5Desc)
+
+  // 底部双自愿行动钮（绝不替玩家擅自跳页）
+  const btnY = dialogH - 34
+  panel.add(
+    createInkButton(
+      scene,
+      Math.round(dialogW / 2 - 118),
+      btnY,
+      216,
+      34,
+      `前往将星命盘升至 ${requiredStar}★ ▸`,
+      {
+        fill: InkColor.cinnabar,
+        hoverFill: 0xb2362e,
+        textColor: '#fbf7ee',
+        fontSize: 13,
+        stroke: InkColor.cinnabar,
+        onClick: () => {
+          closeAll()
+          showStarDestinyDetailDialog(ctx, hero, requiredStar - 1)
+        }
+      }
+    )
+  )
+  panel.add(
+    createInkButton(
+      scene,
+      Math.round(dialogW / 2 + 118),
+      btnY,
+      216,
+      34,
+      `前往炼石坊查看${pal.char}系灵石 ▸`,
+      {
+        fill: 0xf4ecd8,
+        hoverFill: 0xfcf9f2,
+        textColor: '#78520e',
+        fontSize: 13,
+        stroke: 0xa0782f,
+        onClick: () => {
+          closeAll()
+          ctx.navigateToEquipment({
+            returnScene: 'HeroListScene',
+            returnHeroId: hero.id,
+            tab: 'gem',
+            targetHeroId: hero.id,
+            gemWuXing: slotWuXing
+          })
+        }
+      }
+    )
+  )
 }
 
 /**
@@ -753,14 +1138,21 @@ export function showAcquisitionGuideDialog(
   const { scene } = ctx
   const dialogW = 560
   const dialogH = 320
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    closeOnBackdrop: true,
+    onClose: () => closeHandler()
   })
+  let closed = false
   const closeAll = () => {
+    if (closed) return
+    closed = true
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
   const exclusiveCfg = artifacts.find(
     (a: any) => a.exclusiveHero === hero.name || a.exclusiveHeroes?.includes(hero.id)
@@ -864,9 +1256,9 @@ export function showAcquisitionGuideDialog(
 
   const goEquipBtn = createInkButton(
     scene,
-    Math.round(dialogW / 2 - 68),
+    Math.round(dialogW / 2),
     dialogH - 30,
-    jumpBtnW,
+    Math.max(jumpBtnW, 186),
     32,
     jumpBtnLabel,
     {
@@ -905,24 +1297,7 @@ export function showAcquisitionGuideDialog(
       }
     }
   )
-
-  const closeBtn = createInkButton(
-    scene,
-    Math.round(dialogW / 2 + 104),
-    dialogH - 30,
-    102,
-    32,
-    '知道了',
-    {
-      fill: 0xf1ece0,
-      hoverFill: 0xfcf9f2,
-      textColor: '#1f1b16',
-      fontSize: 13,
-      stroke: InkColor.inkFaint,
-      onClick: closeAll
-    }
-  )
-  panel.add([goEquipBtn, closeBtn])
+  panel.add(goEquipBtn)
 }
 
 /**
@@ -934,43 +1309,86 @@ export function showEquipmentSelection(
   heroId: string
 ): void {
   const { scene, equipmentManager } = ctx
-  const unequipped = equipmentManager.getUnequippedEquipment().filter((e) => e.type === type)
   const hero = ctx.getHero(heroId)
+  if (!hero) return
+
+  const currentHeroEquip = equipmentManager.getHeroEquipment(heroId)
+  const currentSlotInst = type === 'weapon' ? currentHeroEquip.weapon : currentHeroEquip.artifact
+  const currentStats = simulateHeroStatsWithEquipment(
+    equipmentManager,
+    hero,
+    currentHeroEquip.weapon,
+    currentHeroEquip.artifact
+  )
+
+  // 合并候选池：1) 背包闲置器物；2) 他将当前佩带器物（支持跨将一键借调/智能互换）
+  const allOfType = equipmentManager.getEquipmentByType(type)
+  const candidates = allOfType.filter((e) => e.equippedHeroId !== heroId)
 
   const ownedArtifacts = equipmentManager.getEquipmentByType('artifact')
   const isExclusiveForged = Boolean(
-    hero &&
-      ownedArtifacts.some((inst) =>
-        equipmentManager.isExclusiveForHero(inst.instanceId, heroId, hero.name)
-      )
+    ownedArtifacts.some((inst) =>
+      equipmentManager.isExclusiveForHero(inst.instanceId, heroId, hero.name)
+    )
   )
-  const showForgeExclusiveBtn = Boolean(type === 'artifact' && hero && !isExclusiveForged)
+  const showForgeExclusiveBtn = Boolean(type === 'artifact' && !isExclusiveForged)
 
-  if (unequipped.length === 0 && !showForgeExclusiveBtn) {
-    if (type === 'artifact') {
-      if (hero) {
-        showAcquisitionGuideDialog(ctx, 'artifact', hero)
-      } else {
-        ctx.showMessage('暂无其他闲置神兵可更换')
-      }
-    } else if (hero) {
-      showAcquisitionGuideDialog(ctx, type, hero)
-    } else {
-      ctx.showMessage('没有可用的闲置装备')
-    }
+  if (candidates.length === 0 && !showForgeExclusiveBtn) {
+    showAcquisitionGuideDialog(ctx, type, hero)
     return
   }
 
-  const panelW = 500
-  const rowGap = 46
+  // 预计算每个候选的期望秒伤净差值并排序：闲置优先、本命优先、秒伤增幅高优先
+  const rarityRank: Record<string, number> = {
+    mythic: 5,
+    legendary: 4,
+    epic: 3,
+    rare: 2,
+    common: 1
+  }
+  const scoredCandidates = candidates
+    .map((equip) => {
+      const simStats = simulateHeroStatsWithEquipment(
+        equipmentManager,
+        hero,
+        type === 'weapon' ? equip : currentHeroEquip.weapon,
+        type === 'artifact' ? equip : currentHeroEquip.artifact
+      )
+      const dpsDelta = simStats.expectedDps - currentStats.expectedDps
+      const isExclusive =
+        type === 'artifact' &&
+        equipmentManager.isExclusiveForHero(equip.instanceId, heroId, hero.name)
+      const otherHero = equip.equippedHeroId ? ctx.getHero(equip.equippedHeroId) : undefined
+      return {
+        equip,
+        simStats,
+        dpsDelta,
+        isExclusive,
+        isBorrowed: Boolean(equip.isEquipped && equip.equippedHeroId && equip.equippedHeroId !== heroId),
+        ownerName: otherHero?.name || (equip.equippedHeroId ? '他将' : '')
+      }
+    })
+    .sort((a, b) => {
+      if (a.isBorrowed !== b.isBorrowed) return a.isBorrowed ? 1 : -1
+      if (a.isExclusive !== b.isExclusive) return b.isExclusive ? 1 : -1
+      if (b.dpsDelta !== a.dpsDelta) return b.dpsDelta - a.dpsDelta
+      return (rarityRank[b.equip.rarity] || 0) - (rarityRank[a.equip.rarity] || 0)
+    })
+
+  const idleCount = scoredCandidates.filter((c) => !c.isBorrowed).length
+  const borrowedCount = scoredCandidates.length - idleCount
+
+  const panelW = 588
+  const rowGap = 48
   const pageSize = 6
-  const totalPages = Math.max(1, Math.ceil(unequipped.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(scoredCandidates.length / pageSize))
   let curPage = 0
-  const visibleCount = Math.min(unequipped.length, pageSize)
+  const visibleCount = Math.min(scoredCandidates.length, pageSize)
   const pagerH = totalPages > 1 ? 32 : 0
   const extraForgeRow = showForgeExclusiveBtn ? 44 : 0
+  const currentBarH = 40
   const listRowsH = visibleCount > 0 ? visibleCount * rowGap : 52
-  const panelH = Math.min(110 + listRowsH + pagerH + extraForgeRow + 44, 520)
+  const panelH = Math.min(112 + currentBarH + listRowsH + pagerH + extraForgeRow + 44, 560)
 
   let closePopup = () => {}
   const { overlay, panel: popup } = createInkDialog(scene, panelW, panelH, {
@@ -979,10 +1397,14 @@ export function showEquipmentSelection(
     strokeWidth: 2,
     radius: InkRadius.md,
     overlayAlpha: 0.52,
+    closeOnBackdrop: true,
     onClose: () => closePopup()
   })
 
+  let closed = false
   closePopup = () => {
+    if (closed) return
+    closed = true
     overlay.destroy()
     popup.destroy()
   }
@@ -1004,21 +1426,21 @@ export function showEquipmentSelection(
       originY: 0.5
     })
   )
+  const countSub =
+    borrowedCount > 0
+      ? `（闲置 ${idleCount} · 可借调 ${borrowedCount}）`
+      : idleCount > 0
+        ? `（${idleCount}）`
+        : ''
   popup.add(
-    inkText(
-      scene,
-      52,
-      26,
-      `选择${type === 'weapon' ? '制式兵械' : '本命神兵'}${unequipped.length > 0 ? ` (${unequipped.length})` : ''}`,
-      {
-        size: 17,
-        variant: 'calligraphy',
-        color: '#1f1b16',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      }
-    )
+    inkText(scene, 52, 26, `${hero.name} · 选配${type === 'weapon' ? '制式兵械' : '本命神兵'}${countSub}`, {
+      size: 16,
+      variant: 'calligraphy',
+      color: '#1f1b16',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
   )
   popup.add(
     createInkButton(scene, panelW - 32, 26, 26, 24, '✕', {
@@ -1031,15 +1453,57 @@ export function showEquipmentSelection(
     })
   )
 
+  // 顶部「当前已佩」对比基准条
+  const curBarY = 54
+  const curG = scene.add.graphics()
+  curG.fillStyle(0xf1ece0, 0.96)
+  curG.fillRoundedRect(20, curBarY, panelW - 40, 32, 5)
+  curG.lineStyle(1, InkColor.inkFaint, 0.36)
+  curG.strokeRoundedRect(20, curBarY, panelW - 40, 32, 5)
+  popup.add(curG)
+
+  const curDetail = currentSlotInst
+    ? (equipmentManager.getEquipmentDetail(currentSlotInst.instanceId) as any)
+    : null
+  const curStatStr = currentSlotInst
+    ? formatEquipmentCompactStats(equipmentManager, currentSlotInst, 3)
+    : ''
+  popup.add(
+    inkText(
+      scene,
+      32,
+      curBarY + 16,
+      curDetail
+        ? `当前已佩：${curDetail.name}${curStatStr ? `（${curStatStr}）` : ''}`
+        : `当前未佩带${type === 'weapon' ? '制式兵械' : '本命神兵'}`,
+      {
+        size: 12,
+        color: '#1f1b16',
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      }
+    )
+  )
+  popup.add(
+    inkText(scene, panelW - 32, curBarY + 16, `当前期望秒伤 ${currentStats.expectedDps}`, {
+      size: 12,
+      color: '#78520e',
+      bold: true,
+      originX: 1,
+      originY: 0.5
+    })
+  )
+
   const rowsGroup = scene.add.container(0, 0)
   popup.add(rowsGroup)
 
-  const rowsTop = 58
+  const rowsTop = curBarY + currentBarH
   const renderRowsPage = () => {
     rowsGroup.removeAll(true)
-    if (unequipped.length === 0) {
+    if (scoredCandidates.length === 0) {
       rowsGroup.add(
-        inkText(scene, Math.round(panelW / 2), rowsTop + 24, '当前背包暂无闲置神兵可佩带', {
+        inkText(scene, Math.round(panelW / 2), rowsTop + 24, '当前暂无可佩带或可借调的神兵', {
           size: 13,
           color: '#484236',
           bold: true,
@@ -1050,38 +1514,38 @@ export function showEquipmentSelection(
       return
     }
 
-    const slice = unequipped.slice(curPage * pageSize, (curPage + 1) * pageSize)
+    const slice = scoredCandidates.slice(curPage * pageSize, (curPage + 1) * pageSize)
     for (let i = 0; i < slice.length; i++) {
-      const equip = slice[i]
+      const item = slice[i]
+      const { equip, dpsDelta, isExclusive, isBorrowed, ownerName } = item
       const detail = equipmentManager.getEquipmentDetail(equip.instanceId) as any
       if (!detail) continue
 
-      const isExclusive = equipmentManager.isExclusiveForHero(
-        equip.instanceId,
-        heroId,
-        hero?.name
-      )
       const hasExclusiveConfig = Boolean(
         detail.exclusiveHero || (detail.exclusiveHeroes && detail.exclusiveHeroes.length > 0)
       )
       const ry = rowsTop + i * rowGap
       const rarityStyle = INK_RARITY[equip.rarity as Rarity]
-      const stripeCol = isExclusive ? InkColor.cinnabar : rarityStyle.border
+      const stripeCol = isExclusive
+        ? InkColor.cinnabar
+        : isBorrowed
+          ? 0x8f6b18
+          : rarityStyle.border
 
       const rG = scene.add.graphics()
       const drawRow = (hover: boolean) => {
         rG.clear()
-        rG.fillStyle(hover ? 0xfffdf8 : 0xfcf9f2, 0.98)
-        rG.fillRoundedRect(20, ry, panelW - 40, 40, 5)
+        rG.fillStyle(hover ? 0xfffdf8 : isBorrowed ? 0xf6f1e6 : 0xfcf9f2, 0.98)
+        rG.fillRoundedRect(20, ry, panelW - 40, 42, 5)
         rG.lineStyle(hover ? 1.5 : 1.1, stripeCol, hover ? 0.96 : 0.62)
-        rG.strokeRoundedRect(20, ry, panelW - 40, 40, 5)
+        rG.strokeRoundedRect(20, ry, panelW - 40, 42, 5)
         rG.fillStyle(stripeCol, 0.94)
-        rG.fillRoundedRect(20, ry, 4, 40, { tl: 5, bl: 5, tr: 0, br: 0 })
+        rG.fillRoundedRect(20, ry, 4, 42, { tl: 5, bl: 5, tr: 0, br: 0 })
       }
       drawRow(false)
       rowsGroup.add(rG)
 
-      const midY = ry + 20
+      const midY = ry + 21
       const nameT = inkText(scene, 34, midY, detail.name, {
         size: 14,
         color: isExclusive ? InkText.cinnabar : '#1f1b16',
@@ -1090,52 +1554,54 @@ export function showEquipmentSelection(
         originY: 0.5
       })
       rowsGroup.add(nameT)
-      rowsGroup.add(
-        inkText(scene, Math.round(34 + nameT.width + 10), midY, RarityNames[equip.rarity as Rarity], {
-          size: 12,
-          color: rarityStyle.text,
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
-      )
 
-      if (type === 'artifact') {
-        const ownerTag = isExclusive
+      const rarX = Math.round(34 + nameT.width + 8)
+      const rarT = inkText(scene, rarX, midY, RarityNames[equip.rarity as Rarity], {
+        size: 12,
+        color: rarityStyle.text,
+        bold: true,
+        originX: 0,
+        originY: 0.5
+      })
+      rowsGroup.add(rarT)
+
+      // 归属/借调小签（区分闲置 / 专属 / 他将佩带一键互换）
+      let tagText = ''
+      let tagColor = '#484236'
+      let tagFill = 0xeee8da
+      if (isBorrowed) {
+        tagText = `${ownerName}佩带·${currentSlotInst ? '互换' : '借调'}`
+        tagColor = '#78520e'
+        tagFill = 0xf5ebd5
+      } else if (type === 'artifact') {
+        tagText = isExclusive
           ? '本命专属'
           : hasExclusiveConfig
             ? `${detail.exclusiveHero || '他将'}专属`
             : '通用古宝'
-        rowsGroup.add(
-          inkText(scene, 232, midY, ownerTag, {
-            size: 12,
-            color: isExclusive ? InkText.cinnabar : '#484236',
-            bold: true,
-            originX: 0,
-            originY: 0.5
-          })
-        )
+        tagColor = isExclusive ? InkText.cinnabar : '#484236'
+        tagFill = isExclusive ? 0xfbeee6 : 0xeee8da
       }
 
-      const bParts: string[] = []
-      if (detail.bonus) {
-        if (detail.bonus.attackPercent)
-          bParts.push(`攻+${Math.round(detail.bonus.attackPercent * 100)}%`)
-        if (detail.bonus.attackSpeedPercent)
-          bParts.push(`速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`)
-        if (detail.bonus.attackRangePercent)
-          bParts.push(`距+${Math.round(detail.bonus.attackRangePercent * 100)}%`)
-        if (detail.bonus.critRateBonus)
-          bParts.push(`暴+${Math.round(detail.bonus.critRateBonus * 100)}%`)
-        if (detail.bonus.critDamageBonus)
-          bParts.push(`伤+${Math.round(detail.bonus.critDamageBonus * 100)}%`)
-      } else if (detail.bonuses) {
-        if (detail.bonuses.attack) bParts.push(`攻+${detail.bonuses.attack}`)
-        if (detail.bonuses.attackSpeed) bParts.push(`速+${detail.bonuses.attackSpeed.toFixed(1)}`)
-        if (detail.bonuses.attackRange) bParts.push(`距+${detail.bonuses.attackRange}`)
+      if (tagText) {
+        const tagX = Math.round(rarX + rarT.width + 8)
+        const tagT = inkText(scene, tagX + 6, midY, tagText, {
+          size: 12,
+          color: tagColor,
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        const tagG = scene.add.graphics()
+        tagG.fillStyle(tagFill, 0.96)
+        tagG.fillRoundedRect(tagX, midY - 10, Math.round(tagT.width + 12), 20, 4)
+        rowsGroup.add([tagG, tagT])
       }
+
+      // 真实装备属性摘要（统一读取 weapon.bonuses 与 artifact.statAffixes）
+      const statSummary = formatEquipmentCompactStats(equipmentManager, equip, 2)
       rowsGroup.add(
-        inkText(scene, panelW - 30, midY, bParts.join(' · '), {
+        inkText(scene, panelW - 122, midY, statSummary || '基础器物', {
           size: 12,
           color: '#383228',
           bold: true,
@@ -1144,24 +1610,72 @@ export function showEquipmentSelection(
         })
       )
 
+      // 穿戴前期望秒伤净差值徽章（含 50% 局外上限真实结算）
+      const deltaLabel =
+        dpsDelta > 0 ? `秒伤 +${dpsDelta}` : dpsDelta < 0 ? `秒伤 ${dpsDelta}` : '秒伤 持平'
+      const deltaColor =
+        dpsDelta > 0 ? '#2c5929' : dpsDelta < 0 ? InkText.cinnabar : '#484236'
+      const deltaFill = dpsDelta > 0 ? 0xeaf2e4 : dpsDelta < 0 ? 0xfbeee6 : 0xeee8da
+      const dPillW = 84
+      const dPillX = panelW - 28 - dPillW
+      const dG = scene.add.graphics()
+      dG.fillStyle(deltaFill, 0.98)
+      dG.fillRoundedRect(dPillX, midY - 11, dPillW, 22, 4)
+      rowsGroup.add([
+        dG,
+        inkText(scene, dPillX + Math.round(dPillW / 2), midY, deltaLabel, {
+          size: 12,
+          color: deltaColor,
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+      ])
+
       const hit = scene.add
-        .zone(Math.round(panelW / 2), midY, panelW - 40, 40)
+        .zone(Math.round(panelW / 2), midY, panelW - 40, 42)
         .setInteractive({ useHandCursor: true })
       hit.on('pointerover', () => drawRow(true))
       hit.on('pointerout', () => drawRow(false))
       hit.on('pointerdown', () => {
-        equipmentManager.equipToHero(equip.instanceId, heroId, hero?.name)
-        if (hero) {
-          const heroEq = equipmentManager.getHeroEquipment(heroId)
-          hero.equipment = {
-            weapon: heroEq.weapon?.equipmentId || null,
-            artifact: heroEq.artifact?.equipmentId || null
+        const prevOwnerId = equip.equippedHeroId
+        const prevOwnerHero =
+          prevOwnerId && prevOwnerId !== heroId ? ctx.getHero(prevOwnerId) : undefined
+        const swappedOldInst = currentSlotInst && prevOwnerHero ? currentSlotInst : null
+        const swappedOldDetail = swappedOldInst
+          ? (equipmentManager.getEquipmentDetail(swappedOldInst.instanceId) as any)
+          : null
+
+        equipmentManager.equipToHero(equip.instanceId, heroId, hero.name)
+
+        // 若从他将借调且当前武将原有同槽装备，自动将原装备交予他将完成智能互换
+        if (prevOwnerHero && swappedOldInst) {
+          equipmentManager.equipToHero(swappedOldInst.instanceId, prevOwnerHero.id, prevOwnerHero.name)
+        }
+
+        const heroEq = equipmentManager.getHeroEquipment(heroId)
+        hero.equipment = {
+          weapon: heroEq.weapon?.equipmentId || null,
+          artifact: heroEq.artifact?.equipmentId || null
+        }
+        if (prevOwnerHero) {
+          const prevEq = equipmentManager.getHeroEquipment(prevOwnerHero.id)
+          prevOwnerHero.equipment = {
+            weapon: prevEq.weapon?.equipmentId || null,
+            artifact: prevEq.artifact?.equipmentId || null
           }
         }
+
         ctx.autoSave()
         closePopup()
         ctx.onHeroUpdated(heroId)
-        if (isExclusive) {
+        if (prevOwnerHero && swappedOldDetail) {
+          ctx.showMessage(
+            `已与【${prevOwnerHero.name}】互换：【${detail.name}】⇄【${swappedOldDetail.name}】`
+          )
+        } else if (prevOwnerHero) {
+          ctx.showMessage(`已从【${prevOwnerHero.name}】调配【${detail.name}】`)
+        } else if (isExclusive) {
           ctx.showMessage(`器灵认主！佩带本命神兵【${detail.name}】`)
         } else {
           ctx.showMessage(`已佩带【${detail.name}】`)
@@ -1171,7 +1685,7 @@ export function showEquipmentSelection(
     }
 
     if (totalPages > 1) {
-      const py = panelH - (showForgeExclusiveBtn ? 106 : 64)
+      const py = panelH - (showForgeExclusiveBtn ? 96 : 54)
       rowsGroup.add(
         createInkButton(scene, Math.round(panelW / 2 - 88), py, 68, 24, '◀ 上页', {
           fill: 0xf1ece0,
@@ -1213,8 +1727,8 @@ export function showEquipmentSelection(
   }
   renderRowsPage()
 
-  if (showForgeExclusiveBtn && hero) {
-    const forgeBtnY = panelH - 70
+  if (showForgeExclusiveBtn) {
+    const forgeBtnY = panelH - 56
     popup.add(
       createInkButton(
         scene,
@@ -1245,13 +1759,19 @@ export function showEquipmentSelection(
   }
 
   popup.add(
-    createInkButton(scene, Math.round(panelW / 2), panelH - 28, 100, 30, '关闭', {
-      fill: 0xf1ece0,
-      hoverFill: 0xfcf9f2,
-      textColor: '#1f1b16',
-      fontSize: 13,
-      stroke: InkColor.inkFaint,
-      onClick: closePopup
-    })
+    inkText(
+      scene,
+      Math.round(panelW / 2),
+      panelH - 22,
+      borrowedCount > 0
+        ? '点击闲置器物直接佩带 · 点击他将器物一键智能互换'
+        : '点击列表条目即可佩带 · 点弹窗外或按 ESC 退出',
+      {
+        size: 12,
+        color: InkText.faint,
+        originX: 0.5,
+        originY: 0.5
+      }
+    )
   )
 }

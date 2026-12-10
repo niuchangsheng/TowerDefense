@@ -44,14 +44,43 @@ import {
   EquipmentRouteParams,
   HeroDialogContext,
   SkillDetailFocus,
+  calcHeroExpectedDps,
+  simulateHeroStatsWithEquipment,
+  formatEquipmentCompactStats,
   showLevelDetailDialog,
   showStarDestinyDetailDialog,
   showStatBreakdownDialog,
   showSkillDetailDialog,
   showSkillSandboxDialog,
+  showAcquisitionGuideDialog,
   showEquipmentSelection,
-  showHeroGemSocketDialog
+  showHeroGemSocketDialog,
+  showGemSlotLockedPreviewDialog
 } from '@/ui/hero'
+
+/** 五行相生反应悬停释义（单行极简，悬停即看） */
+const REACTION_TOOLTIP_MAP: Record<string, { title: string; desc: string }> = {
+  碎冰: {
+    title: '金生水 · 寒芒碎冰',
+    desc: '顺护甲裂隙灌入寒水，无视防御破冰伤害 + 2.5s 绝对冰封'
+  },
+  滋养: {
+    title: '水生木 · 滋养蔓延',
+    desc: '将水湿升级为 2.0s 藤蔓硬控定身，并向周围扩散木毒'
+  },
+  燎原: {
+    title: '木生火 · 燎原焚尽',
+    desc: '引爆木毒造成最大生命百分比巨额爆发 + 范围火海挂灼烧'
+  },
+  熔岩: {
+    title: '火生土 · 熔岩焦土',
+    desc: '生成 4.0s 熔岩焦土，大幅削减韧性与刚毅，受暴必爆内震'
+  },
+  淬刃: {
+    title: '土生金 · 淬刃锋芒',
+    desc: '承接破韧破甲双重红利，迸射 3 道高暴剑气并结算流血真伤'
+  }
+}
 
 type HeroSubTab = 'loadout' | 'skills'
 
@@ -259,6 +288,10 @@ export default class HeroListScene extends Phaser.Scene {
   private rosterCardRefs: RosterCardRef[] = []
   private detailPanel: Phaser.GameObjects.Container | null = null
   private detailTweens: Phaser.Tweens.Tween[] = []
+  private hoverTooltipContainer: Phaser.GameObjects.Container | null = null
+  private hoverTooltipTimer: Phaser.Time.TimerEvent | null = null
+  private undoToastContainer: Phaser.GameObjects.Container | null = null
+  private undoToastTimer: Phaser.Time.TimerEvent | null = null
   private lastDisplayedStats: {
     heroId: string
     attack: number
@@ -292,6 +325,10 @@ export default class HeroListScene extends Phaser.Scene {
     this.rosterArrowGfx = null
     this.rosterWrapContainer = null
     this.detailTweens = []
+    this.hoverTooltipContainer = null
+    this.hoverTooltipTimer = null
+    this.undoToastContainer = null
+    this.undoToastTimer = null
     this.lastDisplayedStats = null
     void data?.subTab
   }
@@ -300,6 +337,267 @@ export default class HeroListScene extends Phaser.Scene {
     while (this.detailTweens.length > 0) {
       this.detailTweens.pop()?.stop()
     }
+  }
+
+  private hideHoverTooltip(): void {
+    if (this.hoverTooltipTimer) {
+      this.hoverTooltipTimer.remove(false)
+      this.hoverTooltipTimer = null
+    }
+    if (this.hoverTooltipContainer) {
+      this.hoverTooltipContainer.destroy()
+      this.hoverTooltipContainer = null
+    }
+  }
+
+  private scheduleHoverTooltip(
+    anchorX: number,
+    anchorY: number,
+    title: string,
+    lines: string[],
+    accent: number = InkColor.cinnabar
+  ): void {
+    this.hideHoverTooltip()
+    this.hoverTooltipTimer = this.time.delayedCall(110, () => {
+      this.hoverTooltipTimer = null
+      if (!this.scene.isActive() || hasActiveInkModal()) return
+      this.renderHoverTooltipCard(anchorX, anchorY, title, lines, accent)
+    })
+  }
+
+  private renderHoverTooltipCard(
+    anchorX: number,
+    anchorY: number,
+    title: string,
+    lines: string[],
+    accent: number
+  ): void {
+    this.hideHoverTooltip()
+    const maxW = 336
+    const padX = 12
+    const padY = 9
+    const titleT = inkText(this, padX, padY, title, {
+      size: 13,
+      color: '#1f1b16',
+      bold: true,
+      originX: 0,
+      originY: 0
+    })
+    const bodyT = inkText(this, padX, padY + 21, lines.join('\n'), {
+      size: 12,
+      color: '#383228',
+      bold: true,
+      wrapWidth: maxW - padX * 2,
+      lineSpacing: 4,
+      originX: 0,
+      originY: 0
+    })
+    const boxW = Math.max(Math.round(titleT.width), Math.round(bodyT.width)) + padX * 2
+    const boxH = Math.round(padY * 2 + 21 + bodyT.height)
+
+    const camW = this.cameras.main.width
+    const camH = this.cameras.main.height
+    const bx = Math.max(16, Math.min(camW - boxW - 16, Math.round(anchorX - boxW / 2)))
+    const aboveY = Math.round(anchorY - boxH - 12)
+    const by = aboveY >= 16 ? aboveY : Math.min(camH - boxH - 16, Math.round(anchorY + 18))
+
+    const tip = this.add.container(bx, by).setDepth(58)
+    const g = this.add.graphics()
+    g.fillStyle(InkColor.inkStrong, 0.14)
+    g.fillRoundedRect(2, 3, boxW, boxH, 6)
+    g.fillStyle(0xfdfaf3, 0.98)
+    g.fillRoundedRect(0, 0, boxW, boxH, 6)
+    g.lineStyle(1.2, accent, 0.78)
+    g.strokeRoundedRect(0, 0, boxW, boxH, 6)
+    g.fillStyle(accent, 0.92)
+    g.fillRoundedRect(0, 0, boxW, 3, { tl: 6, tr: 6, bl: 0, br: 0 })
+    tip.add([g, titleT, bodyT])
+    this.hoverTooltipContainer = tip
+  }
+
+  /**
+   * 塔防射程同心圆水墨标尺浮签（对比 160px 相生阵脉半径与五虎最远射程 260px）
+   */
+  private scheduleRangeScaleTooltip(
+    anchorX: number,
+    anchorY: number,
+    hero: Hero,
+    currentRange: number
+  ): void {
+    this.hideHoverTooltip()
+    this.hoverTooltipTimer = this.time.delayedCall(110, () => {
+      this.hoverTooltipTimer = null
+      if (!this.scene.isActive() || hasActiveInkModal()) return
+      const pal = WUXING_PALETTE[hero.wuXing]
+      const boxW = 264
+      const boxH = 128
+      const camW = this.cameras.main.width
+      const bx = Math.max(16, Math.min(camW - boxW - 16, Math.round(anchorX - boxW / 2)))
+      const by = Math.round(anchorY + 26)
+
+      const tip = this.add.container(bx, by).setDepth(58)
+      const g = this.add.graphics()
+      g.fillStyle(InkColor.inkStrong, 0.15)
+      g.fillRoundedRect(2, 3, boxW, boxH, 6)
+      g.fillStyle(0xfdfaf3, 0.98)
+      g.fillRoundedRect(0, 0, boxW, boxH, 6)
+      g.lineStyle(1.2, pal.border, 0.78)
+      g.strokeRoundedRect(0, 0, boxW, boxH, 6)
+      g.fillStyle(pal.color, 0.92)
+      g.fillRoundedRect(0, 0, boxW, 3, { tl: 6, tr: 6, bl: 0, br: 0 })
+
+      // 左侧微型同心圆标尺（中心 cx=60, cy=72，最大半径 46px 对应 260px）
+      const cx = 60
+      const cy = 72
+      const maxPx = 260
+      const scaleR = (px: number) => Math.max(10, Math.round((Math.min(px, maxPx) / maxPx) * 44))
+      const maxR = scaleR(260)
+      const leyR = scaleR(160)
+      const heroR = scaleR(currentRange)
+
+      g.lineStyle(1, InkColor.inkFaint, 0.28)
+      g.strokeCircle(cx, cy, maxR)
+
+      g.fillStyle(pal.fill, 0.45)
+      g.fillCircle(cx, cy, heroR)
+      g.lineStyle(1.8, pal.color, 0.92)
+      g.strokeCircle(cx, cy, heroR)
+
+      // 160px 相生阵脉半径虚线环（16 段弧）
+      g.lineStyle(1.3, 0xa0782f, 0.9)
+      for (let i = 0; i < 16; i += 2) {
+        const a1 = (i / 16) * Math.PI * 2
+        const a2 = ((i + 1) / 16) * Math.PI * 2
+        g.beginPath()
+        g.arc(cx, cy, leyR, a1, a2, false)
+        g.strokePath()
+      }
+
+      g.fillStyle(InkColor.inkStrong, 0.92)
+      g.fillCircle(cx, cy, 3)
+
+      const tierDesc =
+        currentRange >= 200
+          ? '远程狙击 · 覆盖多道兵线'
+          : currentRange >= 145
+            ? '中程控线 · 易连相生阵脉'
+            : '近程强攻 · 宜贴道口落位'
+      const cmpLey =
+        currentRange >= 160
+          ? `大于阵脉半径 (+${currentRange - 160}px)`
+          : `略窄于阵脉 (${currentRange - 160}px)`
+
+      tip.add([
+        g,
+        inkText(this, 14, 14, `${hero.name} · 射程标尺`, {
+          size: 13,
+          color: '#1f1b16',
+          bold: true,
+          originX: 0,
+          originY: 0
+        }),
+        inkText(this, 118, 40, `● 当前射程 ${currentRange}px`, {
+          size: 12,
+          color: pal.hex,
+          bold: true,
+          originX: 0,
+          originY: 0
+        }),
+        inkText(this, 118, 60, '◌ 阵脉半径 160px', {
+          size: 12,
+          color: '#78520e',
+          bold: true,
+          originX: 0,
+          originY: 0
+        }),
+        inkText(this, 118, 80, cmpLey, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0
+        }),
+        inkText(this, 118, 100, tierDesc, {
+          size: 12,
+          color: '#383228',
+          bold: true,
+          originX: 0,
+          originY: 0
+        })
+      ])
+      this.hoverTooltipContainer = tip
+    })
+  }
+
+  private clearUndoToast(): void {
+    if (this.undoToastTimer) {
+      this.undoToastTimer.remove(false)
+      this.undoToastTimer = null
+    }
+    if (this.undoToastContainer) {
+      this.undoToastContainer.destroy()
+      this.undoToastContainer = null
+    }
+  }
+
+  /**
+   * 卸装/卸石后 3.4 秒轻撤销水墨条（防止点击右上角 × 手滑误触）
+   */
+  private showUndoableToast(message: string, onUndo: () => void): void {
+    this.clearUndoToast()
+    const camW = this.cameras.main.width
+    const camH = this.cameras.main.height
+    const msgTxt = inkText(this, 16, 0, message, {
+      size: 13,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const btnW = 62
+    const btnH = 24
+    const totalW = Math.round(16 + msgTxt.width + 16 + btnW + 12)
+    const barH = 38
+
+    const c = this.add.container(Math.round((camW - totalW) / 2), camH - 42).setDepth(64)
+    const bg = this.add.graphics()
+    bg.fillStyle(0x231d16, 0.94)
+    bg.fillRoundedRect(0, -barH / 2, totalW, barH, 6)
+    bg.lineStyle(1.1, 0xd4af37, 0.72)
+    bg.strokeRoundedRect(0, -barH / 2, totalW, barH, 6)
+
+    const btnX = totalW - 12 - btnW
+    const uG = this.add.graphics()
+    const drawBtn = (hovered: boolean) => {
+      uG.clear()
+      uG.fillStyle(hovered ? 0xb53a32 : InkColor.cinnabar, 0.98)
+      uG.fillRoundedRect(btnX, -btnH / 2, btnW, btnH, 4)
+    }
+    drawBtn(false)
+    const uTxt = inkText(this, btnX + Math.round(btnW / 2), 0, '撤销', {
+      size: 12,
+      color: '#fbf7ee',
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    const uHit = this.add
+      .zone(btnX + Math.round(btnW / 2), 0, btnW + 6, barH)
+      .setInteractive({ useHandCursor: true })
+    uHit.on('pointerover', () => drawBtn(true))
+    uHit.on('pointerout', () => drawBtn(false))
+    uHit.on('pointerdown', () => {
+      SoundFX.stamp(0.24)
+      this.clearUndoToast()
+      onUndo()
+    })
+
+    c.add([bg, msgTxt, uG, uTxt, uHit])
+    this.undoToastContainer = c
+
+    this.undoToastTimer = this.time.delayedCall(3400, () => {
+      this.clearUndoToast()
+    })
   }
 
   create(): void {
@@ -360,6 +658,8 @@ export default class HeroListScene extends Phaser.Scene {
       this.input?.keyboard?.off('keydown-RIGHT', onRight)
       digitHandlers.forEach(({ evt, fn }) => this.input?.keyboard?.off(evt, fn))
       this.clearDetailTweens()
+      this.hideHoverTooltip()
+      this.clearUndoToast()
       this.shanshuiBg?.destroy()
       this.shanshuiBg = null
     })
@@ -625,7 +925,8 @@ export default class HeroListScene extends Phaser.Scene {
       },
       autoSave: () => this.autoSave(),
       showMessage: (msg: string) => this.showMessage(msg),
-      navigateToEquipment: (params: EquipmentRouteParams) => this.navigateToEquipment(params)
+      navigateToEquipment: (params: EquipmentRouteParams) => this.navigateToEquipment(params),
+      selectHero: (heroId: string) => this.selectHero(heroId)
     }
   }
 
@@ -1019,6 +1320,10 @@ export default class HeroListScene extends Phaser.Scene {
     const hero = this.heroes.get(heroId)
     if (!hero || !this.detailPanel) return
     this.clearDetailTweens()
+    this.hideHoverTooltip()
+    if (animateEntrance) {
+      this.clearUndoToast()
+    }
 
     const panel = this.detailPanel
     panel.removeAll(true)
@@ -1275,7 +1580,7 @@ export default class HeroListScene extends Phaser.Scene {
       const rightPillX = 406
       const centerR = 14
 
-      // 绘制连续单向相生流箭（上家 ──反应──▶ 本将 ──反应──▶ 下家）
+      // 绘制连续单向相生流箭（上家 ──反应──▶ 本将 ──反应──▶ 下家），悬停反应印浮现单行释义
       const flowG = this.add.graphics()
       const drawFlowArrow = (x1: number, x2: number, reaction: string, accent: number) => {
         flowG.lineStyle(1.3, accent, 0.72)
@@ -1284,20 +1589,40 @@ export default class HeroListScene extends Phaser.Scene {
         flowG.fillTriangle(x2, flowY, x2 - 7, flowY - 3.5, x2 - 7, flowY + 3.5)
 
         const midX = Math.round((x1 + x2 - 4) / 2)
-        const tagW = 38
-        flowG.fillStyle(0xf8f4ea, 0.98)
-        flowG.fillRoundedRect(midX - tagW / 2, flowY - 10, tagW, 20, 10)
-        flowG.lineStyle(0.9, accent, 0.55)
-        flowG.strokeRoundedRect(midX - tagW / 2, flowY - 10, tagW, 20, 10)
-        panel.add(
-          inkText(this, midX, flowY, reaction, {
-            size: 12,
-            color: '#484236',
-            bold: true,
-            originX: 0.5,
-            originY: 0.5
-          })
-        )
+        const tagW = 40
+        const pillG = this.add.graphics()
+        const drawPill = (hovered: boolean) => {
+          pillG.clear()
+          pillG.fillStyle(hovered ? 0xfbeee6 : 0xf8f4ea, 0.98)
+          pillG.fillRoundedRect(midX - tagW / 2, flowY - 10, tagW, 20, 10)
+          pillG.lineStyle(hovered ? 1.3 : 0.9, hovered ? InkColor.cinnabar : accent, hovered ? 0.92 : 0.58)
+          pillG.strokeRoundedRect(midX - tagW / 2, flowY - 10, tagW, 20, 10)
+        }
+        drawPill(false)
+        const rTxt = inkText(this, midX, flowY, reaction, {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const rHit = this.add
+          .zone(midX, flowY, tagW + 8, 26)
+          .setInteractive({ useHandCursor: true })
+        rHit.on('pointerover', () => {
+          drawPill(true)
+          rTxt.setColor(InkText.cinnabar)
+          const meta = REACTION_TOOLTIP_MAP[reaction]
+          if (meta) {
+            this.scheduleHoverTooltip(midX, flowY - 12, meta.title, [meta.desc], accent)
+          }
+        })
+        rHit.on('pointerout', () => {
+          drawPill(false)
+          rTxt.setColor('#484236')
+          this.hideHoverTooltip()
+        })
+        panel.add([pillG, rTxt, rHit])
       }
 
       panel.add(flowG)
@@ -1621,10 +1946,8 @@ export default class HeroListScene extends Phaser.Scene {
     bg.lineBetween(padX, 292, pw - padX, 292)
     scroll.add(bg)
 
-    // ===== Band 1：实战属性（期望秒伤 + 王牌属性提亮 + 变动增幅飘字） =====
-    const expectedDps = Math.round(
-      stats.attack * stats.attackSpeed * (1 + stats.critRate * stats.critDamage)
-    )
+    // ===== Band 1：实战属性（期望秒伤浮签 + 射程同心圆标尺 + 王牌属性提亮 + 变动增幅飘字） =====
+    const expectedDps = calcHeroExpectedDps(stats)
     const band1Title = inkText(this, padX, 24, '实战属性', {
       size: 14,
       color: '#1f1b16',
@@ -1633,17 +1956,43 @@ export default class HeroListScene extends Phaser.Scene {
       originY: 0.5
     })
     scroll.add(band1Title)
-    scroll.add(
-      inkText(this, Math.round(padX + band1Title.width + 10), 24, `·  期望秒伤 ${expectedDps}`, {
-        size: 12,
-        color: '#484236',
-        bold: true,
-        originX: 0,
-        originY: 0.5
-      })
-    )
+    const dpsX = Math.round(padX + band1Title.width + 10)
+    const dpsTxt = inkText(this, dpsX, 24, `·  期望秒伤 ${expectedDps}`, {
+      size: 12,
+      color: '#484236',
+      bold: true,
+      originX: 0,
+      originY: 0.5
+    })
+    const dpsHit = this.add
+      .zone(Math.round(dpsX + dpsTxt.width / 2), 24, Math.round(dpsTxt.width + 12), 24)
+      .setInteractive({ useHandCursor: true })
+    dpsHit.on('pointerover', () => {
+      dpsTxt.setColor('#78520e')
+      this.scheduleHoverTooltip(
+        px + Math.round(dpsX + dpsTxt.width / 2),
+        py + 24,
+        `期望秒伤 ${expectedDps}`,
+        [
+          '公式：攻击 × 攻速 × (1 + 暴率 × 暴伤)',
+          '局外攻击/攻速总增益封顶 ≤ +50%，战局核心靠局内相生连携'
+        ],
+        0xa0782f
+      )
+    })
+    dpsHit.on('pointerout', () => {
+      dpsTxt.setColor('#484236')
+      this.hideHoverTooltip()
+    })
+    dpsHit.on('pointerdown', () => {
+      SoundFX.bowSnap(0.18)
+      this.hideHoverTooltip()
+      this.showStatBreakdownDialog(hero)
+    })
+    scroll.add([dpsTxt, dpsHit])
     scroll.add(
       this.createTextLink(pw - padX, 24, '属性构成 ▸', '#78520e', () => {
+        this.hideHoverTooltip()
         this.showStatBreakdownDialog(hero)
       })
     )
@@ -1779,6 +2128,33 @@ export default class HeroListScene extends Phaser.Scene {
         })
       )
 
+      // 五维属性卡全列均可悬停高亮并直点进入对应维度的【属性构成】体检；射程列额外保留 160px 阵脉同心圆浮签
+      const colHoverG = this.add.graphics()
+      scroll.add(colHoverG)
+      const colHit = this.add
+        .rectangle(cxS, 74, colW - 10, 60, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true })
+      colHit.on('pointerover', () => {
+        colHoverG.clear()
+        colHoverG.lineStyle(1.2, pal.border, 0.72)
+        colHoverG.strokeRoundedRect(sx + 6, 44, colW - 12, 60, 6)
+        if (sc.key === 'attackRange') {
+          this.scheduleRangeScaleTooltip(px + cxS, py + 84, hero, stats.attackRange)
+        }
+      })
+      colHit.on('pointerout', () => {
+        colHoverG.clear()
+        if (sc.key === 'attackRange') {
+          this.hideHoverTooltip()
+        }
+      })
+      colHit.on('pointerdown', () => {
+        SoundFX.bowSnap(0.18)
+        this.hideHoverTooltip()
+        this.showStatBreakdownDialog(hero, idx)
+      })
+      scroll.add(colHit)
+
       // 装备/升星/冲穴后属性值变动即时飘字反馈（置于列顶留白带，不遮挡属性名）
       if (sc.deltaText) {
         const deltaTxt = inkText(this, cxS, 46, sc.deltaText, {
@@ -1812,12 +2188,31 @@ export default class HeroListScene extends Phaser.Scene {
         originY: 0.5
       })
     )
-    if (this.canAutoEquipHero(hero)) {
-      scroll.add(
-        this.createTextLink(pw - padX - 88, 136, '一键配优', '#2c5929', () => {
-          this.autoEquipBestForHero(hero)
+    const autoPlan = this.previewAutoEquipPlan(hero)
+    if (autoPlan.items.length > 0) {
+      const autoLinkX = pw - padX - 88
+      const autoLink = this.createTextLink(autoLinkX, 136, '一键配优', '#2c5929', () => {
+        this.hideHoverTooltip()
+        this.autoEquipBestForHero(hero)
+      })
+      const autoHitZone = autoLink.list[1] as Phaser.GameObjects.Zone | undefined
+      if (autoHitZone) {
+        autoHitZone.on('pointerover', () => {
+          const dpsLine =
+            autoPlan.dpsDelta > 0
+              ? `预计期望秒伤 +${autoPlan.dpsDelta}（${autoPlan.beforeDps} → ${autoPlan.afterDps}）`
+              : `预计期望秒伤 ${autoPlan.afterDps}`
+          this.scheduleHoverTooltip(
+            px + autoLinkX - 24,
+            py + 136,
+            `一键配优 · 将佩带 ${autoPlan.items.length} 项`,
+            [`器物：${autoPlan.items.join('、')}`, dpsLine],
+            0x2c5929
+          )
         })
-      )
+        autoHitZone.on('pointerout', () => this.hideHoverTooltip())
+      }
+      scroll.add(autoLink)
     }
     scroll.add(
       this.createTextLink(pw - padX, 136, '神兵工坊 ▸', '#78520e', () => {
@@ -2029,10 +2424,25 @@ export default class HeroListScene extends Phaser.Scene {
             : shortSet.activeRaw
       : '释放本命五行战法'
     const previewTierObj = tiers.find((t) => t.tier === previewTier) || tiers[0]
-    const activeMeta =
-      previewTier === currentStage
-        ? `CD ${cdSec}s`
-        : `CD ${cdSec}s · 预览${previewTierObj.label}`
+    let activeMeta = `CD ${cdSec}s`
+    let activeMetaColor = '#484236'
+    if (previewTier > currentStage) {
+      activeMetaColor = InkText.cinnabar
+      if (previewTier === 2) {
+        activeMeta = '缺：佩带本命神兵'
+      } else if (previewTier === 3) {
+        activeMeta = !isExclusiveEquipped
+          ? '缺：神兵 + 2★同源石'
+          : hero.star < 2
+            ? '缺：升至 2★ 嵌同源石'
+            : '缺：镶嵌同源/相生灵石'
+      } else {
+        activeMeta = '缺：5★ + 双 Lv.5 灵石'
+      }
+    } else if (previewTier < currentStage) {
+      activeMeta = `CD ${cdSec}s · 预览${previewTierObj.label}`
+      activeMetaColor = '#78520e'
+    }
     const passiveSummary = shortSet?.passive || '常驻五行战斗增益'
     const traitSummary = shortSet?.trait3 || '3★觉醒专属联动特质'
     const traitName = (cfg?.star3TraitName || '本命特质').replace(/[【】]/g, '')
@@ -2047,6 +2457,7 @@ export default class HeroListScene extends Phaser.Scene {
       titleColor: InkText.cinnabar,
       name: activeSkill?.name || '主动战法',
       meta: activeMeta,
+      metaColor: activeMetaColor,
       summary: activeSummary,
       dimmed: previewTier > currentStage,
       onClick: () => this.showSkillDetailDialog(hero, previewTierObj.focus)
@@ -2082,22 +2493,95 @@ export default class HeroListScene extends Phaser.Scene {
     })
   }
 
-  private canAutoEquipHero(hero: Hero): boolean {
-    if (!hero.isUnlocked) return false
+  private previewAutoEquipPlan(hero: Hero): {
+    items: string[]
+    beforeDps: number
+    afterDps: number
+    dpsDelta: number
+  } {
     const heroEquip = this.equipmentManager.getHeroEquipment(hero.id)
-    const unequipped = this.equipmentManager.getUnequippedEquipment()
-    if (!heroEquip.weapon && unequipped.some((e) => e.type === 'weapon')) return true
-    if (!heroEquip.artifact && unequipped.some((e) => e.type === 'artifact')) return true
-    if (heroEquip.artifact) {
-      const evo = this.equipmentManager.getArtifactEvolutionStage(heroEquip.artifact.instanceId, hero.star)
-      const detail = this.equipmentManager.getEquipmentDetail(heroEquip.artifact.instanceId) as any
+    const beforeStats = simulateHeroStatsWithEquipment(
+      this.equipmentManager,
+      hero,
+      heroEquip.weapon,
+      heroEquip.artifact
+    )
+    if (!hero.isUnlocked) {
+      return { items: [], beforeDps: beforeStats.expectedDps, afterDps: beforeStats.expectedDps, dpsDelta: 0 }
+    }
+
+    const rarityRank: Record<string, number> = {
+      mythic: 5,
+      legendary: 4,
+      epic: 3,
+      rare: 2,
+      common: 1
+    }
+    const items: string[] = []
+    let simWeapon = heroEquip.weapon
+    let simArtifact = heroEquip.artifact
+
+    if (!simWeapon) {
+      const bestWeapon = this.equipmentManager
+        .getUnequippedEquipment()
+        .filter((e) => e.type === 'weapon')
+        .sort((a, b) => (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0))[0]
+      if (bestWeapon) {
+        simWeapon = bestWeapon
+        const detail = this.equipmentManager.getEquipmentDetail(bestWeapon.instanceId) as any
+        items.push(detail?.name || '制式兵械')
+      }
+    }
+
+    if (!simArtifact) {
+      const bestArt = this.equipmentManager
+        .getUnequippedEquipment()
+        .filter((e) => e.type === 'artifact')
+        .sort((a, b) => {
+          const exA = this.equipmentManager.isExclusiveForHero(a.instanceId, hero.id, hero.name) ? 1 : 0
+          const exB = this.equipmentManager.isExclusiveForHero(b.instanceId, hero.id, hero.name) ? 1 : 0
+          if (exB !== exA) return exB - exA
+          return (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0)
+        })[0]
+      if (bestArt) {
+        simArtifact = bestArt
+        const detail = this.equipmentManager.getEquipmentDetail(bestArt.instanceId) as any
+        items.push(detail?.name || '本命神兵')
+      }
+    }
+
+    if (simArtifact) {
+      const evo = this.equipmentManager.getArtifactEvolutionStage(simArtifact.instanceId, hero.star)
+      const detail = this.equipmentManager.getEquipmentDetail(simArtifact.instanceId) as any
       const reqWx = (detail?.gemSocket?.requiredWuXing || hero.wuXing) as WuXing
       const genWx = WuXingGeneratedBy[reqWx]
-      const gems = this.equipmentManager.getOwnedGems()
-      if (hero.star >= 2 && !evo?.sameGem && gems.some((g) => g.wuXing === reqWx)) return true
-      if (hero.star >= 4 && !evo?.generatingGem && gems.some((g) => g.wuXing === genWx)) return true
+      const ownedGems = this.equipmentManager.getOwnedGems()
+      if (hero.star >= 2 && !evo?.sameGem) {
+        const bestSame = ownedGems
+          .filter((g) => g.wuXing === reqWx)
+          .sort((a, b) => b.level - a.level)[0]
+        if (bestSame) items.push(`Lv.${bestSame.level}${WUXING_PALETTE[reqWx].char}石`)
+      }
+      if (hero.star >= 4 && !evo?.generatingGem) {
+        const bestGen = ownedGems
+          .filter((g) => g.wuXing === genWx)
+          .sort((a, b) => b.level - a.level)[0]
+        if (bestGen) items.push(`Lv.${bestGen.level}${WUXING_PALETTE[genWx].char}石`)
+      }
     }
-    return false
+
+    const afterStats = simulateHeroStatsWithEquipment(
+      this.equipmentManager,
+      hero,
+      simWeapon,
+      simArtifact
+    )
+    return {
+      items,
+      beforeDps: beforeStats.expectedDps,
+      afterDps: afterStats.expectedDps,
+      dpsDelta: afterStats.expectedDps - beforeStats.expectedDps
+    }
   }
 
   private autoEquipBestForHero(hero: Hero): void {
@@ -2243,6 +2727,18 @@ export default class HeroListScene extends Phaser.Scene {
     cardHit.on('pointerout', () => draw(false))
     cardHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.2)
+      this.hideHoverTooltip()
+      if (!hero.isUnlocked) {
+        if (type === 'artifact') {
+          showAcquisitionGuideDialog(this.getDialogContext(), 'artifact', hero)
+        } else {
+          const cond = getHeroUnlockCondition(hero.id)
+          this.showMessage(
+            cond ? `【${hero.name}】${cond.unlockDesc}，解封后可佩带兵械` : `【${hero.name}】尚未解封，暂不可佩带`
+          )
+        }
+        return
+      }
       showEquipmentSelection(this.getDialogContext(), type, hero.id)
     })
     scroll.add(cardHit)
@@ -2296,50 +2792,65 @@ export default class HeroListScene extends Phaser.Scene {
         })
       )
 
-      // 极简一行副信息
-      let shortSub = isExclusive ? '器灵已醒' : '点按更换'
-      if (type === 'weapon' && detail?.bonus) {
-        if (detail.bonus.attackPercent) shortSub = `攻+${Math.round(detail.bonus.attackPercent * 100)}%`
-        else if (detail.bonus.attackSpeedPercent) shortSub = `速+${Math.round(detail.bonus.attackSpeedPercent * 100)}%`
-        else if (detail.bonus.critRateBonus) shortSub = `暴率+${Math.round(detail.bonus.critRateBonus * 100)}%`
-      }
+      // 真实词条摘要（兵器展示攻/速/距真实数值，专属神兵突出器灵已醒）
+      const compactStats = formatEquipmentCompactStats(this.equipmentManager, equipment, 2)
+      const shortSub = isExclusive ? '器灵已醒' : compactStats || '点按更换'
       scroll.add(
         inkText(this, cx, y + 99, shortSub, {
           size: 12,
-          color: '#484236',
+          color: type === 'weapon' && compactStats ? '#2c5929' : '#484236',
           bold: true,
           originX: 0.5,
           originY: 0.5
         })
       )
 
-      // 右上角极简卸下钮（×）
-      const ux = x + w - 12
-      const uy = y + 13
-      const uTxt = inkText(this, ux, uy, '×', {
-        size: 14,
-        color: '#484236',
-        bold: true,
-        originX: 0.5,
-        originY: 0.5
-      })
-      const uHit = this.add.zone(ux, uy, 22, 22).setInteractive({ useHandCursor: true })
-      uHit.on('pointerover', () => uTxt.setColor(InkText.cinnabar))
-      uHit.on('pointerout', () => uTxt.setColor('#484236'))
-      uHit.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
-        ev?.stopPropagation?.()
-        SoundFX.bowSnap(0.18)
-        this.unequipEquipment(equipment.instanceId, hero.id)
-      })
-      scroll.add([uTxt, uHit])
+      // 右上角防误触卸下钮（×，悬停显朱砂圆底与卡片热区清晰隔离）
+      if (hero.isUnlocked) {
+        const ux = x + w - 13
+        const uy = y + 13
+        const uBg = this.add.graphics()
+        const drawUBg = (hovered: boolean) => {
+          uBg.clear()
+          if (hovered) {
+            uBg.fillStyle(0xfbeee6, 0.98)
+            uBg.fillCircle(ux, uy, 9.5)
+            uBg.lineStyle(1, InkColor.cinnabar, 0.85)
+            uBg.strokeCircle(ux, uy, 9.5)
+          }
+        }
+        const uTxt = inkText(this, ux, uy, '×', {
+          size: 14,
+          color: '#484236',
+          bold: true,
+          originX: 0.5,
+          originY: 0.5
+        })
+        const uHit = this.add.zone(ux, uy, 22, 22).setInteractive({ useHandCursor: true })
+        uHit.on('pointerover', () => {
+          drawUBg(true)
+          uTxt.setColor(InkText.cinnabar)
+        })
+        uHit.on('pointerout', () => {
+          drawUBg(false)
+          uTxt.setColor('#484236')
+        })
+        uHit.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
+          ev?.stopPropagation?.()
+          SoundFX.bowSnap(0.18)
+          this.unequipEquipment(equipment.instanceId, hero.id)
+        })
+        scroll.add([uBg, uTxt, uHit])
+      }
     } else {
-      const idleCount = this.equipmentManager
-        .getUnequippedEquipment()
-        .filter((e) => e.type === type).length
+      const idleCount = hero.isUnlocked
+        ? this.equipmentManager.getUnequippedEquipment().filter((e) => e.type === type).length
+        : 0
 
       scroll.add(
-        inkText(this, cx, y + 42, '＋', {
-          size: 24,
+        inkText(this, cx, y + 42, hero.isUnlocked ? '＋' : '封', {
+          size: hero.isUnlocked ? 24 : 18,
+          variant: hero.isUnlocked ? 'body' : 'calligraphy',
           color: idleCount > 0 ? InkText.cinnabar : '#484236',
           bold: true,
           originX: 0.5,
@@ -2356,13 +2867,19 @@ export default class HeroListScene extends Phaser.Scene {
         })
       )
       scroll.add(
-        inkText(this, cx, y + 94, idleCount > 0 ? '可佩带' : '未佩带', {
-          size: 12,
-          color: idleCount > 0 ? InkText.cinnabar : '#484236',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
+        inkText(
+          this,
+          cx,
+          y + 94,
+          !hero.isUnlocked ? (type === 'artifact' ? '点看图鉴' : '解封后可佩') : idleCount > 0 ? '可佩带' : '未佩带',
+          {
+            size: 12,
+            color: idleCount > 0 ? InkText.cinnabar : '#484236',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          }
+        )
       )
 
       if (idleCount > 0) {
@@ -2421,11 +2938,26 @@ export default class HeroListScene extends Phaser.Scene {
     cardHit.on('pointerout', () => draw(false))
     cardHit.on('pointerdown', () => {
       SoundFX.bowSnap(0.2)
+      this.hideHoverTooltip()
+      if (!hero.isUnlocked) {
+        const cond = getHeroUnlockCondition(hero.id)
+        this.showMessage(
+          cond ? `【${hero.name}】${cond.unlockDesc}，解封后可镶嵌灵石` : `【${hero.name}】尚未解封，暂不可镶嵌`
+        )
+        return
+      }
       if (!isStarUnlocked) {
-        this.showStarDestinyDetailDialog(hero)
+        showGemSlotLockedPreviewDialog(
+          this.getDialogContext(),
+          hero,
+          slotType,
+          requiredStar,
+          slotWuXing
+        )
         return
       }
       if (!artifact) {
+        this.showMessage(`请先为【${hero.name}】佩带本命神兵，再镶嵌灵石`)
         showEquipmentSelection(this.getDialogContext(), 'artifact', hero.id)
         return
       }
@@ -2507,10 +3039,20 @@ export default class HeroListScene extends Phaser.Scene {
         })
       )
 
-      // 右上角轻巧卸石钮（×）
-      if (artifact) {
-        const ux = x + w - 12
+      // 右上角防误触卸石钮（×，悬停显朱砂圆底 + 3 秒轻撤销）
+      if (artifact && hero.isUnlocked) {
+        const ux = x + w - 13
         const uy = y + 13
+        const uBg = this.add.graphics()
+        const drawUBg = (hovered: boolean) => {
+          uBg.clear()
+          if (hovered) {
+            uBg.fillStyle(0xfbeee6, 0.98)
+            uBg.fillCircle(ux, uy, 9.5)
+            uBg.lineStyle(1, InkColor.cinnabar, 0.85)
+            uBg.strokeCircle(ux, uy, 9.5)
+          }
+        }
         const uTxt = inkText(this, ux, uy, '×', {
           size: 14,
           color: '#484236',
@@ -2519,29 +3061,51 @@ export default class HeroListScene extends Phaser.Scene {
           originY: 0.5
         })
         const uHit = this.add.zone(ux, uy, 22, 22).setInteractive({ useHandCursor: true })
-        uHit.on('pointerover', () => uTxt.setColor(InkText.cinnabar))
-        uHit.on('pointerout', () => uTxt.setColor('#484236'))
+        uHit.on('pointerover', () => {
+          drawUBg(true)
+          uTxt.setColor(InkText.cinnabar)
+        })
+        uHit.on('pointerout', () => {
+          drawUBg(false)
+          uTxt.setColor('#484236')
+        })
         uHit.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev?: Phaser.Types.Input.EventData) => {
           ev?.stopPropagation?.()
           SoundFX.bowSnap(0.18)
+          const removedGemId = socketedGem.id
+          const removedGemLabel = `Lv.${socketedGem.level} ${pal.char}石`
           const ok = this.equipmentManager.unsocketGemSlotFromArtifact(artifact.instanceId, slotType)
           if (ok) {
             this.autoSave()
             this.renderRoster()
             this.updateCardSelection()
-            this.updateDetailPanel(hero.id)
-            this.showMessage('已卸下灵石')
+            this.updateDetailPanel(hero.id, false)
+            this.showUndoableToast(`已卸下【${removedGemLabel}】`, () => {
+              const restored = this.equipmentManager.socketGemToArtifact(
+                artifact.instanceId,
+                removedGemId,
+                slotType,
+                hero.star
+              )
+              if (restored) {
+                this.autoSave()
+                this.renderRoster()
+                this.updateCardSelection()
+                this.updateDetailPanel(hero.id, false)
+                this.showMessage(`已恢复镶嵌【${removedGemLabel}】`)
+              }
+            })
           }
         })
-        scroll.add([uTxt, uHit])
+        scroll.add([uBg, uTxt, uHit])
       }
       return
     }
 
     // 已解锁但未嵌石
-    const availGems = this.equipmentManager
-      .getOwnedGems()
-      .filter((g) => g.wuXing === slotWuXing).length
+    const availGems = hero.isUnlocked
+      ? this.equipmentManager.getOwnedGems().filter((g) => g.wuXing === slotWuXing).length
+      : 0
     scroll.add(
       inkText(this, cx, y + 41, '＋', {
         size: 24,
@@ -2594,6 +3158,7 @@ export default class HeroListScene extends Phaser.Scene {
       titleColor: string
       name: string
       meta: string
+      metaColor?: string
       summary: string
       dimmed?: boolean
       onClick: () => void
@@ -2639,7 +3204,7 @@ export default class HeroListScene extends Phaser.Scene {
       }),
       inkText(this, opts.x + 12, opts.y + 47, opts.meta, {
         size: 12,
-        color: '#484236',
+        color: opts.metaColor || '#484236',
         bold: true,
         originX: 0,
         originY: 0.5
@@ -2688,8 +3253,8 @@ export default class HeroListScene extends Phaser.Scene {
     showStarDestinyDetailDialog(this.getDialogContext(), hero, inspectedStarIdx)
   }
 
-  private showStatBreakdownDialog(hero: Hero): void {
-    showStatBreakdownDialog(this.getDialogContext(), hero)
+  private showStatBreakdownDialog(hero: Hero, initialStatIdx: number = 0): void {
+    showStatBreakdownDialog(this.getDialogContext(), hero, initialStatIdx)
   }
 
   private showSkillDetailDialog(hero: Hero, initialFocus: SkillDetailFocus): void {
@@ -2701,6 +3266,8 @@ export default class HeroListScene extends Phaser.Scene {
   }
 
   private unequipEquipment(instanceId: string, heroId: string): void {
+    const detail = this.equipmentManager.getEquipmentDetail(instanceId) as any
+    const equipName = detail?.name || '装备'
     this.equipmentManager.unequipFromHero(instanceId)
     const hero = this.heroes.get(heroId)
     if (hero) {
@@ -2713,8 +3280,23 @@ export default class HeroListScene extends Phaser.Scene {
     this.autoSave()
     this.renderRoster()
     this.updateCardSelection()
-    this.updateDetailPanel(heroId)
-    this.showMessage('已卸下装备')
+    this.updateDetailPanel(heroId, false)
+    this.showUndoableToast(`已卸下【${equipName}】`, () => {
+      if (!hero) return
+      const ok = this.equipmentManager.equipToHero(instanceId, heroId, hero.name)
+      if (ok) {
+        const heroEq = this.equipmentManager.getHeroEquipment(heroId)
+        hero.equipment = {
+          weapon: heroEq.weapon?.equipmentId || null,
+          artifact: heroEq.artifact?.equipmentId || null
+        }
+        this.autoSave()
+        this.renderRoster()
+        this.updateCardSelection()
+        this.updateDetailPanel(heroId, false)
+        this.showMessage(`已恢复佩带【${equipName}】`)
+      }
+    })
   }
 
   // ==================== 5. 数值计算与存档辅助 ====================

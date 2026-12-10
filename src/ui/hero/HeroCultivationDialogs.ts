@@ -21,6 +21,7 @@ import {
   drawBaguaWatermark,
   drawInkMeridianBody
 } from '@/ui/InkTheme'
+import { showSkillDetailDialog, showSkillSandboxDialog } from './HeroSkillDialogs'
 
 export interface EquipmentRouteParams {
   returnScene: 'HeroListScene'
@@ -56,6 +57,7 @@ export interface HeroDialogContext {
   autoSave: () => void
   showMessage: (msg: string) => void
   navigateToEquipment: (params: EquipmentRouteParams) => void
+  selectHero?: (heroId: string) => void
 }
 
 interface AcupointNode {
@@ -316,6 +318,7 @@ export function showLevelDetailDialog(
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
     strokeWidth: 2,
+    closeOnBackdrop: true,
     onClose: () => closeHandler()
   })
 
@@ -325,19 +328,23 @@ export function showLevelDetailDialog(
       activeTweens.pop()?.stop()
     }
   }
+  const defaultLv =
+    initialSelectedLv ?? (hero.level < MAX_HERO_LEVEL ? hero.level + 1 : MAX_HERO_LEVEL)
+  let selectedLv = Math.max(1, Math.min(MAX_HERO_LEVEL, defaultLv))
+
   let closed = false
+  let onKeyLeft: (() => void) | null = null
+  let onKeyRight: (() => void) | null = null
   const closeAll = () => {
     if (closed) return
     closed = true
+    if (onKeyLeft) scene.input?.keyboard?.off('keydown-LEFT', onKeyLeft)
+    if (onKeyRight) scene.input?.keyboard?.off('keydown-RIGHT', onKeyRight)
     clearTweens()
     overlay.destroy()
     panel.destroy()
   }
   closeHandler = closeAll
-
-  const defaultLv =
-    initialSelectedLv ?? (hero.level < MAX_HERO_LEVEL ? hero.level + 1 : MAX_HERO_LEVEL)
-  let selectedLv = Math.max(1, Math.min(MAX_HERO_LEVEL, defaultLv))
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
@@ -568,6 +575,20 @@ export function showLevelDetailDialog(
     }
     dynamicGroup.add(meridianG)
 
+    // 悬停联动光环层（左图穴位 ⇄ 右侧 5×2 十境矩阵双向高亮）
+    const hoverHaloG = scene.add.graphics()
+    const drawMeridianHoverHalo = (lv: number | null) => {
+      hoverHaloG.clear()
+      if (lv === null) return
+      const targetPt = ACUPOINTS.find((a) => a.lv === lv)
+      if (!targetPt) return
+      hoverHaloG.fillStyle(0xd4af37, 0.2)
+      hoverHaloG.fillCircle(targetPt.x, targetPt.y, 19)
+      hoverHaloG.lineStyle(2, 0xd4af37, 0.96)
+      hoverHaloG.strokeCircle(targetPt.x, targetPt.y, 19)
+    }
+    dynamicGroup.add(hoverHaloG)
+
     for (const pt of ACUPOINTS) {
       const isUnlocked = hero.level >= pt.lv
       const isNext = hero.level + 1 === pt.lv
@@ -590,53 +611,57 @@ export function showLevelDetailDialog(
       }
 
       const nodeG = scene.add.graphics()
-      if (isSelected) {
-        nodeG.fillStyle(InkColor.cinnabar, 0.16)
-        nodeG.fillCircle(pt.x, pt.y, 16)
-        nodeG.lineStyle(1.8, InkColor.cinnabar, 0.96)
-        nodeG.strokeCircle(pt.x, pt.y, 16)
-      }
-
-      if (isUnlocked) {
-        nodeG.fillStyle(0xa0782f, 0.26)
-        nodeG.fillCircle(pt.x, pt.y, 11.5)
-        nodeG.fillStyle(InkColor.cinnabar, 1)
-        nodeG.fillCircle(pt.x, pt.y, 7.5)
-        nodeG.lineStyle(1.4, 0xf6e7c1, 0.95)
-        nodeG.strokeCircle(pt.x, pt.y, 7.5)
-      } else if (isNext) {
-        nodeG.fillStyle(0xfcf9f2, 1)
-        nodeG.fillCircle(pt.x, pt.y, 8)
-        nodeG.lineStyle(2, 0xa0782f, 1)
-        nodeG.strokeCircle(pt.x, pt.y, 8)
-        nodeG.fillStyle(InkColor.cinnabar, 0.92)
-        nodeG.fillCircle(pt.x, pt.y, 3.8)
-      } else {
-        nodeG.fillStyle(0xf4efe4, 0.96)
-        nodeG.fillCircle(pt.x, pt.y, 7.5)
-        nodeG.lineStyle(1.2, InkColor.inkFaint, 0.72)
-        nodeG.strokeCircle(pt.x, pt.y, 7.5)
-      }
-
       const lx = pt.x + pt.labelDx
       const ly = pt.y + pt.labelDy
-      nodeG.lineStyle(
-        1,
-        isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
-        0.55
-      )
-      nodeG.lineBetween(pt.x, pt.y, lx, ly)
-
       const tagW = 70
       const tagH = 22
-      nodeG.fillStyle(isSelected ? 0xfffdf8 : 0xf7f2e7, 0.98)
-      nodeG.fillRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
-      nodeG.lineStyle(
-        isSelected ? 1.6 : 1,
-        isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
-        isSelected ? 0.98 : 0.65
-      )
-      nodeG.strokeRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
+      const drawAcupointNode = (hovered: boolean) => {
+        nodeG.clear()
+        if (isSelected) {
+          nodeG.fillStyle(InkColor.cinnabar, 0.16)
+          nodeG.fillCircle(pt.x, pt.y, 16)
+          nodeG.lineStyle(1.8, InkColor.cinnabar, 0.96)
+          nodeG.strokeCircle(pt.x, pt.y, 16)
+        }
+
+        if (isUnlocked) {
+          nodeG.fillStyle(0xa0782f, 0.26)
+          nodeG.fillCircle(pt.x, pt.y, 11.5)
+          nodeG.fillStyle(InkColor.cinnabar, 1)
+          nodeG.fillCircle(pt.x, pt.y, 7.5)
+          nodeG.lineStyle(1.4, 0xf6e7c1, 0.95)
+          nodeG.strokeCircle(pt.x, pt.y, 7.5)
+        } else if (isNext) {
+          nodeG.fillStyle(0xfcf9f2, 1)
+          nodeG.fillCircle(pt.x, pt.y, 8)
+          nodeG.lineStyle(2, 0xa0782f, 1)
+          nodeG.strokeCircle(pt.x, pt.y, 8)
+          nodeG.fillStyle(InkColor.cinnabar, 0.92)
+          nodeG.fillCircle(pt.x, pt.y, 3.8)
+        } else {
+          nodeG.fillStyle(0xf4efe4, 0.96)
+          nodeG.fillCircle(pt.x, pt.y, 7.5)
+          nodeG.lineStyle(1.2, hovered ? 0xa0782f : InkColor.inkFaint, hovered ? 0.92 : 0.72)
+          nodeG.strokeCircle(pt.x, pt.y, 7.5)
+        }
+
+        nodeG.lineStyle(
+          hovered ? 1.4 : 1,
+          hovered ? InkColor.cinnabar : isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
+          hovered ? 0.9 : 0.55
+        )
+        nodeG.lineBetween(pt.x, pt.y, lx, ly)
+
+        nodeG.fillStyle(hovered || isSelected ? 0xfffdf8 : 0xf7f2e7, 0.98)
+        nodeG.fillRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
+        nodeG.lineStyle(
+          hovered || isSelected ? 1.6 : 1,
+          hovered ? InkColor.cinnabar : isUnlocked ? InkColor.cinnabar : isNext ? 0xa0782f : InkColor.inkFaint,
+          hovered || isSelected ? 0.98 : 0.65
+        )
+        nodeG.strokeRoundedRect(lx - tagW / 2, ly - tagH / 2, tagW, tagH, 4)
+      }
+      drawAcupointNode(false)
       dynamicGroup.add(nodeG)
 
       dynamicGroup.add(
@@ -658,10 +683,22 @@ export function showLevelDetailDialog(
         selectedLv = pt.lv
         renderView()
       }
+      const onHoverIn = () => {
+        drawAcupointNode(true)
+        drawMeridianHoverHalo(pt.lv)
+      }
+      const onHoverOut = () => {
+        drawAcupointNode(false)
+        drawMeridianHoverHalo(null)
+      }
       const tagHit = scene.add.zone(lx, ly, tagW, tagH).setInteractive({ useHandCursor: true })
       const dotHit = scene.add
         .circle(pt.x, pt.y, 16, 0x000000, 0.001)
         .setInteractive({ useHandCursor: true })
+      tagHit.on('pointerover', onHoverIn)
+      tagHit.on('pointerout', onHoverOut)
+      dotHit.on('pointerover', onHoverIn)
+      dotHit.on('pointerout', onHoverOut)
       tagHit.on('pointerdown', onSelectOrLearn)
       dotHit.on('pointerdown', onSelectOrLearn)
       dynamicGroup.add([tagHit, dotHit])
@@ -762,9 +799,17 @@ export function showLevelDetailDialog(
         })
       )
     } else {
-      // 左：当前攻击
+      const curDps = Math.round(
+        curStats.attack * curStats.attackSpeed * (1 + curStats.critRate * curStats.critDamage)
+      )
+      const projDps = Math.round(
+        projectedAtk * curStats.attackSpeed * (1 + curStats.critRate * curStats.critDamage)
+      )
+      const dpsDelta = Math.max(0, projDps - curDps)
+
+      // 左：当前攻击 + 当前期望秒伤
       dynamicGroup.add(
-        inkText(scene, rightX + 18, simY + 21, `当前实战攻击 (Lv.${hero.level})`, {
+        inkText(scene, rightX + 18, simY + 20, `当前实战攻击 (Lv.${hero.level})`, {
           size: 12,
           color: '#484236',
           bold: true,
@@ -773,8 +818,9 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 18, simY + 50, `${curStats.attack}`, {
-          size: 24,
+        inkText(scene, rightX + 18, simY + 48, `${curStats.attack}`, {
+          size: 22,
+          variant: 'body',
           color: '#1f1b16',
           bold: true,
           originX: 0,
@@ -782,7 +828,7 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, rightX + 82, simY + 52, `武道+${lvBonusPct}%`, {
+        inkText(scene, rightX + 74, simY + 50, `秒伤 ${curDps}`, {
           size: 12,
           color: '#484236',
           bold: true,
@@ -809,10 +855,10 @@ export function showLevelDetailDialog(
         })
       )
 
-      // 右：目标推演攻击
+      // 右：目标推演攻击 + 秒伤增幅
       const targetX = rightX + 236
       dynamicGroup.add(
-        inkText(scene, targetX, simY + 21, `推演目标 (Lv.${targetSimLv})`, {
+        inkText(scene, targetX, simY + 20, `推演目标 (Lv.${targetSimLv})`, {
           size: 12,
           color: InkText.cinnabar,
           bold: true,
@@ -821,8 +867,9 @@ export function showLevelDetailDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, targetX, simY + 50, `${projectedAtk}`, {
-          size: 24,
+        inkText(scene, targetX, simY + 48, `${projectedAtk}`, {
+          size: 22,
+          variant: 'body',
           color: InkText.cinnabar,
           bold: true,
           originX: 0,
@@ -830,9 +877,9 @@ export function showLevelDetailDialog(
         })
       )
       const deltaStr =
-        deltaAtk > 0 ? `+${deltaAtk} (+${Math.round(simBonusDelta * 100)}%)` : '已达局外封顶'
+        deltaAtk > 0 ? `+${deltaAtk} · 秒伤+${dpsDelta}` : '已达局外封顶'
       dynamicGroup.add(
-        inkText(scene, targetX + 66, simY + 52, deltaStr, {
+        inkText(scene, targetX + 58, simY + 50, deltaStr, {
           size: 12,
           color: deltaAtk > 0 ? '#2c5929' : '#78520e',
           bold: true,
@@ -914,7 +961,7 @@ export function showLevelDetailDialog(
       : isCurNext
         ? hero.experience >= curCost
           ? '◆ 可突破'
-          : `差 ${curCost - hero.experience}`
+          : `差 ${curCost - hero.experience} 功勋`
         : `前需 Lv.${curPt.lv - 1}`
     dynamicGroup.add(
       inkText(scene, rightX + rightW - 16, detY + 20, stLabel, {
@@ -1007,7 +1054,7 @@ export function showLevelDetailDialog(
       })
     )
     dynamicGroup.add(
-      inkText(scene, rightX + rightW - 14, tierY + 17, '每境 +4% · 满十境 +36% (局外封顶 +50%)', {
+      inkText(scene, rightX + rightW - 14, tierY + 17, '2~10 境每境 +4% · 满境 +36%', {
         size: 12,
         color: '#484236',
         bold: true,
@@ -1036,33 +1083,39 @@ export function showLevelDetailDialog(
       const bonusLabel = pt.lv === 1 ? '筑基' : `+${bonusVal}%`
 
       const g = scene.add.graphics()
-      const fillColor = isSel
-        ? done
-          ? 0xfaf0ec
-          : 0xfffdf7
-        : done
-          ? 0xf6ece8
-          : isNext
-            ? 0xf6ecd8
-            : 0xf2ede1
-      const borderColor = isSel
-        ? InkColor.cinnabar
-        : done
+      const drawCell = (hovered: boolean) => {
+        g.clear()
+        const fillColor = hovered
+          ? 0xfffdf8
+          : isSel
+            ? done
+              ? 0xfaf0ec
+              : 0xfffdf7
+            : done
+              ? 0xf6ece8
+              : isNext
+                ? 0xf6ecd8
+                : 0xf2ede1
+        const borderColor = hovered || isSel
           ? InkColor.cinnabar
-          : isNext
-            ? 0xa0782f
-            : InkColor.inkFaint
-      const borderWidth = isSel ? 1.8 : isNext ? 1.4 : done ? 1.2 : 1
-      const borderAlpha = isSel ? 0.98 : isNext ? 0.88 : done ? 0.68 : 0.38
+          : done
+            ? InkColor.cinnabar
+            : isNext
+              ? 0xa0782f
+              : InkColor.inkFaint
+        const borderWidth = isSel ? 1.8 : hovered ? 1.5 : isNext ? 1.4 : done ? 1.2 : 1
+        const borderAlpha = isSel || hovered ? 0.98 : isNext ? 0.88 : done ? 0.68 : 0.38
 
-      g.fillStyle(fillColor, 0.98)
-      g.fillRoundedRect(rx, ry, cellW, cellH, 5)
-      if (isSel) {
-        g.fillStyle(InkColor.cinnabar, 0.92)
-        g.fillRoundedRect(rx, ry, cellW, 3, { tl: 5, tr: 5, bl: 0, br: 0 })
+        g.fillStyle(fillColor, 0.98)
+        g.fillRoundedRect(rx, ry, cellW, cellH, 5)
+        if (isSel) {
+          g.fillStyle(InkColor.cinnabar, 0.92)
+          g.fillRoundedRect(rx, ry, cellW, 3, { tl: 5, tr: 5, bl: 0, br: 0 })
+        }
+        g.lineStyle(borderWidth, borderColor, borderAlpha)
+        g.strokeRoundedRect(rx, ry, cellW, cellH, 5)
       }
-      g.lineStyle(borderWidth, borderColor, borderAlpha)
-      g.strokeRoundedRect(rx, ry, cellW, cellH, 5)
+      drawCell(false)
       dynamicGroup.add(g)
 
       const cxR = Math.round(rx + cellW / 2)
@@ -1103,6 +1156,14 @@ export function showLevelDetailDialog(
       const hit = scene.add
         .zone(cxR, ry + Math.round(cellH / 2), cellW, cellH)
         .setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => {
+        drawCell(true)
+        drawMeridianHoverHalo(pt.lv)
+      })
+      hit.on('pointerout', () => {
+        drawCell(false)
+        drawMeridianHoverHalo(null)
+      })
       hit.on('pointerdown', () => {
         SoundFX.bowSnap(0.18)
         selectedLv = pt.lv
@@ -1293,14 +1354,28 @@ export function showLevelDetailDialog(
     }
   }
 
+  onKeyLeft = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    selectedLv = selectedLv > 1 ? selectedLv - 1 : MAX_HERO_LEVEL
+    renderView()
+  }
+  onKeyRight = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    selectedLv = selectedLv < MAX_HERO_LEVEL ? selectedLv + 1 : 1
+    renderView()
+  }
+  scene.input?.keyboard?.on('keydown-LEFT', onKeyLeft)
+  scene.input?.keyboard?.on('keydown-RIGHT', onKeyRight)
+
   renderView()
 }
 
 /**
- * 【北斗七星命盘 · 星象决断台】（V3 结构与交互级重塑）
- * - 左屏：深宣星穹真·北斗七星天象盘（斗魁四星+斗柄三星真实星阵 + 底部五阶附着率跃升轴）
- * - 右屏：原位双模式切换【命星详解 | 开阳列传】（零二次套娃弹窗，领魂→点星一气呵成）
- * - 原位响应式重绘 + 升星礼赞扩散光环，零关闭重开闪烁
+ * 【北斗七星命盘 · 星象决断台】（AAA 交互精修版）
+ * - 左屏：深宣星穹真·北斗七星天象盘（斗魁四星+斗柄三星真实星阵 + 悬停星晕 + 键盘 ←/→ 切星 + 底部五阶附着率跃升轴）
+ * - 右屏：原位双模式切换【命星详解 | 开阳列传】（动态累计将魂推演 + 跨窗深链直达特质与法相演武）
  */
 export function showStarDestinyDetailDialog(
   ctx: HeroDialogContext,
@@ -1309,10 +1384,13 @@ export function showStarDestinyDetailDialog(
 ): void {
   const { scene } = ctx
   const dialogW = 920
-  const dialogH = 568
+  const dialogH = 536
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    closeOnBackdrop: true,
+    onClose: () => closeHandler()
   })
 
   const activeTweens: Phaser.Tweens.Tween[] = []
@@ -1321,11 +1399,19 @@ export function showStarDestinyDetailDialog(
       activeTweens.pop()?.stop()
     }
   }
+  let closed = false
+  let onKeyLeft: (() => void) | null = null
+  let onKeyRight: (() => void) | null = null
   const closeAll = () => {
+    if (closed) return
+    closed = true
+    if (onKeyLeft) scene.input?.keyboard?.off('keydown-LEFT', onKeyLeft)
+    if (onKeyRight) scene.input?.keyboard?.off('keydown-RIGHT', onKeyRight)
     clearTweens()
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
   let activeIdx =
     inspectedStarIdx !== undefined
@@ -1364,8 +1450,11 @@ export function showStarDestinyDetailDialog(
     const baseCost = cfg?.deploymentCost ?? 12
 
     const trials = ProgressionManager.getHeroBioTrials(hero.id)
+    const claimedCount = trials.filter(
+      (t) => ctx.claimedBioTrials.has(t.id) || ProgressionManager.getBioTrialStatus(t).isClaimed
+    ).length
     const claimableSouls = trials
-      .filter((t) => ProgressionManager.getBioTrialStatus(t).canClaim)
+      .filter((t) => !ctx.claimedBioTrials.has(t.id) && ProgressionManager.getBioTrialStatus(t).canClaim)
       .reduce((sum, t) => sum + t.reward, 0)
 
     const exclusiveArt = artifacts.find(
@@ -1494,13 +1583,18 @@ export function showStarDestinyDetailDialog(
           { tag: '圣兽大招', val: `解锁 ${beastMeta?.beastName || '圣兽法相'} 觉醒权限` },
           { tag: '统帅军威', val: '释放战法立即充能 +8% 军令台' }
         ],
-        summary: '普攻附着高达八成，配合双槽 Lv.5 神品灵石即可召唤五行圣兽法相横扫疆场。'
+        summary: '普攻附着达八成，配双槽 Lv.5 灵石即唤圣兽法相横扫疆场。'
       },
       {
         index: 5,
         code: '传',
         starName: '开阳',
-        shortTag: claimableSouls > 0 ? `领+${claimableSouls}魂` : '列传已满',
+        shortTag:
+          claimableSouls > 0
+            ? `领+${claimableSouls}魂`
+            : claimedCount >= trials.length
+              ? '列传已满'
+              : `传记 ${claimedCount}/${trials.length}`,
         ancientTitle: '武曲星 · 名将列传',
         starReq: 1,
         title: '名将列传',
@@ -1602,6 +1696,18 @@ export function showStarDestinyDetailDialog(
       })
     )
 
+    // 星穹悬停星晕层（悬停任意星宿或底部附着节点即时点亮柔和金环）
+    const starHoverG = scene.add.graphics()
+    const drawStarHoverHalo = (sx: number | null, sy: number | null) => {
+      starHoverG.clear()
+      if (sx === null || sy === null) return
+      starHoverG.fillStyle(0xf5dfa2, 0.14)
+      starHoverG.fillCircle(sx, sy, 26)
+      starHoverG.lineStyle(1.8, 0xf5dfa2, 0.88)
+      starHoverG.strokeCircle(sx, sy, 26)
+    }
+    dynamicGroup.add(starHoverG)
+
     for (const st of BEIDOU_STARS) {
       const isSelected = activeIdx === st.index
       const isNextToLight = st.index < 5 && st.starReq === hero.star + 1
@@ -1638,9 +1744,13 @@ export function showStarDestinyDetailDialog(
         nG.lineStyle(1.4, 0xf5dfa2, 0.95)
         nG.strokeCircle(st.x, st.y, 13.5)
       } else if (st.index === 5) {
-        nG.fillStyle(claimableSouls > 0 ? 0x8f6b18 : 0x3b352c, 0.96)
+        const bioFill =
+          claimableSouls > 0 ? 0x8f6b18 : claimedCount >= trials.length ? 0x2c5929 : 0x3b352c
+        const bioBorder =
+          claimableSouls > 0 ? 0xf5dfa2 : claimedCount >= trials.length ? 0x8bd987 : 0x8a7d68
+        nG.fillStyle(bioFill, 0.96)
         nG.fillCircle(st.x, st.y, 14)
-        nG.lineStyle(1.6, 0xf5dfa2, 0.92)
+        nG.lineStyle(1.6, bioBorder, 0.92)
         nG.strokeCircle(st.x, st.y, 14)
       } else if (isNextToLight) {
         nG.fillStyle(0x3a2e1d, 0.98)
@@ -1688,14 +1798,18 @@ export function showStarDestinyDetailDialog(
         originY: 0.5
       })
       const pw = Math.max(66, Math.round(Math.max(nameT.width, tagT.width) + 14))
-      pG.fillStyle(isSelected ? 0x3b231d : 0x26201a, 0.92)
-      pG.fillRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
-      pG.lineStyle(
-        isSelected ? 1.4 : 0.9,
-        isSelected ? 0xf5dfa2 : st.unlocked ? 0xa0782f : 0x6b604f,
-        0.78
-      )
-      pG.strokeRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
+      const drawPill = (hovered: boolean) => {
+        pG.clear()
+        pG.fillStyle(hovered ? 0x452b22 : isSelected ? 0x3b231d : 0x26201a, 0.94)
+        pG.fillRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
+        pG.lineStyle(
+          hovered || isSelected ? 1.4 : 0.9,
+          hovered || isSelected ? 0xf5dfa2 : st.unlocked ? 0xa0782f : 0x6b604f,
+          hovered || isSelected ? 0.95 : 0.78
+        )
+        pG.strokeRoundedRect(st.x - Math.round(pw / 2), pillY - 17, pw, 34, 4)
+      }
+      drawPill(false)
       dynamicGroup.add([pG, nameT, tagT])
 
       const onStarClick = () => {
@@ -1719,11 +1833,23 @@ export function showStarDestinyDetailDialog(
       }
 
       const starHit = scene.add
-        .circle(st.x, st.y, 24, 0x000000, 0.001)
+        .circle(st.x, st.y, 26, 0x000000, 0.001)
         .setInteractive({ useHandCursor: true })
       const pillHit = scene.add
-        .zone(st.x, pillY, pw, 34)
+        .rectangle(st.x, pillY, pw + 4, 36, 0x000000, 0.001)
         .setInteractive({ useHandCursor: true })
+      const onStarHover = () => {
+        drawPill(true)
+        drawStarHoverHalo(st.x, st.y)
+      }
+      const onStarOut = () => {
+        drawPill(false)
+        drawStarHoverHalo(null, null)
+      }
+      starHit.on('pointerover', onStarHover)
+      starHit.on('pointerout', onStarOut)
+      pillHit.on('pointerover', onStarHover)
+      pillHit.on('pointerout', onStarOut)
       starHit.on('pointerdown', onStarClick)
       pillHit.on('pointerdown', onStarClick)
       dynamicGroup.add([starHit, pillHit])
@@ -1911,7 +2037,7 @@ export function showStarDestinyDetailDialog(
           inkText(scene, cx + 14, ty + 34, t.desc, {
             size: 12,
             color: '#383228',
-            wrapWidth: cw - 24,
+            wrapWidth: cw - 16,
             lineSpacing: 2,
             originX: 0,
             originY: 0
@@ -2017,12 +2143,26 @@ export function showStarDestinyDetailDialog(
         )
       } else {
         dynamicGroup.add(
-          inkText(
+          createInkButton(
             scene,
             Math.round(rightX + rightW / 2),
             footY,
-            '亦可通关古卷战役与无尽北伐获取更多将魂',
-            { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
+            rightW - 24,
+            32,
+            '前往出师征战积累列传战绩 ▸',
+            {
+              fill: 0xf4ecd8,
+              hoverFill: 0xfcf9f2,
+              textColor: '#78520e',
+              fontSize: 12,
+              stroke: 0xa0782f,
+              onClick: () => {
+                SoundFX.stamp(0.24)
+                closeAll()
+                ctx.autoSave()
+                scene.scene.start('LevelSelectScene')
+              }
+            }
           )
         )
       }
@@ -2167,13 +2307,40 @@ export function showStarDestinyDetailDialog(
             originY: 0
           })
         )
+        const sbLink = inkText(scene, rightX + rightW - 22, artY + artH - 13, '演武试演圣兽法相 ▸', {
+          size: 12,
+          color: '#f5dfa2',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        })
+        const sbHit = scene.add
+          .rectangle(
+            Math.round(rightX + rightW - 22 - sbLink.width / 2),
+            artY + artH - 13,
+            Math.round(sbLink.width + 16),
+            26,
+            0x000000,
+            0.001
+          )
+          .setInteractive({ useHandCursor: true })
+        sbHit.on('pointerover', () => sbLink.setColor('#ffffff'))
+        sbHit.on('pointerout', () => sbLink.setColor('#f5dfa2'))
+        sbHit.on('pointerdown', () => {
+          SoundFX.stamp(0.24)
+          ctx.setSandboxTier(4)
+          closeAll()
+          showSkillSandboxDialog(ctx, hero)
+        })
+        dynamicGroup.add([sbLink, sbHit])
       } else {
         const descY = cy + 6
+        const descH = curStar.index === 2 ? 96 : 78
         const dG = scene.add.graphics()
         dG.fillStyle(0xf7f2e7, 0.96)
-        dG.fillRoundedRect(rightX + 14, descY, rightW - 28, 78, 5)
+        dG.fillRoundedRect(rightX + 14, descY, rightW - 28, descH, 5)
         dG.lineStyle(0.9, InkColor.inkFaint, 0.32)
-        dG.strokeRoundedRect(rightX + 14, descY, rightW - 28, 78, 5)
+        dG.strokeRoundedRect(rightX + 14, descY, rightW - 28, descH, 5)
         dynamicGroup.add(dG)
         dynamicGroup.add(
           inkText(scene, rightX + 24, descY + 12, curStar.summary, {
@@ -2185,9 +2352,37 @@ export function showStarDestinyDetailDialog(
             originY: 0
           })
         )
+        // 3★ 天玑提供一键深链直达【战法与特质全解】查看完整联动
+        if (curStar.index === 2) {
+          const trLink = inkText(scene, rightX + rightW - 24, descY + descH - 15, `查看《${traitCleanName}》全解 ▸`, {
+            size: 12,
+            color: '#4f3566',
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
+          const trHit = scene.add
+            .rectangle(
+              Math.round(rightX + rightW - 24 - trLink.width / 2),
+              descY + descH - 15,
+              Math.round(trLink.width + 16),
+              26,
+              0x000000,
+              0.001
+            )
+            .setInteractive({ useHandCursor: true })
+          trHit.on('pointerover', () => trLink.setColor(InkText.cinnabar))
+          trHit.on('pointerout', () => trLink.setColor('#4f3566'))
+          trHit.on('pointerdown', () => {
+            SoundFX.bowSnap(0.2)
+            closeAll()
+            showSkillDetailDialog(ctx, hero, 'trait3')
+          })
+          dynamicGroup.add([trLink, trHit])
+        }
       }
 
-      // 底部：将魂进度条 + 升星主行动钮
+      // 底部：动态响应当前选中命星的将魂进度条 + 升星主行动钮
       const footTop = bodyTop + bodyH - 86
       const fG = scene.add.graphics()
       fG.lineStyle(1, InkColor.inkFaint, 0.22)
@@ -2211,9 +2406,21 @@ export function showStarDestinyDetailDialog(
           )
         )
       } else {
-        const ratio = Math.min(1, soulStones / Math.max(1, required))
+        const isDistantStar = curStar.index < 5 && curStar.starReq > hero.star + 1
+        let targetReqSouls = required
+        if (isDistantStar) {
+          targetReqSouls = 0
+          for (let s = hero.star; s < curStar.starReq; s++) {
+            targetReqSouls += hero.starUpgradeRequirements[s - 1] || 1
+          }
+        }
+        const ratio = Math.min(1, soulStones / Math.max(1, targetReqSouls))
+        const progressHeading = isDistantStar
+          ? `升至 ${curStar.starReq}★ 累计需魂（前需 ${hero.star + 1}★）`
+          : `升至 ${hero.star + 1}★ 所需专属将魂`
+
         dynamicGroup.add(
-          inkText(scene, rightX + 16, footTop + 16, `升至 ${hero.star + 1}★ 所需专属将魂`, {
+          inkText(scene, rightX + 16, footTop + 16, progressHeading, {
             size: 12,
             color: '#484236',
             bold: true,
@@ -2222,9 +2429,9 @@ export function showStarDestinyDetailDialog(
           })
         )
         dynamicGroup.add(
-          inkText(scene, rightX + rightW - 16, footTop + 16, `${soulStones} / ${required}`, {
+          inkText(scene, rightX + rightW - 16, footTop + 16, `${soulStones} / ${targetReqSouls}`, {
             size: 12,
-            color: canUpgrade ? '#2c5929' : InkText.cinnabar,
+            color: soulStones >= targetReqSouls ? '#2c5929' : InkText.cinnabar,
             bold: true,
             originX: 1,
             originY: 0.5
@@ -2266,6 +2473,37 @@ export function showStarDestinyDetailDialog(
               }
             )
           )
+        } else if (isDistantStar) {
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              Math.round(rightX + rightW / 2),
+              footTop + 60,
+              rightW - 28,
+              36,
+              claimableSouls > 0
+                ? `去开阳列传领魂 (+${claimableSouls}) · 推进 ${hero.star + 1}★ ▸`
+                : `切至下一可亮命星（${hero.star + 1}★）▸`,
+              {
+                fill: 0xf4ecd8,
+                hoverFill: 0xfcf9f2,
+                textColor: claimableSouls > 0 ? InkText.cinnabar : '#78520e',
+                fontSize: 12,
+                stroke: claimableSouls > 0 ? InkColor.cinnabar : 0xa0782f,
+                onClick: () => {
+                  SoundFX.bowSnap(0.18)
+                  if (claimableSouls > 0) {
+                    activeIdx = 5
+                    rightMode = 'bio'
+                  } else {
+                    activeIdx = hero.star
+                    rightMode = 'star'
+                  }
+                  renderView()
+                }
+              }
+            )
+          )
         } else {
           dynamicGroup.add(
             createInkButton(
@@ -2276,22 +2514,18 @@ export function showStarDestinyDetailDialog(
               36,
               claimableSouls > 0
                 ? `差 ${required - soulStones} 魂 · 去开阳列传免费领 (+${claimableSouls}) ▸`
-                : `差 ${required - soulStones} 魂 · 通关战役与无尽获取`,
+                : `差 ${required - soulStones} 魂 · 查看名将列传获取将魂 ▸`,
               {
-                fill: claimableSouls > 0 ? 0xf4ecd8 : 0xf1ece0,
+                fill: 0xf4ecd8,
                 hoverFill: 0xfcf9f2,
-                textColor: claimableSouls > 0 ? InkText.cinnabar : '#484236',
+                textColor: claimableSouls > 0 ? InkText.cinnabar : '#78520e',
                 fontSize: 12,
-                stroke: claimableSouls > 0 ? InkColor.cinnabar : InkColor.inkFaint,
+                stroke: claimableSouls > 0 ? InkColor.cinnabar : 0xa0782f,
                 onClick: () => {
                   SoundFX.bowSnap(0.18)
-                  if (claimableSouls > 0) {
-                    activeIdx = 5
-                    rightMode = 'bio'
-                    renderView()
-                  } else {
-                    ctx.showMessage('通关 15 波战役或无尽北伐每 5 波必得专属将魂')
-                  }
+                  activeIdx = 5
+                  rightMode = 'bio'
+                  renderView()
                 }
               }
             )
@@ -2299,18 +2533,24 @@ export function showStarDestinyDetailDialog(
         }
       }
     }
-
-    dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2), dialogH - 24, 118, 30, '关闭命盘', {
-        fill: 0xf1ece0,
-        hoverFill: 0xfcf9f2,
-        textColor: '#1f1b16',
-        fontSize: 13,
-        stroke: InkColor.inkFaint,
-        onClick: closeAll
-      })
-    )
   }
+
+  onKeyLeft = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    activeIdx = (activeIdx + 6) % 7
+    rightMode = activeIdx === 5 ? 'bio' : 'star'
+    renderView()
+  }
+  onKeyRight = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    activeIdx = (activeIdx + 1) % 7
+    rightMode = activeIdx === 5 ? 'bio' : 'star'
+    renderView()
+  }
+  scene.input?.keyboard?.on('keydown-LEFT', onKeyLeft)
+  scene.input?.keyboard?.on('keydown-RIGHT', onKeyRight)
 
   renderView()
 }
@@ -2320,20 +2560,35 @@ export function showStarDestinyDetailDialog(
  * - 左屏：宋明五维武学雷达（初始白板 vs 当前实战双层多边形）+ 期望秒伤与成长诊断卡
  * - 右屏：五维四源堆叠占比条（武道金 / 军备青 / 灵石五行色 + 50% 红线标尺），点击单维联动雷达与快捷培养跳转
  */
-export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): void {
+export function showStatBreakdownDialog(
+  ctx: HeroDialogContext,
+  hero: Hero,
+  initialStatIdx: number = 0
+): void {
   const { scene, equipmentManager } = ctx
   const dialogW = 860
-  const dialogH = 524
+  const dialogH = 502
+  let closeHandler = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
-    strokeWidth: 2
+    strokeWidth: 2,
+    closeOnBackdrop: true,
+    onClose: () => closeHandler()
   })
+  let closed = false
+  let onKeyUp: (() => void) | null = null
+  let onKeyDown: (() => void) | null = null
   const closeAll = () => {
+    if (closed) return
+    closed = true
+    if (onKeyUp) scene.input?.keyboard?.off('keydown-UP', onKeyUp)
+    if (onKeyDown) scene.input?.keyboard?.off('keydown-DOWN', onKeyDown)
     overlay.destroy()
     panel.destroy()
   }
+  closeHandler = closeAll
 
-  let selectedIdx = 0
+  let selectedIdx = Math.max(0, Math.min(4, Math.round(initialStatIdx)))
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
 
@@ -2352,22 +2607,14 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
           ((stats.attackSpeed - hero.baseStats.attackSpeed) / hero.baseStats.attackSpeed) * 100
         )
       : 0
-  const rngOutPct =
-    hero.baseStats.attackRange > 0
-      ? Math.round(
-          ((stats.attackRange - hero.baseStats.attackRange) / hero.baseStats.attackRange) * 100
-        )
-      : 0
+  const rngFlatGain = Math.max(0, stats.attackRange - hero.baseStats.attackRange)
+  const gemRngFlat = Math.max(0, Math.round(gemBonuses.attackRangeFlat))
+  const equipRngFlat = Math.max(0, rngFlatGain - gemRngFlat)
 
   const gemAtkPct = Math.round(gemBonuses.attackPercent * 100)
   const gemSpdPct = Math.round(gemBonuses.attackSpeedPercent * 100)
   const equipAtkPct = Math.max(0, atkOutPct - lvBonusPct - gemAtkPct)
   const equipSpdPct = Math.max(0, spdOutPct - gemSpdPct)
-  const gemRngPct =
-    hero.baseStats.attackRange > 0
-      ? Math.round((gemBonuses.attackRangeFlat / hero.baseStats.attackRange) * 100)
-      : 0
-  const equipRngPct = Math.max(0, rngOutPct - gemRngPct)
 
   const baseCritRate = Math.round((hero.baseStats.critRate ?? 0.1) * 100)
   const finalCritRate = Math.round(stats.critRate * 100)
@@ -2395,10 +2642,12 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     baseVal: string
     baseNorm: number
     effNorm: number
-    wudaoPct: number
-    equipPct: number
-    gemPct: number
-    totalPct?: number
+    wudaoVal: number
+    equipVal: number
+    gemVal: number
+    capMax?: number
+    capLabel?: string
+    isCapped?: boolean
     counterTag?: string
     sources: string[]
     advice: string
@@ -2414,11 +2663,13 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       baseVal: `初始 ${hero.baseStats.attack}`,
       baseNorm: Math.min(1, hero.baseStats.attack / 220),
       effNorm: Math.min(1, stats.attack / 220),
-      wudaoPct: lvBonusPct,
-      equipPct: equipAtkPct,
-      gemPct: gemAtkPct,
-      totalPct: atkOutPct,
-      sources: [`武道+${lvBonusPct}%`, `军备+${equipAtkPct}%`, `灵石+${gemAtkPct}%`],
+      wudaoVal: lvBonusPct,
+      equipVal: equipAtkPct,
+      gemVal: gemAtkPct,
+      capMax: 50,
+      capLabel: atkOutPct >= 50 ? `已封顶 +${atkOutPct}% / +50%` : `局外 +${atkOutPct}% / +50%`,
+      isCapped: atkOutPct >= 50,
+      sources: [`武道+${lvBonusPct}%`, `器物+${equipAtkPct}%`, `灵石+${gemAtkPct}%`],
       advice:
         atkOutPct >= 50
           ? '攻击局外增益已触达 +50% 上限，局内可借锦囊与相生阵脉继续放大。'
@@ -2447,11 +2698,13 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       baseVal: `初始 ${hero.baseStats.attackSpeed.toFixed(2)}/s`,
       baseNorm: Math.min(1, hero.baseStats.attackSpeed / 1.8),
       effNorm: Math.min(1, stats.attackSpeed / 1.8),
-      wudaoPct: 0,
-      equipPct: equipSpdPct,
-      gemPct: gemSpdPct,
-      totalPct: spdOutPct,
-      sources: [`军备+${equipSpdPct}%`, `灵石+${gemSpdPct}%`],
+      wudaoVal: 0,
+      equipVal: equipSpdPct,
+      gemVal: gemSpdPct,
+      capMax: 50,
+      capLabel: spdOutPct >= 50 ? `已封顶 +${spdOutPct}% / +50%` : `局外 +${spdOutPct}% / +50%`,
+      isCapped: spdOutPct >= 50,
+      sources: [`器物+${equipSpdPct}%`, `灵石+${gemSpdPct}%`],
       advice: `攻速直接加快五行附着频率，当前局外提速 +${spdOutPct}% / +50%，可洗练神兵或镶嵌攻速灵石。`,
       actionLabel: '前往工坊配攻速灵石 ▸',
       onAction: () => {
@@ -2473,11 +2726,13 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       baseVal: `初始 ${hero.baseStats.attackRange}px`,
       baseNorm: Math.min(1, hero.baseStats.attackRange / 340),
       effNorm: Math.min(1, stats.attackRange / 340),
-      wudaoPct: 0,
-      equipPct: equipRngPct,
-      gemPct: gemRngPct,
-      totalPct: rngOutPct,
-      sources: [`军备+${equipRngPct}%`, `灵石+${gemBonuses.attackRangeFlat}px`],
+      wudaoVal: 0,
+      equipVal: equipRngFlat,
+      gemVal: gemRngFlat,
+      capMax: 48,
+      capLabel: rngFlatGain >= 48 ? `已封顶 +${rngFlatGain}px / +48px` : `局外 +${rngFlatGain}px / +48px`,
+      isCapped: rngFlatGain >= 48,
+      sources: [`器物+${equipRngFlat}px`, `灵石+${gemRngFlat}px`],
       advice: '射程越大越易与相生搭档形成交叠火力网，触发 160px 阵脉 +35% 相生增幅。',
       actionLabel: '前往神兵工坊洗射程 ▸',
       onAction: () => {
@@ -2499,11 +2754,11 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       baseVal: `初始 ${baseCritRate}%`,
       baseNorm: Math.min(1, baseCritRate / 45),
       effNorm: Math.min(1, finalCritRate / 45),
-      wudaoPct: 0,
-      equipPct: equipCritRate,
-      gemPct: gemCritRate,
+      wudaoVal: 0,
+      equipVal: equipCritRate,
+      gemVal: gemCritRate,
       counterTag: '对抗敌军【韧性】',
-      sources: [`军备+${equipCritRate}%`, `灵石+${gemCritRate}%`],
+      sources: [`器物+${equipCritRate}%`, `灵石+${gemCritRate}%`],
       advice: '实战暴击率 = 我方暴击几率 − 敌军韧性；配【土·重】削韧可令暴击稳定命中。',
       actionLabel: '前往工坊配暴击灵石 ▸',
       onAction: () => {
@@ -2525,11 +2780,11 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       baseVal: `初始 +${baseCritDmg}%`,
       baseNorm: Math.min(1, baseCritDmg / 125),
       effNorm: Math.min(1, finalCritDmg / 125),
-      wudaoPct: 0,
-      equipPct: equipCritDmg,
-      gemPct: gemCritDmg,
+      wudaoVal: 0,
+      equipVal: equipCritDmg,
+      gemVal: gemCritDmg,
       counterTag: '对抗敌军【刚毅】',
-      sources: [`军备+${equipCritDmg}%`, `灵石+${gemCritDmg}%`],
+      sources: [`器物+${equipCritDmg}%`, `灵石+${gemCritDmg}%`],
       advice: '暴击伤害处于独立第四乘区，对抗敌军【刚毅】；高暴率配高暴伤收益呈乘算放大。',
       actionLabel: '前往工坊洗练暴伤 ▸',
       onAction: () => {
@@ -2640,20 +2895,25 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     radarG.fillCircle(selPt.x, selPt.y, 5)
     dynamicGroup.add(radarG)
 
-    // 5 轴可点击标签
+    // 5 轴可点击标签（含悬停态）
     statRows.forEach((r, i) => {
       const lp = getPentagonPt(i, 1.27)
       const isSel = i === selectedIdx
-      dynamicGroup.add(
-        inkText(scene, lp.x, lp.y, r.shortName, {
-          size: 12,
-          color: isSel ? InkText.cinnabar : '#1f1b16',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
-      const hit = scene.add.zone(lp.x, lp.y, 44, 24).setInteractive({ useHandCursor: true })
+      const lbl = inkText(scene, lp.x, lp.y, r.shortName, {
+        size: 12,
+        color: isSel ? InkText.cinnabar : '#1f1b16',
+        bold: true,
+        originX: 0.5,
+        originY: 0.5
+      })
+      dynamicGroup.add(lbl)
+      const hit = scene.add.zone(lp.x, lp.y, 48, 26).setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => {
+        if (!isSel) lbl.setColor(InkText.cinnabar)
+      })
+      hit.on('pointerout', () => {
+        if (!isSel) lbl.setColor('#1f1b16')
+      })
       hit.on('pointerdown', () => {
         SoundFX.bowSnap(0.18)
         selectedIdx = i
@@ -2713,6 +2973,7 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     )
     const dpsVal = inkText(scene, leftX + 110, diagY + 23, `${Math.round(effDps)}`, {
       size: 20,
+      variant: 'body',
       color: InkText.cinnabar,
       bold: true,
       originX: 0,
@@ -2773,28 +3034,32 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
     const rightX = 350
     const rightW = 488
 
-    // 顶部色标图例带
+    // 顶部三源高辨识度色标图例带（泥金·武道 / 松烟青·器物 / 紫檀·灵石，跨五系绝不撞色）
+    const SRC_COLOR_WUDAO = 0xa0782f
+    const SRC_COLOR_EQUIP = 0x2d6a4f
+    const SRC_COLOR_GEM = 0x6b4c7a
+
     const legendBarG = scene.add.graphics()
     legendBarG.fillStyle(0xf6f2e8, 0.96)
     legendBarG.fillRoundedRect(rightX, leftY, rightW, 28, 5)
     legendBarG.lineStyle(1, InkColor.inkFaint, 0.35)
     legendBarG.strokeRoundedRect(rightX, leftY, rightW, 28, 5)
-    legendBarG.fillStyle(0xa0782f, 0.95)
+    legendBarG.fillStyle(SRC_COLOR_WUDAO, 0.95)
     legendBarG.fillRoundedRect(rightX + 12, leftY + 9, 10, 10, 2)
-    legendBarG.fillStyle(0x295b7a, 0.95)
-    legendBarG.fillRoundedRect(rightX + 82, leftY + 9, 10, 10, 2)
-    legendBarG.fillStyle(pal.color, 0.95)
-    legendBarG.fillRoundedRect(rightX + 152, leftY + 9, 10, 10, 2)
+    legendBarG.fillStyle(SRC_COLOR_EQUIP, 0.95)
+    legendBarG.fillRoundedRect(rightX + 86, leftY + 9, 10, 10, 2)
+    legendBarG.fillStyle(SRC_COLOR_GEM, 0.95)
+    legendBarG.fillRoundedRect(rightX + 160, leftY + 9, 10, 10, 2)
     dynamicGroup.add(legendBarG)
 
     dynamicGroup.add(
       inkText(scene, rightX + 26, leftY + 14, '武道十境', { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 })
     )
     dynamicGroup.add(
-      inkText(scene, rightX + 96, leftY + 14, '兵械神兵', { size: 12, color: '#1d4663', bold: true, originX: 0, originY: 0.5 })
+      inkText(scene, rightX + 100, leftY + 14, '器物神兵', { size: 12, color: '#23533d', bold: true, originX: 0, originY: 0.5 })
     )
     dynamicGroup.add(
-      inkText(scene, rightX + 166, leftY + 14, '五行灵石', { size: 12, color: pal.hex, bold: true, originX: 0, originY: 0.5 })
+      inkText(scene, rightX + 174, leftY + 14, '五行灵石', { size: 12, color: '#4f3566', bold: true, originX: 0, originY: 0.5 })
     )
     dynamicGroup.add(
       inkText(scene, rightX + rightW - 12, leftY + 14, '点击单维联动诊断', {
@@ -2815,12 +3080,20 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       const isSel = idx === selectedIdx
 
       const rG = scene.add.graphics()
-      rG.fillStyle(isSel ? 0xfffaf2 : 0xfcf9f2, 0.98)
-      rG.fillRoundedRect(rightX, ry, rightW, rowH, 6)
-      rG.lineStyle(isSel ? 1.6 : 1, isSel ? InkColor.cinnabar : r.accent, isSel ? 0.92 : 0.44)
-      rG.strokeRoundedRect(rightX, ry, rightW, rowH, 6)
-      rG.fillStyle(isSel ? InkColor.cinnabar : r.accent, 0.94)
-      rG.fillRoundedRect(rightX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      const drawRowCard = (hovered: boolean) => {
+        rG.clear()
+        rG.fillStyle(hovered || isSel ? 0xfffaf2 : 0xfcf9f2, 0.98)
+        rG.fillRoundedRect(rightX, ry, rightW, rowH, 6)
+        rG.lineStyle(
+          isSel ? 1.6 : hovered ? 1.4 : 1,
+          isSel || hovered ? InkColor.cinnabar : r.accent,
+          isSel || hovered ? 0.92 : 0.44
+        )
+        rG.strokeRoundedRect(rightX, ry, rightW, rowH, 6)
+        rG.fillStyle(isSel || hovered ? InkColor.cinnabar : r.accent, 0.94)
+        rG.fillRoundedRect(rightX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      }
+      drawRowCard(false)
       dynamicGroup.add(rG)
 
       // Row 1: 维度名 + 大字终值 + 初始基准 ｜ 右侧上限或对抗标签
@@ -2836,6 +3109,7 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       dynamicGroup.add(
         inkText(scene, rightX + 92, ry + 21, r.finalVal, {
           size: 17,
+          variant: 'body',
           color: r.hex,
           bold: true,
           originX: 0,
@@ -2852,22 +3126,15 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
         })
       )
 
-      if (r.totalPct !== undefined) {
-        const capped = r.totalPct >= 50
+      if (r.capLabel) {
         dynamicGroup.add(
-          inkText(
-            scene,
-            rightX + rightW - 14,
-            ry + 21,
-            capped ? `已封顶 +${r.totalPct}% / +50%` : `局外 +${r.totalPct}% / +50%`,
-            {
-              size: 12,
-              color: capped ? InkText.cinnabar : r.hex,
-              bold: true,
-              originX: 1,
-              originY: 0.5
-            }
-          )
+          inkText(scene, rightX + rightW - 14, ry + 21, r.capLabel, {
+            size: 12,
+            color: r.isCapped ? InkText.cinnabar : r.hex,
+            bold: true,
+            originX: 1,
+            originY: 0.5
+          })
         )
       } else if (r.counterTag) {
         const tg = scene.add.graphics()
@@ -2884,7 +3151,7 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
         dynamicGroup.add([tg, tt])
       }
 
-      // Row 2: 左侧堆叠贡献条 + 右侧精炼来源胶囊
+      // Row 2: 左侧三源堆叠贡献条 + 右侧精炼来源胶囊
       const barX = rightX + 16
       const barY = ry + 45
       const barW = 194
@@ -2893,12 +3160,12 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       barG.fillStyle(0xe6dfd0, 0.95)
       barG.fillRoundedRect(barX, barY, barW, barH, 4)
 
-      const scaleDenom = r.totalPct !== undefined ? 50 : Math.max(30, r.equipPct + r.gemPct + 10)
+      const scaleDenom = r.capMax ?? Math.max(30, r.equipVal + r.gemVal + 10)
       let segCur = barX
       const segments = [
-        { val: r.wudaoPct, color: 0xa0782f },
-        { val: r.equipPct, color: 0x295b7a },
-        { val: r.gemPct, color: pal.color }
+        { val: r.wudaoVal, color: SRC_COLOR_WUDAO },
+        { val: r.equipVal, color: SRC_COLOR_EQUIP },
+        { val: r.gemVal, color: SRC_COLOR_GEM }
       ]
       segments.forEach((seg) => {
         if (seg.val <= 0) return
@@ -2910,14 +3177,14 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
         segCur += sw
       })
 
-      if (r.totalPct !== undefined) {
-        // 50% 封顶红线刻标
+      if (r.capMax !== undefined) {
+        // 仅在存在局外上限的维度（攻击/攻速 +50%，射程 +48px）绘制封顶红线刻标
         barG.lineStyle(1.6, InkColor.cinnabar, 0.85)
         barG.lineBetween(barX + barW - 1, barY - 2, barX + barW - 1, barY + barH + 2)
       }
       dynamicGroup.add(barG)
 
-      // 右侧来源胶囊
+      // 右侧来源胶囊（口径与图例 100% 统一：武道 / 器物 / 灵石）
       let chipX = barX + barW + 14
       r.sources.forEach((src) => {
         const isZero = src.endsWith('+0%') || src.endsWith('+0px')
@@ -2944,6 +3211,8 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       const hit = scene.add
         .zone(Math.round(rightX + rightW / 2), Math.round(ry + rowH / 2), rightW, rowH)
         .setInteractive({ useHandCursor: true })
+      hit.on('pointerover', () => drawRowCard(true))
+      hit.on('pointerout', () => drawRowCard(false))
       hit.on('pointerdown', () => {
         SoundFX.bowSnap(0.18)
         selectedIdx = idx
@@ -2952,27 +3221,32 @@ export function showStatBreakdownDialog(ctx: HeroDialogContext, hero: Hero): voi
       dynamicGroup.add(hit)
     })
 
-    // 底部四乘区公式铁律 + 关闭钮
+    // 底部居中四乘区铁律（撤除多余关闭按钮，由右上 ✕ / ESC / 点击蒙层收束）
     dynamicGroup.add(
       inkText(
         scene,
-        22,
-        dialogH - 24,
-        '◆ 四独立乘区铁律：最终伤害 = 基础 × (1+攻击区) × (1+增伤区) × (1+易伤区) × (1+暴伤区)',
-        { size: 12, color: '#484236', bold: true, originX: 0, originY: 0.5 }
+        Math.round(dialogW / 2),
+        dialogH - 18,
+        '◆ 四独立乘区铁律：最终伤害 = 基础 × (1 + 攻击区) × (1 + 增伤区) × (1 + 易伤区) × (1 + 暴伤区)',
+        { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
       )
     )
-    dynamicGroup.add(
-      createInkButton(scene, dialogW - 78, dialogH - 24, 112, 30, '关闭体检', {
-        fill: 0xf1ece0,
-        hoverFill: 0xfcf9f2,
-        textColor: '#1f1b16',
-        fontSize: 13,
-        stroke: InkColor.inkFaint,
-        onClick: closeAll
-      })
-    )
   }
+
+  onKeyUp = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    selectedIdx = (selectedIdx + statRows.length - 1) % statRows.length
+    renderView()
+  }
+  onKeyDown = () => {
+    if (closed) return
+    SoundFX.bowSnap(0.16)
+    selectedIdx = (selectedIdx + 1) % statRows.length
+    renderView()
+  }
+  scene.input?.keyboard?.on('keydown-UP', onKeyUp)
+  scene.input?.keyboard?.on('keydown-DOWN', onKeyDown)
 
   renderView()
 }
