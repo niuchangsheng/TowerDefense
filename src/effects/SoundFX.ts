@@ -86,7 +86,7 @@ export class SoundFX {
         SoundFX.muted ? 0 : SoundFX.masterVolume,
         ctx.currentTime
       )
-      SoundFX.masterGain.connect(SoundFX.getOutput(ctx))
+      SoundFX.masterGain.connect(ctx.destination)
     }
     return SoundFX.masterGain
   }
@@ -314,5 +314,57 @@ export class SoundFX {
     gain.connect(SoundFX.getOutput(ctx))
     noise.start(t0)
     noise.stop(t0 + 0.2)
+  }
+
+  /**
+   * 玉磬清音 —— 清越温润的上扬双音共鸣（用于洗练提升、灵石升阶、铸造大成、军需购入）
+   */
+  static chime(volume = 0.36, pitchMul = 1.0): void {
+    const ctx = SoundFX.ensureCtx()
+    if (!ctx) return
+    const t0 = ctx.currentTime
+    const notes = [523.25 * pitchMul, 659.25 * pitchMul, 783.99 * pitchMul]
+
+    notes.forEach((freq, idx) => {
+      const start = t0 + idx * 0.045
+      const osc = ctx.createOscillator()
+      osc.type = idx === 2 ? 'sine' : 'triangle'
+      osc.frequency.setValueAtTime(freq, start)
+
+      const gain = ctx.createGain()
+      const peak = volume * (idx === 2 ? 0.55 : 0.42)
+      gain.gain.setValueAtTime(0.0001, start)
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.014)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28)
+
+      osc.connect(gain)
+      gain.connect(SoundFX.getOutput(ctx))
+      osc.start(start)
+      osc.stop(start + 0.3)
+    })
+  }
+
+  /**
+   * 竹简轻叩 —— 极短清脆的阻尼点击音（用于阶位游标、快筛切换、勾选反馈）
+   */
+  static tick(volume = 0.22): void {
+    const ctx = SoundFX.ensureCtx()
+    if (!ctx) return
+    const t0 = ctx.currentTime
+
+    const osc = ctx.createOscillator()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(620, t0)
+    osc.frequency.exponentialRampToValueAtTime(240, t0 + 0.04)
+
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, t0)
+    gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.006)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.048)
+
+    osc.connect(gain)
+    gain.connect(SoundFX.getOutput(ctx))
+    osc.start(t0)
+    osc.stop(t0 + 0.055)
   }
 }

@@ -1639,6 +1639,271 @@ export class EquipmentManager {
   }
 
   /**
+   * 计算神兵五条基础属性的平均品相分位 (0.0 ~ 1.0)
+   */
+  public getArtifactOverallPercentile(instanceId: string): number {
+    const inst = this.ownedEquipment.get(instanceId)
+    if (!inst || inst.type !== 'artifact') return 0
+    const affixes = this.ensureArtifactStatAffixes(inst)
+    if (affixes.length === 0) return 0
+    const total = affixes.reduce((sum, af) => sum + getAffixPercentile(af), 0)
+    return total / affixes.length
+  }
+
+  /**
+   * 原地保底直洗神兵单条基础属性（消耗 10 百炼玄铁）：
+   * - 若已达满值上限则直接拦截，避免误耗玄铁
+   * - 洗出更高数值自动即时采纳，洗出更低/持平数值自动保留原值（100% 不降级，零弹窗、零鼠标来回切）
+   */
+  public reforgeArtifactStatKeepBest(
+    instanceId: string,
+    statIndex: number,
+    rng: () => number = Math.random
+  ): {
+    success: boolean
+    alreadyMax?: boolean
+    improved: boolean
+    ironSpent: number
+    oldAffix?: GemAffix
+    candidateAffix?: GemAffix
+    finalAffix?: GemAffix
+    delta: number
+    newPercentile: number
+    reachedPeak: boolean
+    message: string
+  } {
+    const inst = this.ownedEquipment.get(instanceId)
+    if (!inst || inst.type !== 'artifact') {
+      return {
+        success: false,
+        improved: false,
+        ironSpent: 0,
+        delta: 0,
+        newPercentile: 0,
+        reachedPeak: false,
+        message: '未找到可洗练的神兵'
+      }
+    }
+    const affixes = this.ensureArtifactStatAffixes(inst)
+    const target = affixes[statIndex]
+    if (!target) {
+      return {
+        success: false,
+        improved: false,
+        ironSpent: 0,
+        delta: 0,
+        newPercentile: 0,
+        reachedPeak: false,
+        message: '未找到指定的神兵属性条'
+      }
+    }
+
+    const range = ARTIFACT_STAT_RANGES[target.stat] || { min: target.min, max: target.max }
+    if (target.value >= range.max - 0.0005) {
+      return {
+        success: false,
+        alreadyMax: true,
+        improved: false,
+        ironSpent: 0,
+        oldAffix: { ...target },
+        finalAffix: { ...target },
+        delta: 0,
+        newPercentile: 1,
+        reachedPeak: true,
+        message: '该属性已达满值臻境，无需继续洗练'
+      }
+    }
+
+    const cost = 10
+    if (this.refinedIron < cost) {
+      return {
+        success: false,
+        improved: false,
+        ironSpent: 0,
+        oldAffix: { ...target },
+        finalAffix: { ...target },
+        delta: 0,
+        newPercentile: getAffixPercentile(target),
+        reachedPeak: false,
+        message: `百炼玄铁不足（需 ${cost} 玄铁，当前 ${this.refinedIron}，可于蒲元熔炉熔炼兵械或在军需坊兑换）`
+      }
+    }
+
+    this.refinedIron -= cost
+    const oldAffix = { ...target }
+    const pct = 0.45 + rng() * 0.55
+    const rawVal = range.min + (range.max - range.min) * pct
+    const candidateAffix: GemAffix = {
+      stat: target.stat,
+      value: Math.min(range.max, Math.round(rawVal * 1000) / 1000),
+      min: range.min,
+      max: range.max,
+      isPercentage: true
+    }
+
+    const delta = candidateAffix.value - oldAffix.value
+    const improved = delta > 0.00005
+    if (improved) {
+      affixes[statIndex] = { ...candidateAffix }
+    }
+    const finalAffix = { ...affixes[statIndex] }
+    const newPercentile = getAffixPercentile(finalAffix)
+    const reachedPeak = improved && newPercentile >= 0.85
+
+    this.notifyStateChanged()
+
+    return {
+      success: true,
+      improved,
+      ironSpent: cost,
+      oldAffix,
+      candidateAffix,
+      finalAffix,
+      delta: improved ? delta : 0,
+      newPercentile,
+      reachedPeak,
+      message: improved
+        ? `洗练提升 +${(delta * 100).toFixed(1)}%（已自动采用更高值）`
+        : `本次洗得 +${(candidateAffix.value * 100).toFixed(1)}%，已自动保留原值`
+    }
+  }
+
+  /**
+   * 省心连洗模式（洗至提升，默认最多连洗 5 次，遇提升或满值立即止损停手，单次原子落盘）
+   */
+  public reforgeArtifactStatUntilUpgrade(
+    instanceId: string,
+    statIndex: number,
+    maxRolls: number = 5,
+    rng: () => number = Math.random
+  ): {
+    success: boolean
+    alreadyMax?: boolean
+    improved: boolean
+    rolls: number
+    ironSpent: number
+    oldAffix?: GemAffix
+    bestCandidate?: GemAffix
+    finalAffix?: GemAffix
+    delta: number
+    newPercentile: number
+    reachedPeak: boolean
+    message: string
+  } {
+    const inst = this.ownedEquipment.get(instanceId)
+    if (!inst || inst.type !== 'artifact') {
+      return {
+        success: false,
+        improved: false,
+        rolls: 0,
+        ironSpent: 0,
+        delta: 0,
+        newPercentile: 0,
+        reachedPeak: false,
+        message: '未找到可洗练的神兵'
+      }
+    }
+    const affixes = this.ensureArtifactStatAffixes(inst)
+    const target = affixes[statIndex]
+    if (!target) {
+      return {
+        success: false,
+        improved: false,
+        rolls: 0,
+        ironSpent: 0,
+        delta: 0,
+        newPercentile: 0,
+        reachedPeak: false,
+        message: '未找到指定的神兵属性条'
+      }
+    }
+
+    const range = ARTIFACT_STAT_RANGES[target.stat] || { min: target.min, max: target.max }
+    if (target.value >= range.max - 0.0005) {
+      return {
+        success: false,
+        alreadyMax: true,
+        improved: false,
+        rolls: 0,
+        ironSpent: 0,
+        oldAffix: { ...target },
+        finalAffix: { ...target },
+        delta: 0,
+        newPercentile: 1,
+        reachedPeak: true,
+        message: '该属性已达满值臻境，无需继续洗练'
+      }
+    }
+
+    const costPerRoll = 10
+    const affordable = Math.floor(this.refinedIron / costPerRoll)
+    const limit = Math.min(Math.max(1, maxRolls), affordable)
+    if (limit <= 0) {
+      return {
+        success: false,
+        improved: false,
+        rolls: 0,
+        ironSpent: 0,
+        oldAffix: { ...target },
+        finalAffix: { ...target },
+        delta: 0,
+        newPercentile: getAffixPercentile(target),
+        reachedPeak: false,
+        message: `百炼玄铁不足（需 ${costPerRoll} 玄铁，当前 ${this.refinedIron}，可于蒲元熔炉熔炼兵械或在军需坊兑换）`
+      }
+    }
+
+    const oldAffix = { ...target }
+    let rolls = 0
+    let improved = false
+    let bestCandidate: GemAffix | undefined
+
+    this.isSuppressingSave++
+    try {
+      for (let i = 0; i < limit; i++) {
+        const res = this.reforgeArtifactStatKeepBest(instanceId, statIndex, rng)
+        if (!res.success) break
+        rolls++
+        if (res.candidateAffix && (!bestCandidate || res.candidateAffix.value > bestCandidate.value)) {
+          bestCandidate = res.candidateAffix
+        }
+        if (res.improved) {
+          improved = true
+          break
+        }
+      }
+    } finally {
+      this.isSuppressingSave--
+    }
+
+    if (rolls > 0) {
+      this.notifyStateChanged()
+    }
+
+    const finalAffix = { ...affixes[statIndex] }
+    const delta = improved ? finalAffix.value - oldAffix.value : 0
+    const newPercentile = getAffixPercentile(finalAffix)
+    const reachedPeak = improved && newPercentile >= 0.85
+    const ironSpent = rolls * costPerRoll
+
+    return {
+      success: rolls > 0,
+      improved,
+      rolls,
+      ironSpent,
+      oldAffix,
+      bestCandidate,
+      finalAffix,
+      delta,
+      newPercentile,
+      reachedPeak,
+      message: improved
+        ? `连洗 ${rolls} 次提升 +${(delta * 100).toFixed(1)}%（耗 ${ironSpent} 铁）`
+        : `连洗 ${rolls} 次未超越（最高 +${((bestCandidate?.value ?? oldAffix.value) * 100).toFixed(1)}%），已保原值`
+    }
+  }
+
+  /**
    * 导出装备管理器完整状态用于存档持久化
    */
   public exportToSaveInventory(): {

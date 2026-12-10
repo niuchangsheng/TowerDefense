@@ -1,7 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { EquipmentManager } from '@/core/equipment/EquipmentManager'
-import { getArtifact, getAffixPercentile } from '@/data/equipment'
-import { getAllowedGemWuXing, WuXingGeneratedBy, WuXingGenerate } from '@/types'
+import { artifacts, getArtifact, getAffixPercentile } from '@/data/equipment'
+import { getAllowedGemWuXing, WuXingGeneratedBy } from '@/types'
+import { SoundFX } from '@/effects/SoundFX'
+import { formatForgeResonanceSummary, extractForgeChips } from '@/ui/equipment/equipmentTextFormatters'
+import { getGemCompendiumStats, MATRIX_WUXINGS } from '@/ui/equipment/GemCompendiumMatrixDialog'
 
 describe('神器专属机制与五行相生宝石匹配测试', () => {
   let equipmentManager: EquipmentManager
@@ -347,6 +350,153 @@ describe('神器专属机制与五行相生宝石匹配测试', () => {
       equipmentManager.socketGemToArtifact(shemao.instanceId, gem5.id, 'same')
       const loc = equipmentManager.getGemSocketLocation(gem5.id)
       expect(loc?.slotLabel).toBe('同源槽')
+    })
+  })
+
+  describe('9. 原地保底直洗（零鼠标往返）与省心连洗边界校验', () => {
+    it('reforgeArtifactStatKeepBest 洗出更高值自动采纳，洗出更低值自动保留原值且永不降级', () => {
+      const qinglong = equipmentManager.addEquipment('artifact_qinglong')!
+      const affixes = equipmentManager.ensureArtifactStatAffixes(qinglong)
+      affixes[0].value = 0.08 // attack range: 0.04 ~ 0.12 (50% 分位)
+      equipmentManager.addRefinedIron(100)
+      const ironBefore = equipmentManager.getRefinedIron()
+
+      // 1. rng=0 -> pct=0.45 -> 0.04 + 0.08 * 0.45 = 0.076 (< 0.08)：自动保留原值 0.08
+      const lowerRes = equipmentManager.reforgeArtifactStatKeepBest(qinglong.instanceId, 0, () => 0)
+      expect(lowerRes.success).toBe(true)
+      expect(lowerRes.improved).toBe(false)
+      expect(lowerRes.ironSpent).toBe(10)
+      expect(lowerRes.finalAffix?.value).toBeCloseTo(0.08, 4)
+      expect(qinglong.statAffixes![0].value).toBeCloseTo(0.08, 4)
+      expect(equipmentManager.getRefinedIron()).toBe(ironBefore - 10)
+
+      // 2. rng=0.9 -> pct=0.945 -> 0.04 + 0.08 * 0.945 = 0.116 (> 0.08)：自动采纳更高值
+      const higherRes = equipmentManager.reforgeArtifactStatKeepBest(qinglong.instanceId, 0, () => 0.9)
+      expect(higherRes.success).toBe(true)
+      expect(higherRes.improved).toBe(true)
+      expect(higherRes.reachedPeak).toBe(true)
+      expect(higherRes.finalAffix?.value).toBeCloseTo(0.116, 3)
+      expect(qinglong.statAffixes![0].value).toBeCloseTo(0.116, 3)
+
+      // 3. 满值臻境防误耗锁：已达 max 时拒绝扣铁
+      qinglong.statAffixes![0].value = qinglong.statAffixes![0].max
+      const ironAtMax = equipmentManager.getRefinedIron()
+      const maxRes = equipmentManager.reforgeArtifactStatKeepBest(qinglong.instanceId, 0, () => 0.5)
+      expect(maxRes.success).toBe(false)
+      expect(maxRes.alreadyMax).toBe(true)
+      expect(maxRes.ironSpent).toBe(0)
+      expect(equipmentManager.getRefinedIron()).toBe(ironAtMax)
+    })
+
+    it('reforgeArtifactStatUntilUpgrade 遇提升立即止损停手，并精确结算玄铁与综合品相', () => {
+      const longdan = equipmentManager.addEquipment('artifact_longdan')!
+      const affixes = equipmentManager.ensureArtifactStatAffixes(longdan)
+      affixes.forEach((a) => {
+        a.value = a.min + (a.max - a.min) * 0.6
+      })
+      expect(equipmentManager.getArtifactOverallPercentile(longdan.instanceId)).toBeCloseTo(0.6, 2)
+
+      equipmentManager.addRefinedIron(100)
+      const ironStart = equipmentManager.getRefinedIron()
+
+      // 第 1 次 0.0 (45% < 60%)，第 2 次 0.1 (50.5% < 60%)，第 3 次 0.8 (89% > 60%) -> 第 3 次即止损停手
+      const seq = [0.0, 0.1, 0.8, 0.99]
+      let cursor = 0
+      const batchRes = equipmentManager.reforgeArtifactStatUntilUpgrade(
+        longdan.instanceId,
+        1,
+        5,
+        () => seq[cursor++] ?? 0.5
+      )
+      expect(batchRes.success).toBe(true)
+      expect(batchRes.improved).toBe(true)
+      expect(batchRes.rolls).toBe(3)
+      expect(batchRes.ironSpent).toBe(30)
+      expect(equipmentManager.getRefinedIron()).toBe(ironStart - 30)
+      expect(equipmentManager.getArtifactOverallPercentile(longdan.instanceId)).toBeGreaterThan(0.64)
+    })
+
+    it('五虎神兵配置文案与 SoundFX 主输出路由完整性校验', () => {
+      const tigerIds = [
+        'artifact_qinglong',
+        'artifact_shemao',
+        'artifact_longdan',
+        'artifact_sherigong',
+        'artifact_zhanjin'
+      ]
+      for (const id of tigerIds) {
+        const art = artifacts.find((a) => a.id === id)
+        expect(art?.exclusiveResonance?.baseSkillDesc).toBeTruthy()
+        expect(art?.exclusiveResonance?.evolvedSkillDesc).toBeTruthy()
+        expect(art?.exclusiveResonance?.sameLevelDescs?.[5]).toBeTruthy()
+        expect(art?.exclusiveResonance?.generatingLevelDescs?.[5]).toBeTruthy()
+        expect(art?.exclusiveResonance?.ultimateDesc).toBeTruthy()
+
+        // 蒲元熔炉 Lv.5 同源摘要不得出现半截残句（如「每秒附加3.0%」丢失后续主语）或过长溢出
+        const summary = formatForgeResonanceSummary(art!.exclusiveResonance!.sameLevelDescs![5])
+        expect(summary.length).toBeGreaterThanOrEqual(12)
+        expect(summary.length).toBeLessThanOrEqual(44)
+        expect(summary).not.toMatch(/每秒附加\s*[\d.]+%$/)
+        expect(summary).not.toMatch(/[！!。]$/)
+
+        // 阶Ⅱ战法芯片提炼不得产出截断词缀
+        const evoChips = extractForgeChips(art!.exclusiveResonance!.evolvedSkillDesc!)
+        for (const c of evoChips) {
+          expect(c).not.toMatch(/最大生命剧$/)
+          expect(c).not.toMatch(/每秒附加/)
+        }
+      }
+
+      // 验证 SoundFX.getOutput 正确连接至 ctx.destination，不会自环静音
+      const mockDestination = { id: 'real_destination' }
+      const connectSpy = vi.fn()
+      const mockCtx: any = {
+        currentTime: 0,
+        state: 'running',
+        destination: mockDestination,
+        createGain: vi.fn(() => ({
+          gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: connectSpy
+        })),
+        createOscillator: vi.fn(() => ({
+          type: 'triangle',
+          frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn()
+        }))
+      }
+      ;(SoundFX as any).ctx = mockCtx
+      ;(SoundFX as any).masterGain = null
+      SoundFX.setMuted(false)
+      SoundFX.setVolume(1)
+      SoundFX.tick(0.2)
+      expect(connectSpy).toHaveBeenCalledWith(mockDestination)
+      ;(SoundFX as any).ctx = null
+      ;(SoundFX as any).masterGain = null
+    })
+
+    it('三才炼石坊 5×5 顺生矩阵统计（已收录格数 & 可升阶组数）与五行顺生闭环校验', () => {
+      // 矩阵严格按金 → 水 → 木 → 火 → 土真顺生闭环排布
+      expect(MATRIX_WUXINGS).toEqual(['metal', 'water', 'wood', 'fire', 'earth'])
+
+      // 初始空库应为 0/25 与 0 可升组
+      const mockHost: any = { equipmentManager }
+      expect(getGemCompendiumStats(mockHost)).toEqual({
+        collectedCells: 0,
+        readySynthGroups: 0
+      })
+
+      // 注入 3 颗火 Lv.2（满可升）+ 1 颗木 Lv.5（满阶不可再升，但计入收录）
+      equipmentManager.addGem('fire', 2)
+      equipmentManager.addGem('fire', 2)
+      equipmentManager.addGem('fire', 2)
+      equipmentManager.addGem('wood', 5)
+
+      expect(getGemCompendiumStats(mockHost)).toEqual({
+        collectedCells: 2,
+        readySynthGroups: 1
+      })
     })
   })
 })

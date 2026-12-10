@@ -1,4 +1,4 @@
-import Phaser from 'phaser'
+import type Phaser from 'phaser'
 import { EquipmentManager, EquipmentInstance } from '@/core/equipment/EquipmentManager'
 import { SaveManager } from '@/core/save/SaveManager'
 import { ProgressionManager, QUARTERMASTER_CATALOG } from '@/core/progression/ProgressionManager'
@@ -21,6 +21,25 @@ import {
   createInkButton,
   createInkDialog
 } from '@/ui/InkTheme'
+import {
+  formatCleanAffix,
+  getGemAveragePercentile,
+  extractForgeChips,
+  formatForgeResonanceSummary
+} from './equipmentTextFormatters'
+import {
+  renderGemCompendiumMatrixBody,
+  getGemCompendiumStats,
+  MATRIX_WUXINGS,
+  GemCompendiumState
+} from './GemCompendiumMatrixDialog'
+
+export {
+  formatCleanAffix,
+  getGemAveragePercentile,
+  extractForgeChips,
+  formatForgeResonanceSummary
+}
 
 export interface EquipmentWorkshopHost {
   equipmentManager: EquipmentManager
@@ -41,39 +60,20 @@ const ARTIFACT_BEAST_KEYS: Record<string, string> = {
   artifact_longdan: 'beast_xuanwu'
 }
 
-export function formatCleanAffix(affix: GemAffix): string {
-  const label = GEM_STAT_LABELS[affix.stat]
-  const val = affix.isPercentage ? `+${(affix.value * 100).toFixed(1)}%` : `+${affix.value}`
-  return `${label} ${val}`
-}
-
-export function getGemAveragePercentile(gem: Gem): number {
-  if (!gem.affixes || gem.affixes.length === 0) return 0
-  const total = gem.affixes.reduce((sum, af) => sum + getAffixPercentile(af), 0)
-  return total / gem.affixes.length
-}
-
 function getQualityBadge(pct: number): { label: string; color: string; fill: number } {
   if (pct >= 85) return { label: `极·${pct}%`, color: InkText.cinnabar, fill: 0xf6ece8 }
   if (pct >= 65) return { label: `上·${pct}%`, color: '#78520e', fill: 0xf4ecd8 }
   return { label: `中·${pct}%`, color: '#484236', fill: 0xf1ece0 }
 }
 
-function extractForgeChips(raw: string): string[] {
-  const clean = raw.replace(/\s+/g, '')
-  const matches = clean.match(
-    /【[金水木火土]·[裂湿毒灼重]】|【[金水木火土]生[金水木火土]·[^】]+】|(?:伤害提升至|额外造成|半径扩大|立即缩短|击杀返还|暴击[率伤]?|范围|攻速|冷却|定身|冰封|破甲|易伤|增伤|造成)[+-]?\d+(?:\.\d+)?[%s秒层倍码]?|\d+(?:\.\d+)?%[\u4e00-\u9fa5]{2,5}/g
-  )
-  if (!matches) return []
-  const uniq: string[] = []
-  for (const m of matches) {
-    const s = m.trim()
-    if (s.length >= 3 && s.length <= 12 && /[\u4e00-\u9fa5]/.test(s) && !uniq.includes(s)) {
-      uniq.push(s)
-      if (uniq.length >= 3) break
-    }
-  }
-  return uniq
+function animateDialogEntrance(scene: Phaser.Scene, panel: Phaser.GameObjects.Container): void {
+  panel.setAlpha(0)
+  scene.tweens.add({
+    targets: panel,
+    alpha: 1,
+    duration: 130,
+    ease: 'Cubic.easeOut'
+  })
 }
 
 function renderWorkshopHeader(
@@ -302,15 +302,23 @@ export function showArtifactReforgeChoiceDialog(
 ): void {
   const dialogW = 480
   const dialogH = 240
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    onClose: () => {
+      closeAll()
+      host.updateDetailPanel(equip)
+    }
   })
 
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   renderReforgeCompareBody(
     scene,
@@ -338,15 +346,21 @@ export function showArtifactReforgeChoiceDialog(
 export function showGemStatRangesDialog(scene: Phaser.Scene, gem: Gem): void {
   const dialogW = 680
   const dialogH = 386
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.ink,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
   })
 
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   renderWorkshopHeader(scene, panel, dialogW, {
     sealChar: '表',
@@ -458,15 +472,23 @@ export function showReforgeChoiceDialog(
 ): void {
   const dialogW = 480
   const dialogH = 240
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    onClose: () => {
+      closeAll()
+      host.selectGem(gem)
+    }
   })
 
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   renderReforgeCompareBody(
     scene,
@@ -554,15 +576,21 @@ export function showGemSynthesizeAffixSelectDialog(
 
   const dialogW = 620
   const dialogH = 432
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: InkColor.cinnabar,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
   })
 
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
@@ -750,42 +778,173 @@ export function showGemSynthesizeAffixSelectDialog(
   renderContent()
 }
 
+export interface GemWorkshopDialogOptions {
+  initialMode?: 'synth' | 'compendium'
+  initialFilterWx?: WuXing | 'all'
+  initialWuXing?: WuXing
+  initialLevel?: 1 | 2 | 3 | 4 | 5
+}
+
 /**
- * 【灵石三才升阶坊 · 祭坛与原位六选二锁词台】（V3 结构与交互级重塑）
- * - 左栏：完整顺生快筛 + 分页可合分组目录（绝不截断隐藏 4+ 分组）
- * - 右栏上：深宣三才合炼祭坛（三石聚鼎 → 实时发光高阶灵石预览，内置「换主石 / 优选低品副石」）
- * - 右栏中：原位「六选二词条直锁台」（彻底消灭二次套娃弹窗，默认 100% 锁定主石双词条，点选即实时刷新上方产出预览）
- * - 原位合炼礼赞扩散环 + 连合不退窗，出炉即支持「查看新灵石」或继续下一批三才升阶
+ * 【三才炼石坊 · 双模式统一工坊】（与【蒲元熔炉】严格对称）
+ * - 模式 A（三才合炼升阶）：顺生快筛 + 分页分组目录 + 深宣聚鼎祭坛 + 原位六选二锁词台 + 连合高阶直通车
+ * - 模式 B（灵石鉴 · 5×5 顺生矩阵）：25 阶藏石收集总览 + 相对满阶数值刻度尺 + 神兵同源/相生寻主，满 3 颗支持零闪烁原地切入模式 A 合炼
  */
-export function showGemSynthesisPanel(
+export function showGemWorkshopDialog(
   scene: Phaser.Scene,
   host: EquipmentWorkshopHost,
-  initialFilterWx: WuXing | 'all' = 'all'
+  options: GemWorkshopDialogOptions = {}
 ): void {
-  const dialogW = 920
-  const dialogH = 568
-  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
-    stroke: InkColor.ink,
-    strokeWidth: 2
-  })
-
+  const dialogW = 940
+  const dialogH = 588
+  let closed = false
+  let navKeyHandler: ((e: KeyboardEvent) => void) | undefined
   const activeTweens: Phaser.Tweens.Tween[] = []
   const clearTweens = () => {
     while (activeTweens.length > 0) activeTweens.pop()?.stop()
   }
-  const closeAll = () => {
+  const cleanupListeners = () => {
+    if (navKeyHandler && scene.input?.keyboard) {
+      scene.input.keyboard.off('keydown', navKeyHandler)
+      navKeyHandler = undefined
+    }
+  }
+
+  let closeAll = () => {}
+  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
+    stroke: InkColor.ink,
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
+  })
+
+  closeAll = () => {
+    if (closed) return
+    closed = true
     clearTweens()
+    cleanupListeners()
     overlay.destroy()
     panel.destroy()
   }
+  overlay.once('destroy', cleanupListeners)
+  animateDialogEntrance(scene, panel)
 
-  let filterWx: WuXing | 'all' = initialFilterWx
+  let mode: 'synth' | 'compendium' = options.initialMode ?? 'synth'
+  let filterWx: WuXing | 'all' = options.initialFilterWx ?? 'all'
   let groupPage = 0
+  let syncPageToSelected = false
   let selectedGroupKey: string | null = null
   let selectedMainGemId: string | null = null
   let selectedFodderIds: string[] = []
   let lockedAffixIndices: number[] = [0, 1]
   let lastCraftedGem: Gem | null = null
+  let latestGroupKeys: string[] = []
+
+  const compState: GemCompendiumState = {
+    selectedWx:
+      options.initialWuXing ||
+      (options.initialFilterWx && options.initialFilterWx !== 'all'
+        ? options.initialFilterWx
+        : 'wood'),
+    selectedLv: options.initialLevel ?? 5,
+    adaptTab: 'same'
+  }
+
+  const syncCompendiumFromActiveGroup = () => {
+    if (!selectedGroupKey) return
+    const [wxRaw, lvRaw] = selectedGroupKey.split('_')
+    if (MATRIX_WUXINGS.includes(wxRaw as WuXing)) {
+      compState.selectedWx = wxRaw as WuXing
+    }
+    const parsedLv = parseInt(lvRaw, 10)
+    if (parsedLv >= 1 && parsedLv <= 5) {
+      compState.selectedLv = parsedLv as 1 | 2 | 3 | 4 | 5
+    }
+  }
+
+  const syncSynthFromCompendium = () => {
+    if (
+      compState.selectedLv < 5 &&
+      host.equipmentManager.getGemCountByWuXingAndLevel(compState.selectedWx, compState.selectedLv) > 0
+    ) {
+      filterWx = 'all'
+      selectedGroupKey = `${compState.selectedWx}_${compState.selectedLv}`
+      syncPageToSelected = true
+      selectedMainGemId = null
+      selectedFodderIds = []
+      lockedAffixIndices = [0, 1]
+    }
+  }
+
+  if (scene.input?.keyboard) {
+    navKeyHandler = (e: KeyboardEvent) => {
+      if (closed) return
+      const key = e.key
+      if (key === 'q' || key === 'Q' || key === 'e' || key === 'E') {
+        e.preventDefault()
+        if (mode === 'synth') {
+          syncCompendiumFromActiveGroup()
+          mode = 'compendium'
+        } else {
+          syncSynthFromCompendium()
+          mode = 'synth'
+        }
+        SoundFX.tick(0.22)
+        renderModal()
+        return
+      }
+
+      if (mode === 'synth') {
+        if (latestGroupKeys.length <= 1) return
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
+          e.preventDefault()
+          const curIdx = Math.max(0, latestGroupKeys.indexOf(selectedGroupKey || ''))
+          const nextIdx =
+            key === 'ArrowUp'
+              ? (curIdx - 1 + latestGroupKeys.length) % latestGroupKeys.length
+              : (curIdx + 1) % latestGroupKeys.length
+          selectedGroupKey = latestGroupKeys[nextIdx]
+          groupPage = Math.floor(nextIdx / 6)
+          selectedMainGemId = null
+          selectedFodderIds = []
+          lockedAffixIndices = [0, 1]
+          SoundFX.tick(0.18)
+          renderModal()
+        }
+      } else {
+        const wxIdx = MATRIX_WUXINGS.indexOf(compState.selectedWx)
+        if (key === 'ArrowUp') {
+          e.preventDefault()
+          compState.selectedWx =
+            MATRIX_WUXINGS[(wxIdx - 1 + MATRIX_WUXINGS.length) % MATRIX_WUXINGS.length]
+          SoundFX.tick(0.18)
+          renderModal()
+        } else if (key === 'ArrowDown') {
+          e.preventDefault()
+          compState.selectedWx = MATRIX_WUXINGS[(wxIdx + 1) % MATRIX_WUXINGS.length]
+          SoundFX.tick(0.18)
+          renderModal()
+        } else if (key === 'ArrowLeft') {
+          e.preventDefault()
+          if (compState.selectedLv > 1) {
+            compState.selectedLv = (compState.selectedLv - 1) as 1 | 2 | 3 | 4 | 5
+            SoundFX.tick(0.18)
+            renderModal()
+          }
+        } else if (key === 'ArrowRight') {
+          e.preventDefault()
+          if (compState.selectedLv < 5) {
+            compState.selectedLv = (compState.selectedLv + 1) as 1 | 2 | 3 | 4 | 5
+            SoundFX.tick(0.18)
+            renderModal()
+          }
+        }
+      }
+    }
+    scene.input.keyboard.on('keydown', navKeyHandler)
+  }
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
@@ -828,533 +987,679 @@ export function showGemSynthesisPanel(
     clearTweens()
     dynamicGroup.removeAll(true)
 
-    const wuXingsAll: WuXing[] = ['metal', 'water', 'wood', 'fire', 'earth']
-    const wuXings: WuXing[] = filterWx === 'all' ? wuXingsAll : [filterWx]
-    const groups: { key: string; wuXing: WuXing; level: number; gems: Gem[] }[] = []
-
-    wuXings.forEach((wx) => {
-      for (let lv = 1; lv < 5; lv++) {
-        const g = host.equipmentManager.getGemsByWuXingAndLevel(wx, lv)
-        if (g.length > 0) {
-          groups.push({ key: `${wx}_${lv}`, wuXing: wx, level: lv, gems: g })
-        }
-      }
-    })
-
-    groups.sort((a, b) => {
-      const canA = a.gems.length >= 3 ? 1 : 0
-      const canB = b.gems.length >= 3 ? 1 : 0
-      if (canA !== canB) return canB - canA
-      if (b.gems.length !== a.gems.length) return b.gems.length - a.gems.length
-      return b.level - a.level
-    })
-
-    const readyGroupsCount = groups.filter((g) => g.gems.length >= 3).length
+    const { collectedCells, readySynthGroups } = getGemCompendiumStats(host)
 
     renderWorkshopHeader(scene, dynamicGroup, dialogW, {
-      sealChar: '升',
+      sealChar: '炼',
       sealColor: InkColor.cinnabar,
-      title: '灵石三才升阶坊',
+      title: '三才炼石坊 · 升阶与灵石鉴',
       pills: [
         {
-          text: readyGroupsCount > 0 ? `可升阶 ${readyGroupsCount} 组` : '暂未满 3 颗',
-          fill: readyGroupsCount > 0 ? 0xeaf0e3 : 0xf1ece0,
-          border: readyGroupsCount > 0 ? 0x3b6b38 : InkColor.inkFaint,
-          hex: readyGroupsCount > 0 ? '#2c5929' : '#484236'
+          text: readySynthGroups > 0 ? `可升阶 ${readySynthGroups} 组` : '暂未满 3 颗',
+          fill: readySynthGroups > 0 ? 0xeaf0e3 : 0xf1ece0,
+          border: readySynthGroups > 0 ? 0x3b6b38 : InkColor.inkFaint,
+          hex: readySynthGroups > 0 ? '#2c5929' : '#484236'
+        },
+        {
+          text: `图鉴收录 ${collectedCells}/25`,
+          fill: 0xf4ecd8,
+          border: 0xa0782f,
+          hex: '#78520e'
         }
       ],
       onClose: closeAll
     })
 
-    // ===== 左栏：顺生快筛 + 完整分页分组目录（x = 22, w = 282, h = 466） =====
-    const leftX = 22
-    const topY = 54
-    const leftW = 282
-    const bodyH = 466
-
-    const leftShell = scene.add.graphics()
-    leftShell.fillStyle(0xf8f4ea, 0.97)
-    leftShell.fillRoundedRect(leftX, topY, leftW, bodyH, 6)
-    leftShell.lineStyle(1.1, InkColor.inkFaint, 0.45)
-    leftShell.strokeRoundedRect(leftX, topY, leftW, bodyH, 6)
-    dynamicGroup.add(leftShell)
-
-    // 顺生 6 键快筛
-    const filterItems: { key: WuXing | 'all'; label: string }[] = [
-      { key: 'all', label: '全' },
-      { key: 'metal', label: '金' },
-      { key: 'water', label: '水' },
-      { key: 'wood', label: '木' },
-      { key: 'fire', label: '火' },
-      { key: 'earth', label: '土' }
-    ]
-    const fBtnW = 40
-    const fGap = 5
-    const fStartX = leftX + 9
-    filterItems.forEach((f, idx) => {
-      const fx = fStartX + idx * (fBtnW + fGap) + Math.round(fBtnW / 2)
-      const act = filterWx === f.key
-      const palCol = f.key === 'all' ? InkColor.cinnabar : WUXING_PALETTE[f.key].color
-      dynamicGroup.add(
-        createInkButton(scene, fx, topY + 20, fBtnW, 24, f.label, {
-          fill: act ? palCol : 0xf1ece0,
-          hoverFill: act ? palCol : 0xfcf9f2,
-          stroke: act ? palCol : InkColor.inkFaint,
-          textColor: act ? '#fbf7ee' : '#383228',
+    // 顶部双模式切换带（与蒲元熔炉完全对称）
+    const modeY = 66
+    dynamicGroup.add(
+      createInkButton(
+        scene,
+        136,
+        modeY,
+        228,
+        28,
+        readySynthGroups > 0 ? `◆ 三才合炼升阶（可升 ${readySynthGroups} 组）` : '◆ 三才合炼升阶',
+        {
+          fill: mode === 'synth' ? InkColor.cinnabar : readySynthGroups > 0 ? 0xf4ecd8 : 0xf1ece0,
+          hoverFill: mode === 'synth' ? 0xb2362e : 0xfcf9f2,
+          textColor: mode === 'synth' ? '#fbf7ee' : readySynthGroups > 0 ? '#78520e' : '#1f1b16',
           fontSize: 12,
+          stroke: mode === 'synth' ? InkColor.cinnabar : readySynthGroups > 0 ? 0xa0782f : InkColor.inkFaint,
           onClick: () => {
-            SoundFX.bowSnap(0.18)
-            filterWx = f.key
-            groupPage = 0
-            selectedGroupKey = null
+            if (mode === 'synth') return
+            SoundFX.tick(0.22)
+            syncSynthFromCompendium()
+            mode = 'synth'
+            renderModal()
+          }
+        }
+      )
+    )
+    dynamicGroup.add(
+      createInkButton(
+        scene,
+        388,
+        modeY,
+        244,
+        28,
+        `◆ 灵石鉴 · 5×5 顺生矩阵 (${collectedCells}/25)`,
+        {
+          fill: mode === 'compendium' ? InkColor.cinnabar : 0xf1ece0,
+          hoverFill: mode === 'compendium' ? 0xb2362e : 0xfcf9f2,
+          textColor: mode === 'compendium' ? '#fbf7ee' : '#1f1b16',
+          fontSize: 12,
+          stroke: mode === 'compendium' ? InkColor.cinnabar : InkColor.inkFaint,
+          onClick: () => {
+            if (mode === 'compendium') return
+            SoundFX.tick(0.22)
+            syncCompendiumFromActiveGroup()
+            mode = 'compendium'
+            renderModal()
+          }
+        }
+      )
+    )
+    dynamicGroup.add(
+      inkText(
+        scene,
+        dialogW - 22,
+        modeY,
+        mode === 'synth'
+          ? '满 3 颗同系同阶可升 · 主石词条 100% 继承'
+          : '金→水→木→火→土顺生 · 查满阶上限与神兵寻主',
+        {
+          size: 12,
+          color: '#484236',
+          bold: true,
+          originX: 1,
+          originY: 0.5
+        }
+      )
+    )
+
+    const topY = 88
+    const bodyH = 462
+
+    if (mode === 'compendium') {
+      renderGemCompendiumMatrixBody(
+        scene,
+        dynamicGroup,
+        host,
+        compState,
+        {
+          onStateChange: renderModal,
+          onSwitchToSynth: (wx, lv) => {
+            mode = 'synth'
+            filterWx = 'all'
+            selectedGroupKey = `${wx}_${lv}`
+            syncPageToSelected = true
             selectedMainGemId = null
             selectedFodderIds = []
             lockedAffixIndices = [0, 1]
             renderModal()
-          }
-        })
-      )
-    })
-
-    if (groups.length === 0) {
-      dynamicGroup.add(
-        inkText(
-          scene,
-          leftX + Math.round(leftW / 2),
-          topY + 210,
-          '当前筛选下暂无\nLv.1 ~ Lv.4 灵石',
-          { size: 13, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
-        )
-      )
-      // 右栏空态说明
-      const rEmptyG = scene.add.graphics()
-      rEmptyG.fillStyle(0xfcf9f2, 0.98)
-      rEmptyG.fillRoundedRect(316, topY, 582, bodyH, 6)
-      rEmptyG.lineStyle(1.1, InkColor.inkFaint, 0.45)
-      rEmptyG.strokeRoundedRect(316, topY, 582, bodyH, 6)
-      dynamicGroup.add(rEmptyG)
-      dynamicGroup.add(
-        inkText(
-          scene,
-          607,
-          topY + 210,
-          '暂无可用于三才升阶的低阶灵石\n通关 15 波战役或无尽北伐后可获得大量五行灵石',
-          { size: 14, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
-        )
+          },
+          onOpenQuartermaster: () => {
+            closeAll()
+            showQuartermasterDialog(scene, host)
+          },
+          onClose: closeAll
+        },
+        topY,
+        bodyH
       )
     } else {
-      const pageSize = 6
-      const totalPages = Math.max(1, Math.ceil(groups.length / pageSize))
-      groupPage = Math.max(0, Math.min(groupPage, totalPages - 1))
+      const wuXingsAll: WuXing[] = ['metal', 'water', 'wood', 'fire', 'earth']
+      const wuXings: WuXing[] = filterWx === 'all' ? wuXingsAll : [filterWx]
+      const groups: { key: string; wuXing: WuXing; level: number; gems: Gem[] }[] = []
 
-      const activeGrp = groups.find((g) => g.key === selectedGroupKey) || groups[0]
-      selectedGroupKey = activeGrp.key
-
-      const sortedByHigh = [...activeGrp.gems].sort(
-        (a, b) => getGemAveragePercentile(b) - getGemAveragePercentile(a)
-      )
-      const mainGem = activeGrp.gems.find((g) => g.id === selectedMainGemId) || sortedByHigh[0]
-      selectedMainGemId = mainGem.id
-
-      selectedFodderIds = selectedFodderIds.filter(
-        (id) => id !== mainGem.id && activeGrp.gems.some((g) => g.id === id)
-      )
-      if (activeGrp.gems.length >= 3 && selectedFodderIds.length < 2) {
-        selectedFodderIds = autoFillLowPercentileFodder(mainGem, activeGrp.gems)
-      }
-
-      // 渲染左栏当前页分组（最多 6 组/页）
-      const pageGroups = groups.slice(groupPage * pageSize, (groupPage + 1) * pageSize)
-      const gRowH = 58
-      const gGap = 7
-      const gStartY = topY + 42
-
-      pageGroups.forEach((grp, idx) => {
-        const gy = gStartY + idx * (gRowH + gGap)
-        const p = WUXING_PALETTE[grp.wuXing]
-        const canS = grp.gems.length >= 3
-        const isSel = grp.key === activeGrp.key
-        const gw = leftW - 18
-        const gx = leftX + 9
-
-        const gBg = scene.add.graphics()
-        gBg.fillStyle(isSel ? 0xfffaf2 : 0xfcf9f2, canS || isSel ? 0.99 : 0.8)
-        gBg.fillRoundedRect(gx, gy, gw, gRowH, 5)
-        gBg.lineStyle(isSel ? 1.6 : 1, isSel ? InkColor.cinnabar : canS ? p.border : InkColor.inkFaint, isSel ? 0.96 : 0.45)
-        gBg.strokeRoundedRect(gx, gy, gw, gRowH, 5)
-        gBg.fillStyle(isSel ? InkColor.cinnabar : p.color, canS || isSel ? 0.94 : 0.45)
-        gBg.fillRoundedRect(gx, gy, 4, gRowH, { tl: 5, bl: 5, tr: 0, br: 0 })
-        dynamicGroup.add(gBg)
-
-        const iconKey = `gem_icon_${grp.wuXing}_${grp.level}`
-        if (scene.textures.exists(iconKey)) {
-          dynamicGroup.add(scene.add.image(gx + 26, gy + Math.round(gRowH / 2), iconKey).setScale(0.56))
-        }
-
-        dynamicGroup.add(
-          inkText(scene, gx + 48, gy + 19, `${p.char} · ${getGemName(grp.gems[0])}`, {
-            size: 13,
-            color: isSel ? InkText.cinnabar : '#1f1b16',
-            bold: true,
-            originX: 0,
-            originY: 0.5
-          })
-        )
-        dynamicGroup.add(
-          inkText(scene, gx + 48, gy + 40, `Lv.${grp.level} → Lv.${grp.level + 1} · 存 ${grp.gems.length} 颗`, {
-            size: 12,
-            color: canS ? '#2c5929' : '#484236',
-            bold: canS,
-            originX: 0,
-            originY: 0.5
-          })
-        )
-
-        if (canS) {
-          const tagG = scene.add.graphics()
-          tagG.fillStyle(isSel ? InkColor.cinnabar : 0x3b6b38, 0.95)
-          tagG.fillRoundedRect(gx + gw - 42, gy + 19, 34, 20, 4)
-          dynamicGroup.add(tagG)
-          dynamicGroup.add(
-            inkText(scene, gx + gw - 25, gy + 29, '可升', {
-              size: 12,
-              color: '#fbf7ee',
-              bold: true,
-              originX: 0.5,
-              originY: 0.5
-            })
-          )
-        } else {
-          dynamicGroup.add(
-            inkText(scene, gx + gw - 10, gy + 29, `${grp.gems.length}/3`, {
-              size: 12,
-              color: '#484236',
-              bold: true,
-              originX: 1,
-              originY: 0.5
-            })
-          )
-        }
-
-        const hit = scene.add
-          .zone(gx + Math.round(gw / 2), gy + Math.round(gRowH / 2), gw, gRowH)
-          .setInteractive({ useHandCursor: true })
-        hit.on('pointerdown', () => {
-          SoundFX.bowSnap(0.18)
-          selectedGroupKey = grp.key
-          selectedMainGemId = null
-          selectedFodderIds = []
-          lockedAffixIndices = [0, 1]
-          renderModal()
-        })
-        dynamicGroup.add(hit)
-      })
-
-      // 左栏底部分页栏
-      const pBarY = topY + bodyH - 22
-      dynamicGroup.add(
-        inkText(
-          scene,
-          leftX + Math.round(leftW / 2),
-          pBarY,
-          `共 ${groups.length} 组 · 第 ${groupPage + 1}/${totalPages} 页`,
-          { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
-        )
-      )
-      if (totalPages > 1) {
-        if (groupPage > 0) {
-          dynamicGroup.add(
-            createInkButton(scene, leftX + 34, pBarY, 48, 22, '‹ 上页', {
-              fill: 0xf1ece0,
-              hoverFill: 0xfcf9f2,
-              textColor: '#1f1b16',
-              fontSize: 12,
-              stroke: InkColor.inkFaint,
-              onClick: () => {
-                groupPage--
-                renderModal()
-              }
-            })
-          )
-        }
-        if (groupPage < totalPages - 1) {
-          dynamicGroup.add(
-            createInkButton(scene, leftX + leftW - 34, pBarY, 48, 22, '下页 ›', {
-              fill: 0xf1ece0,
-              hoverFill: 0xfcf9f2,
-              textColor: '#1f1b16',
-              fontSize: 12,
-              stroke: InkColor.inkFaint,
-              onClick: () => {
-                groupPage++
-                renderModal()
-              }
-            })
-          )
-        }
-      }
-
-      // ===== 右栏：三才合炼祭坛 + 原位六选二词条锁台（x = 316, w = 582, h = 466） =====
-      const rx = 316
-      const rw = 582
-      const pal = WUXING_PALETTE[activeGrp.wuXing]
-      const canSynth = activeGrp.gems.length >= 3
-      const nextLv = Math.min(5, activeGrp.level + 1)
-      const nextGemName = getGemName({ id: '', wuXing: activeGrp.wuXing, level: nextLv })
-
-      const fodder1 = activeGrp.gems.find((g) => g.id === selectedFodderIds[0]) || null
-      const fodder2 = activeGrp.gems.find((g) => g.id === selectedFodderIds[1]) || null
-      const toConsume = [mainGem, ...(fodder1 ? [fodder1] : []), ...(fodder2 ? [fodder2] : [])]
-
-      // 汇总三石 6 条候选词条（默认锁定主石的 0, 1 两条）
-      const candidates: Array<{
-        gemRole: string
-        isMain: boolean
-        affix: GemAffix
-        stat: GemStatType
-        percentile: number
-        expectedVal: number
-      }> = []
-      toConsume.forEach((g, idx) => {
-        ;(g.affixes || []).forEach((af) => {
-          const pct = getAffixPercentile(af)
-          const rNext = GEM_STAT_RANGES[af.stat][nextLv]
-          candidates.push({
-            gemRole: idx === 0 ? '主石' : `副石${idx}`,
-            isMain: idx === 0,
-            affix: af,
-            stat: af.stat,
-            percentile: pct,
-            expectedVal: rNext.min + (rNext.max - rNext.min) * pct
-          })
-        })
-      })
-
-      lockedAffixIndices = lockedAffixIndices.filter((i) => i >= 0 && i < candidates.length)
-      if (lockedAffixIndices.length < Math.min(2, candidates.length)) {
-        lockedAffixIndices = candidates.length >= 2 ? [0, 1] : candidates.length === 1 ? [0] : []
-      }
-
-      // --- 右栏上：深宣三才合炼祭坛（y = 54, h = 190） ---
-      const altarY = topY
-      const altarH = 190
-      const altarG = scene.add.graphics()
-      altarG.fillStyle(0x181410, 0.98)
-      altarG.fillRoundedRect(rx, altarY, rw, altarH, 6)
-      altarG.lineStyle(1.4, pal.border, 0.82)
-      altarG.strokeRoundedRect(rx, altarY, rw, altarH, 6)
-      altarG.fillStyle(pal.color, 0.94)
-      altarG.fillRoundedRect(rx, altarY, rw, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
-
-      // 汇聚金线：左三石 → 右产出圆盘
-      const convJoinX = rx + 362
-      const outCenterX = rx + 476
-      const outCenterY = altarY + 96
-      altarG.lineStyle(1.8, canSynth ? 0xd4af37 : 0x6b604f, canSynth ? 0.85 : 0.45)
-      altarG.lineBetween(rx + 338, altarY + 66, convJoinX, outCenterY)
-      altarG.lineBetween(rx + 338, altarY + 132, convJoinX, outCenterY)
-      altarG.lineStyle(2.4, canSynth ? InkColor.cinnabar : 0x6b604f, canSynth ? 0.95 : 0.45)
-      altarG.lineBetween(convJoinX, outCenterY, rx + 394, outCenterY)
-      altarG.fillStyle(canSynth ? 0xe8c468 : 0x6b604f, 0.95)
-      altarG.fillCircle(convJoinX, outCenterY, 5)
-
-      // 右侧产出圆盘光环
-      altarG.fillStyle(pal.color, 0.16)
-      altarG.fillRoundedRect(rx + 394, altarY + 16, 174, 158, 6)
-      altarG.lineStyle(1.4, nextLv === 5 ? 0xd4af37 : pal.glow, 0.88)
-      altarG.strokeRoundedRect(rx + 394, altarY + 16, 174, 158, 6)
-      altarG.lineStyle(1, 0xe8c468, 0.4)
-      altarG.strokeCircle(outCenterX, altarY + 62, 30)
-      dynamicGroup.add(altarG)
-
-      // 祭坛左上标题 + 快捷工具钮
-      dynamicGroup.add(
-        inkText(scene, rx + 14, altarY + 20, `◆ 三才聚鼎 · ${pal.char}系 Lv.${activeGrp.level} → Lv.${nextLv}`, {
-          size: 13,
-          color: '#f5dfa2',
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
-      )
-      if (canSynth) {
-        dynamicGroup.add(
-          createInkButton(scene, rx + 334, altarY + 20, 96, 22, '优选低品副石', {
-            fill: 0x2c241c,
-            hoverFill: 0x3b3024,
-            textColor: '#f5dfa2',
-            fontSize: 12,
-            stroke: 0xa0782f,
-            onClick: () => {
-              selectedFodderIds = autoFillLowPercentileFodder(mainGem, activeGrp.gems)
-              lockedAffixIndices = [0, 1]
-              SoundFX.bowSnap(0.22)
-              host.showMessage('已优选 2 颗最低分位闲置副石')
-              renderModal()
-            }
-          })
-        )
-      }
-
-      // 主石槽（宽条 x = rx+14, y = altarY+38, w = 324, h = 58）
-      const mainPct = Math.round(getGemAveragePercentile(mainGem) * 100)
-      const mainG = scene.add.graphics()
-      mainG.fillStyle(0x2b201b, 0.98)
-      mainG.fillRoundedRect(rx + 14, altarY + 38, 324, 58, 5)
-      mainG.lineStyle(1.6, InkColor.cinnabar, 0.95)
-      mainG.strokeRoundedRect(rx + 14, altarY + 38, 324, 58, 5)
-      dynamicGroup.add(mainG)
-
-      const mainIcon = `gem_icon_${mainGem.wuXing}_${mainGem.level}`
-      if (scene.textures.exists(mainIcon)) {
-        dynamicGroup.add(scene.add.image(rx + 40, altarY + 67, mainIcon).setScale(0.6))
-      }
-      dynamicGroup.add(
-        inkText(scene, rx + 66, altarY + 54, `★ 主石 · 品相 ${mainPct}%`, {
-          size: 12,
-          color: '#f5dfa2',
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
-      )
-      dynamicGroup.add(
-        inkText(
-          scene,
-          rx + 66,
-          altarY + 76,
-          (mainGem.affixes || []).map((a) => formatCleanAffix(a)).join('  ·  '),
-          { size: 12, color: '#fbf7ee', bold: true, originX: 0, originY: 0.5 }
-        )
-      )
-      if (activeGrp.gems.length > 1) {
-        dynamicGroup.add(
-          createInkButton(scene, rx + 296, altarY + 54, 72, 22, '换主石 ↻', {
-            fill: 0x3b2c22,
-            hoverFill: 0x4f3b2e,
-            textColor: '#fbf7ee',
-            fontSize: 12,
-            stroke: 0xa0782f,
-            onClick: () => {
-              const curIdx = activeGrp.gems.findIndex((g) => g.id === mainGem.id)
-              const nextGem = activeGrp.gems[(curIdx + 1) % activeGrp.gems.length]
-              selectedMainGemId = nextGem.id
-              selectedFodderIds =
-                activeGrp.gems.length >= 3
-                  ? autoFillLowPercentileFodder(nextGem, activeGrp.gems)
-                  : []
-              lockedAffixIndices = [0, 1]
-              SoundFX.bowSnap(0.18)
-              renderModal()
-            }
-          })
-        )
-      }
-
-      // 两枚副石槽并排（y = altarY + 104, h = 70, w = 158 × 2）
-      const fodW = 158
-      ;[
-        { gem: fodder1, idx: 0, label: '副石 1' },
-        { gem: fodder2, idx: 1, label: '副石 2' }
-      ].forEach((fd, i) => {
-        const fx = rx + 14 + i * (fodW + 8)
-        const fy = altarY + 104
-        const fg = scene.add.graphics()
-        fg.fillStyle(fd.gem ? 0x241f1a : 0x1e1a16, 0.96)
-        fg.fillRoundedRect(fx, fy, fodW, 70, 5)
-        fg.lineStyle(1.1, fd.gem ? pal.border : 0x5c5244, 0.75)
-        fg.strokeRoundedRect(fx, fy, fodW, 70, 5)
-        dynamicGroup.add(fg)
-
-        if (fd.gem) {
-          const pct = Math.round(getGemAveragePercentile(fd.gem) * 100)
-          const ik = `gem_icon_${fd.gem.wuXing}_${fd.gem.level}`
-          if (scene.textures.exists(ik)) {
-            dynamicGroup.add(scene.add.image(fx + 22, fy + 36, ik).setScale(0.48))
+      wuXings.forEach((wx) => {
+        for (let lv = 1; lv < 5; lv++) {
+          const g = host.equipmentManager.getGemsByWuXingAndLevel(wx, lv)
+          if (g.length > 0) {
+            groups.push({ key: `${wx}_${lv}`, wuXing: wx, level: lv, gems: g })
           }
+        }
+      })
+
+      groups.sort((a, b) => {
+        const canA = a.gems.length >= 3 ? 1 : 0
+        const canB = b.gems.length >= 3 ? 1 : 0
+        if (canA !== canB) return canB - canA
+        if (b.gems.length !== a.gems.length) return b.gems.length - a.gems.length
+        return b.level - a.level
+      })
+      latestGroupKeys = groups.map((g) => g.key)
+
+      // ===== 左栏：顺生快筛 + 完整分页分组目录（x = 22, w = 286, h = 462） =====
+      const leftX = 22
+      const leftW = 286
+
+      const leftShell = scene.add.graphics()
+      leftShell.fillStyle(0xf8f4ea, 0.97)
+      leftShell.fillRoundedRect(leftX, topY, leftW, bodyH, 6)
+      leftShell.lineStyle(1.1, InkColor.inkFaint, 0.45)
+      leftShell.strokeRoundedRect(leftX, topY, leftW, bodyH, 6)
+      dynamicGroup.add(leftShell)
+
+      // 顺生 6 键快筛
+      const filterItems: { key: WuXing | 'all'; label: string }[] = [
+        { key: 'all', label: '全' },
+        { key: 'metal', label: '金' },
+        { key: 'water', label: '水' },
+        { key: 'wood', label: '木' },
+        { key: 'fire', label: '火' },
+        { key: 'earth', label: '土' }
+      ]
+      const fBtnW = 40
+      const fGap = 5
+      const fStartX = leftX + 11
+      filterItems.forEach((f, idx) => {
+        const fx = fStartX + idx * (fBtnW + fGap) + Math.round(fBtnW / 2)
+        const act = filterWx === f.key
+        const palCol = f.key === 'all' ? InkColor.cinnabar : WUXING_PALETTE[f.key].color
+        dynamicGroup.add(
+          createInkButton(scene, fx, topY + 20, fBtnW, 24, f.label, {
+            fill: act ? palCol : 0xf1ece0,
+            hoverFill: act ? palCol : 0xfcf9f2,
+            stroke: act ? palCol : InkColor.inkFaint,
+            textColor: act ? '#fbf7ee' : '#383228',
+            fontSize: 12,
+            onClick: () => {
+              SoundFX.tick(0.2)
+              filterWx = f.key
+              groupPage = 0
+              selectedGroupKey = null
+              selectedMainGemId = null
+              selectedFodderIds = []
+              lockedAffixIndices = [0, 1]
+              renderModal()
+            }
+          })
+        )
+      })
+
+      if (groups.length === 0) {
+        dynamicGroup.add(
+          inkText(
+            scene,
+            leftX + Math.round(leftW / 2),
+            topY + 210,
+            '当前筛选下暂无\nLv.1 ~ Lv.4 灵石',
+            { size: 13, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
+          )
+        )
+        const rEmptyG = scene.add.graphics()
+        rEmptyG.fillStyle(0xfcf9f2, 0.98)
+        rEmptyG.fillRoundedRect(320, topY, 598, bodyH, 6)
+        rEmptyG.lineStyle(1.1, InkColor.inkFaint, 0.45)
+        rEmptyG.strokeRoundedRect(320, topY, 598, bodyH, 6)
+        dynamicGroup.add(rEmptyG)
+        dynamicGroup.add(
+          inkText(
+            scene,
+            619,
+            topY + 210,
+            '暂无可用于三才升阶的低阶灵石\n通关 15 波战役或无尽北伐后可获得大量五行灵石',
+            { size: 14, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
+          )
+        )
+      } else {
+        const pageSize = 6
+        const totalPages = Math.max(1, Math.ceil(groups.length / pageSize))
+        if (syncPageToSelected && selectedGroupKey) {
+          const foundIdx = groups.findIndex((g) => g.key === selectedGroupKey)
+          if (foundIdx >= 0) groupPage = Math.floor(foundIdx / pageSize)
+          syncPageToSelected = false
+        }
+        groupPage = Math.max(0, Math.min(groupPage, totalPages - 1))
+
+        const activeGrp = groups.find((g) => g.key === selectedGroupKey) || groups[0]
+        selectedGroupKey = activeGrp.key
+
+        const sortedByHigh = [...activeGrp.gems].sort(
+          (a, b) => getGemAveragePercentile(b) - getGemAveragePercentile(a)
+        )
+        const mainGem = activeGrp.gems.find((g) => g.id === selectedMainGemId) || sortedByHigh[0]
+        selectedMainGemId = mainGem.id
+
+        selectedFodderIds = selectedFodderIds.filter(
+          (id) => id !== mainGem.id && activeGrp.gems.some((g) => g.id === id)
+        )
+        if (activeGrp.gems.length >= 3 && selectedFodderIds.length < 2) {
+          selectedFodderIds = autoFillLowPercentileFodder(mainGem, activeGrp.gems)
+        }
+
+        // 渲染左栏当前页分组（最多 6 组/页）
+        const pageGroups = groups.slice(groupPage * pageSize, (groupPage + 1) * pageSize)
+        const gRowH = 58
+        const gGap = 6
+        const gStartY = topY + 40
+
+        pageGroups.forEach((grp, idx) => {
+          const gy = gStartY + idx * (gRowH + gGap)
+          const p = WUXING_PALETTE[grp.wuXing]
+          const canS = grp.gems.length >= 3
+          const isSel = grp.key === activeGrp.key
+          const gw = leftW - 18
+          const gx = leftX + 9
+
+          const gBg = scene.add.graphics()
+          const drawGroupCard = (hovered: boolean) => {
+            gBg.clear()
+            gBg.fillStyle(
+              isSel ? 0xfffaf2 : hovered ? 0xfffdf8 : 0xfcf9f2,
+              canS || isSel || hovered ? 0.99 : 0.84
+            )
+            gBg.fillRoundedRect(gx, gy, gw, gRowH, 5)
+            gBg.lineStyle(
+              isSel ? 1.6 : hovered ? 1.3 : 1,
+              isSel ? InkColor.cinnabar : hovered ? p.color : canS ? p.border : InkColor.inkFaint,
+              isSel ? 0.96 : hovered ? 0.88 : 0.45
+            )
+            gBg.strokeRoundedRect(gx, gy, gw, gRowH, 5)
+            gBg.fillStyle(isSel ? InkColor.cinnabar : p.color, canS || isSel || hovered ? 0.94 : 0.45)
+            gBg.fillRoundedRect(gx, gy, 4, gRowH, { tl: 5, bl: 5, tr: 0, br: 0 })
+          }
+          drawGroupCard(false)
+          dynamicGroup.add(gBg)
+
+          const iconKey = `gem_icon_${grp.wuXing}_${grp.level}`
+          if (scene.textures.exists(iconKey)) {
+            dynamicGroup.add(scene.add.image(gx + 26, gy + Math.round(gRowH / 2), iconKey).setScale(0.56))
+          }
+
           dynamicGroup.add(
-            inkText(scene, fx + 42, fy + 18, `${fd.label} · ${pct}%`, {
-              size: 12,
-              color: '#e8d5a8',
+            inkText(scene, gx + 48, gy + 19, `${p.char} · ${getGemName(grp.gems[0])}`, {
+              size: 13,
+              color: isSel ? InkText.cinnabar : '#1f1b16',
               bold: true,
               originX: 0,
               originY: 0.5
             })
           )
-          const af0 = fd.gem.affixes?.[0] ? formatCleanAffix(fd.gem.affixes[0]) : ''
-          const af1 = fd.gem.affixes?.[1] ? formatCleanAffix(fd.gem.affixes[1]) : ''
           dynamicGroup.add(
-            inkText(scene, fx + 42, fy + 38, af0, { size: 12, color: '#d6cab4', originX: 0, originY: 0.5 })
-          )
-          if (af1) {
-            dynamicGroup.add(
-              inkText(scene, fx + 42, fy + 55, af1, { size: 12, color: '#d6cab4', originX: 0, originY: 0.5 })
-            )
-          }
-          if (activeGrp.gems.length > 3) {
-            const hit = scene.add
-              .zone(fx + Math.round(fodW / 2), fy + 35, fodW, 70)
-              .setInteractive({ useHandCursor: true })
-            hit.on('pointerdown', () => {
-              const otherIdx = fd.idx === 0 ? 1 : 0
-              const locked = new Set([mainGem.id, selectedFodderIds[otherIdx]])
-              const pool = activeGrp.gems.filter((g) => !locked.has(g.id))
-              if (pool.length > 1) {
-                const curPos = pool.findIndex((g) => g.id === selectedFodderIds[fd.idx])
-                selectedFodderIds[fd.idx] = pool[(curPos + 1) % pool.length].id
-                lockedAffixIndices = [0, 1]
-                SoundFX.bowSnap(0.18)
-                renderModal()
-              }
-            })
-            dynamicGroup.add(hit)
-          }
-        } else {
-          dynamicGroup.add(
-            inkText(scene, fx + Math.round(fodW / 2), fy + 35, `缺 ${fd.label}`, {
+            inkText(scene, gx + 48, gy + 40, `Lv.${grp.level} → Lv.${grp.level + 1} · 存 ${grp.gems.length} 颗`, {
               size: 12,
-              color: '#8a7d68',
-              bold: true,
-              originX: 0.5,
+              color: canS ? '#2c5929' : '#484236',
+              bold: canS,
+              originX: 0,
               originY: 0.5
             })
           )
-        }
-      })
 
-      // 右侧高阶灵石实时产出圆盘
-      const outIconKey = `gem_icon_${activeGrp.wuXing}_${nextLv}`
-      if (scene.textures.exists(outIconKey)) {
-        dynamicGroup.add(scene.add.image(outCenterX, altarY + 62, outIconKey).setScale(0.84))
-      }
-      dynamicGroup.add(
-        inkText(scene, outCenterX, altarY + 105, `Lv.${nextLv} ${nextGemName}`, {
-          size: 14,
-          variant: 'calligraphy',
-          color: nextLv === 5 ? '#f5dfa2' : '#fbf7ee',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
+          if (canS) {
+            const tagG = scene.add.graphics()
+            tagG.fillStyle(isSel ? InkColor.cinnabar : 0x3b6b38, 0.95)
+            tagG.fillRoundedRect(gx + gw - 42, gy + 19, 34, 20, 4)
+            dynamicGroup.add(tagG)
+            dynamicGroup.add(
+              inkText(scene, gx + gw - 25, gy + 29, '可升', {
+                size: 12,
+                color: '#fbf7ee',
+                bold: true,
+                originX: 0.5,
+                originY: 0.5
+              })
+            )
+          } else {
+            dynamicGroup.add(
+              inkText(scene, gx + gw - 10, gy + 29, `${grp.gems.length}/3`, {
+                size: 12,
+                color: '#484236',
+                bold: true,
+                originX: 1,
+                originY: 0.5
+              })
+            )
+          }
+
+          const hit = scene.add
+            .zone(gx + Math.round(gw / 2), gy + Math.round(gRowH / 2), gw, gRowH)
+            .setInteractive({ useHandCursor: true })
+          hit.on('pointerover', () => {
+            if (!isSel) drawGroupCard(true)
+          })
+          hit.on('pointerout', () => {
+            if (!isSel) drawGroupCard(false)
+          })
+          hit.on('pointerup', () => {
+            SoundFX.tick(0.2)
+            selectedGroupKey = grp.key
+            selectedMainGemId = null
+            selectedFodderIds = []
+            lockedAffixIndices = [0, 1]
+            renderModal()
+          })
+          dynamicGroup.add(hit)
         })
-      )
 
-      const chosenPreviewLines = lockedAffixIndices
-        .map((i) => candidates[i])
-        .filter(Boolean)
-        .map((c) => `${GEM_STAT_LABELS[c.stat]} +${(c.expectedVal * 100).toFixed(1)}%`)
-
-      dynamicGroup.add(
-        inkText(scene, outCenterX, altarY + 132, chosenPreviewLines[0] || '请锁定 2 条词条', {
-          size: 12,
-          color: '#a8e6a3',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
-      if (chosenPreviewLines[1]) {
+        // 左栏底部分页栏
+        const pBarY = topY + bodyH - 22
         dynamicGroup.add(
-          inkText(scene, outCenterX, altarY + 152, chosenPreviewLines[1], {
+          inkText(
+            scene,
+            leftX + Math.round(leftW / 2),
+            pBarY,
+            `共 ${groups.length} 组 · 第 ${groupPage + 1}/${totalPages} 页`,
+            { size: 12, color: '#484236', bold: true, originX: 0.5, originY: 0.5 }
+          )
+        )
+        if (totalPages > 1) {
+          if (groupPage > 0) {
+            dynamicGroup.add(
+              createInkButton(scene, leftX + 34, pBarY, 48, 22, '‹ 上页', {
+                fill: 0xf1ece0,
+                hoverFill: 0xfcf9f2,
+                textColor: '#1f1b16',
+                fontSize: 12,
+                stroke: InkColor.inkFaint,
+                onClick: () => {
+                  groupPage--
+                  renderModal()
+                }
+              })
+            )
+          }
+          if (groupPage < totalPages - 1) {
+            dynamicGroup.add(
+              createInkButton(scene, leftX + leftW - 34, pBarY, 48, 22, '下页 ›', {
+                fill: 0xf1ece0,
+                hoverFill: 0xfcf9f2,
+                textColor: '#1f1b16',
+                fontSize: 12,
+                stroke: InkColor.inkFaint,
+                onClick: () => {
+                  groupPage++
+                  renderModal()
+                }
+              })
+            )
+          }
+        }
+
+        // ===== 右栏：三才合炼祭坛 + 原位六选二词条锁台（x = 320, w = 598, h = 462） =====
+        const rx = 320
+        const rw = 598
+        const pal = WUXING_PALETTE[activeGrp.wuXing]
+        const canSynth = activeGrp.gems.length >= 3
+        const nextLv = Math.min(5, activeGrp.level + 1)
+        const nextGemName = getGemName({ id: '', wuXing: activeGrp.wuXing, level: nextLv })
+
+        const fodder1 = activeGrp.gems.find((g) => g.id === selectedFodderIds[0]) || null
+        const fodder2 = activeGrp.gems.find((g) => g.id === selectedFodderIds[1]) || null
+        const toConsume = [mainGem, ...(fodder1 ? [fodder1] : []), ...(fodder2 ? [fodder2] : [])]
+
+        // 汇总三石 6 条候选词条（默认锁定主石的 0, 1 两条）
+        const candidates: Array<{
+          gemRole: string
+          isMain: boolean
+          affix: GemAffix
+          stat: GemStatType
+          percentile: number
+          expectedVal: number
+        }> = []
+        toConsume.forEach((g, idx) => {
+          ;(g.affixes || []).forEach((af) => {
+            const pct = getAffixPercentile(af)
+            const rNext = GEM_STAT_RANGES[af.stat][nextLv]
+            candidates.push({
+              gemRole: idx === 0 ? '主石' : `副石${idx}`,
+              isMain: idx === 0,
+              affix: af,
+              stat: af.stat,
+              percentile: pct,
+              expectedVal: rNext.min + (rNext.max - rNext.min) * pct
+            })
+          })
+        })
+
+        lockedAffixIndices = lockedAffixIndices.filter((i) => i >= 0 && i < candidates.length)
+        if (lockedAffixIndices.length < Math.min(2, candidates.length)) {
+          lockedAffixIndices = candidates.length >= 2 ? [0, 1] : candidates.length === 1 ? [0] : []
+        }
+
+        // --- 右栏上：深宣三才合炼祭坛（y = 88, h = 188） ---
+        const altarY = topY
+        const altarH = 188
+        const altarG = scene.add.graphics()
+        altarG.fillStyle(0x181410, 0.98)
+        altarG.fillRoundedRect(rx, altarY, rw, altarH, 6)
+        altarG.lineStyle(1.4, pal.border, 0.82)
+        altarG.strokeRoundedRect(rx, altarY, rw, altarH, 6)
+        altarG.fillStyle(pal.color, 0.94)
+        altarG.fillRoundedRect(rx, altarY, rw, 3.5, { tl: 6, tr: 6, bl: 0, br: 0 })
+
+        // 汇聚金线：左三石 → 右产出圆盘
+        const convJoinX = rx + 370
+        const outBoxX = rx + 402
+        const outBoxW = 182
+        const outCenterX = Math.round(outBoxX + outBoxW / 2)
+        const outCenterY = altarY + 95
+        altarG.lineStyle(1.8, canSynth ? 0xd4af37 : 0x6b604f, canSynth ? 0.85 : 0.45)
+        altarG.lineBetween(rx + 346, altarY + 66, convJoinX, outCenterY)
+        altarG.lineBetween(rx + 346, altarY + 132, convJoinX, outCenterY)
+        altarG.lineStyle(2.4, canSynth ? InkColor.cinnabar : 0x6b604f, canSynth ? 0.95 : 0.45)
+        altarG.lineBetween(convJoinX, outCenterY, outBoxX, outCenterY)
+        altarG.fillStyle(canSynth ? 0xe8c468 : 0x6b604f, 0.95)
+        altarG.fillCircle(convJoinX, outCenterY, 5)
+
+        // 右侧产出圆盘光环
+        altarG.fillStyle(pal.color, 0.16)
+        altarG.fillRoundedRect(outBoxX, altarY + 15, outBoxW, 158, 6)
+        altarG.lineStyle(1.4, nextLv === 5 ? 0xd4af37 : pal.glow, 0.88)
+        altarG.strokeRoundedRect(outBoxX, altarY + 15, outBoxW, 158, 6)
+        altarG.lineStyle(1, 0xe8c468, 0.4)
+        altarG.strokeCircle(outCenterX, altarY + 61, 30)
+        dynamicGroup.add(altarG)
+
+        // 祭坛左上标题 + 快捷工具钮
+        dynamicGroup.add(
+          inkText(scene, rx + 14, altarY + 19, `◆ 三才聚鼎 · ${pal.char}系 Lv.${activeGrp.level} → Lv.${nextLv}`, {
+            size: 13,
+            color: '#f5dfa2',
+            bold: true,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        if (canSynth) {
+          dynamicGroup.add(
+            createInkButton(scene, rx + 342, altarY + 19, 96, 22, '优选低品副石', {
+              fill: 0x2c241c,
+              hoverFill: 0x3b3024,
+              textColor: '#f5dfa2',
+              fontSize: 12,
+              stroke: 0xa0782f,
+              onClick: () => {
+                selectedFodderIds = autoFillLowPercentileFodder(mainGem, activeGrp.gems)
+                lockedAffixIndices = [0, 1]
+                SoundFX.tick(0.22)
+                host.showMessage('已优选 2 颗最低分位闲置副石')
+                renderModal()
+              }
+            })
+          )
+        }
+
+        // 主石槽（宽条 x = rx+14, y = altarY+37, w = 332, h = 58）
+        const mainPct = Math.round(getGemAveragePercentile(mainGem) * 100)
+        const mainSocketed = host.equipmentManager.isGemSocketedAnywhere(mainGem.id)
+        const mainG = scene.add.graphics()
+        mainG.fillStyle(0x2b201b, 0.98)
+        mainG.fillRoundedRect(rx + 14, altarY + 37, 332, 58, 5)
+        mainG.lineStyle(1.6, InkColor.cinnabar, 0.95)
+        mainG.strokeRoundedRect(rx + 14, altarY + 37, 332, 58, 5)
+        dynamicGroup.add(mainG)
+
+        const mainIcon = `gem_icon_${mainGem.wuXing}_${mainGem.level}`
+        if (scene.textures.exists(mainIcon)) {
+          dynamicGroup.add(scene.add.image(rx + 40, altarY + 66, mainIcon).setScale(0.6))
+        }
+        dynamicGroup.add(
+          inkText(
+            scene,
+            rx + 66,
+            altarY + 53,
+            mainSocketed ? `★ 主石 · ${mainPct}% · 已嵌(自动回嵌)` : `★ 主石 · 品相 ${mainPct}%`,
+            {
+              size: 12,
+              color: '#f5dfa2',
+              bold: true,
+              originX: 0,
+              originY: 0.5
+            }
+          )
+        )
+        dynamicGroup.add(
+          inkText(
+            scene,
+            rx + 66,
+            altarY + 75,
+            (mainGem.affixes || []).map((a) => formatCleanAffix(a)).join('  ·  '),
+            { size: 12, color: '#fbf7ee', bold: true, originX: 0, originY: 0.5 }
+          )
+        )
+        if (activeGrp.gems.length > 1) {
+          dynamicGroup.add(
+            createInkButton(scene, rx + 304, altarY + 53, 72, 22, '换主石 ↻', {
+              fill: 0x3b2c22,
+              hoverFill: 0x4f3b2e,
+              textColor: '#fbf7ee',
+              fontSize: 12,
+              stroke: 0xa0782f,
+              onClick: () => {
+                const curIdx = activeGrp.gems.findIndex((g) => g.id === mainGem.id)
+                const nextGem = activeGrp.gems[(curIdx + 1) % activeGrp.gems.length]
+                selectedMainGemId = nextGem.id
+                selectedFodderIds =
+                  activeGrp.gems.length >= 3
+                    ? autoFillLowPercentileFodder(nextGem, activeGrp.gems)
+                    : []
+                lockedAffixIndices = [0, 1]
+                SoundFX.tick(0.2)
+                renderModal()
+              }
+            })
+          )
+        }
+
+        // 两枚副石槽并排（y = altarY + 103, h = 70, w = 162 × 2）
+        const fodW = 162
+        const canSwapFodder = activeGrp.gems.length > 3
+        ;[
+          { gem: fodder1, idx: 0, label: '副石 1' },
+          { gem: fodder2, idx: 1, label: '副石 2' }
+        ].forEach((fd, i) => {
+          const fx = rx + 14 + i * (fodW + 8)
+          const fy = altarY + 103
+          const fg = scene.add.graphics()
+          const drawFodder = (hovered: boolean) => {
+            fg.clear()
+            fg.fillStyle(fd.gem ? (hovered ? 0x342a20 : 0x241f1a) : 0x1e1a16, 0.96)
+            fg.fillRoundedRect(fx, fy, fodW, 70, 5)
+            fg.lineStyle(
+              hovered ? 1.5 : 1.1,
+              hovered ? 0xe8c468 : fd.gem ? pal.border : 0x5c5244,
+              hovered ? 0.95 : 0.75
+            )
+            fg.strokeRoundedRect(fx, fy, fodW, 70, 5)
+          }
+          drawFodder(false)
+          dynamicGroup.add(fg)
+
+          if (fd.gem) {
+            const pct = Math.round(getGemAveragePercentile(fd.gem) * 100)
+            const ik = `gem_icon_${fd.gem.wuXing}_${fd.gem.level}`
+            if (scene.textures.exists(ik)) {
+              dynamicGroup.add(scene.add.image(fx + 22, fy + 36, ik).setScale(0.48))
+            }
+            dynamicGroup.add(
+              inkText(scene, fx + 42, fy + 18, `${fd.label} · ${pct}%`, {
+                size: 12,
+                color: '#e8d5a8',
+                bold: true,
+                originX: 0,
+                originY: 0.5
+              })
+            )
+            if (canSwapFodder) {
+              dynamicGroup.add(
+                inkText(scene, fx + fodW - 8, fy + 18, '↻', {
+                  size: 12,
+                  color: '#f5dfa2',
+                  bold: true,
+                  originX: 1,
+                  originY: 0.5
+                })
+              )
+            }
+            const af0 = fd.gem.affixes?.[0] ? formatCleanAffix(fd.gem.affixes[0]) : ''
+            const af1 = fd.gem.affixes?.[1] ? formatCleanAffix(fd.gem.affixes[1]) : ''
+            dynamicGroup.add(
+              inkText(scene, fx + 42, fy + 38, af0, { size: 12, color: '#d6cab4', originX: 0, originY: 0.5 })
+            )
+            if (af1) {
+              dynamicGroup.add(
+                inkText(scene, fx + 42, fy + 55, af1, { size: 12, color: '#d6cab4', originX: 0, originY: 0.5 })
+              )
+            }
+            if (canSwapFodder) {
+              const hit = scene.add
+                .zone(fx + Math.round(fodW / 2), fy + 35, fodW, 70)
+                .setInteractive({ useHandCursor: true })
+              hit.on('pointerover', () => drawFodder(true))
+              hit.on('pointerout', () => drawFodder(false))
+              hit.on('pointerup', () => {
+                const otherIdx = fd.idx === 0 ? 1 : 0
+                const locked = new Set([mainGem.id, selectedFodderIds[otherIdx]])
+                const pool = activeGrp.gems.filter((g) => !locked.has(g.id))
+                if (pool.length > 1) {
+                  const curPos = pool.findIndex((g) => g.id === selectedFodderIds[fd.idx])
+                  selectedFodderIds[fd.idx] = pool[(curPos + 1) % pool.length].id
+                  lockedAffixIndices = [0, 1]
+                  SoundFX.tick(0.2)
+                  renderModal()
+                }
+              })
+              dynamicGroup.add(hit)
+            }
+          } else {
+            dynamicGroup.add(
+              inkText(scene, fx + Math.round(fodW / 2), fy + 35, `缺 ${fd.label}`, {
+                size: 12,
+                color: '#8a7d68',
+                bold: true,
+                originX: 0.5,
+                originY: 0.5
+              })
+            )
+          }
+        })
+
+        // 右侧高阶灵石实时产出圆盘
+        const outIconKey = `gem_icon_${activeGrp.wuXing}_${nextLv}`
+        if (scene.textures.exists(outIconKey)) {
+          dynamicGroup.add(scene.add.image(outCenterX, altarY + 61, outIconKey).setScale(0.84))
+        }
+        dynamicGroup.add(
+          inkText(scene, outCenterX, altarY + 104, `Lv.${nextLv} ${nextGemName}`, {
+            size: 14,
+            variant: 'calligraphy',
+            color: nextLv === 5 ? '#f5dfa2' : '#fbf7ee',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+
+        const chosenPreviewLines = lockedAffixIndices
+          .map((i) => candidates[i])
+          .filter(Boolean)
+          .map((c) => `${GEM_STAT_LABELS[c.stat]} +${(c.expectedVal * 100).toFixed(1)}%`)
+
+        dynamicGroup.add(
+          inkText(scene, outCenterX, altarY + 131, chosenPreviewLines[0] || '请锁定 2 条词条', {
             size: 12,
             color: '#a8e6a3',
             bold: true,
@@ -1362,220 +1667,297 @@ export function showGemSynthesisPanel(
             originY: 0.5
           })
         )
-      }
+        if (chosenPreviewLines[1]) {
+          dynamicGroup.add(
+            inkText(scene, outCenterX, altarY + 151, chosenPreviewLines[1], {
+              size: 12,
+              color: '#a8e6a3',
+              bold: true,
+              originX: 0.5,
+              originY: 0.5
+            })
+          )
+        }
 
-      // --- 右栏中：原位【六选二词条直锁台】（y = 254, h = 198） ---
-      const pickY = altarY + altarH + 10
-      const pickH = 198
-      const pickG = scene.add.graphics()
-      pickG.fillStyle(0xfcf9f2, 0.98)
-      pickG.fillRoundedRect(rx, pickY, rw, pickH, 6)
-      pickG.lineStyle(1.1, InkColor.inkFaint, 0.48)
-      pickG.strokeRoundedRect(rx, pickY, rw, pickH, 6)
-      dynamicGroup.add(pickG)
+        // --- 右栏中：原位【六选二词条直锁台】（y = 284, h = 198） ---
+        const pickY = altarY + altarH + 8
+        const pickH = 198
+        const pickG = scene.add.graphics()
+        pickG.fillStyle(0xfcf9f2, 0.98)
+        pickG.fillRoundedRect(rx, pickY, rw, pickH, 6)
+        pickG.lineStyle(1.1, InkColor.inkFaint, 0.48)
+        pickG.strokeRoundedRect(rx, pickY, rw, pickH, 6)
+        dynamicGroup.add(pickG)
 
-      dynamicGroup.add(
-        inkText(scene, rx + 14, pickY + 19, '◆ 跨石词条继承台（默认锁主石双词条 · 点选任意 2 条实时切换）', {
-          size: 12,
-          color: '#1f1b16',
-          bold: true,
-          originX: 0,
-          originY: 0.5
-        })
-      )
-      dynamicGroup.add(
-        inkText(scene, rx + rw - 14, pickY + 19, `已锁 ${lockedAffixIndices.length}/2`, {
-          size: 12,
-          color: lockedAffixIndices.length === 2 ? '#2c5929' : InkText.cinnabar,
-          bold: true,
-          originX: 1,
-          originY: 0.5
-        })
-      )
-
-      const cColW = 272
-      const cRowH = 44
-      const cGapX = 12
-      const cGapY = 7
-      const cStartX = rx + 13
-      const cStartY = pickY + 36
-
-      candidates.slice(0, 6).forEach((cand, idx) => {
-        const col = idx % 2
-        const row = Math.floor(idx / 2)
-        const cx = cStartX + col * (cColW + cGapX)
-        const cy = cStartY + row * (cRowH + cGapY)
-        const isLocked = lockedAffixIndices.includes(idx)
-
-        const cg = scene.add.graphics()
-        cg.fillStyle(isLocked ? 0xfffaf2 : 0xf6f2e8, 0.98)
-        cg.fillRoundedRect(cx, cy, cColW, cRowH, 5)
-        cg.lineStyle(isLocked ? 1.5 : 1, isLocked ? InkColor.cinnabar : InkColor.inkFaint, isLocked ? 0.94 : 0.36)
-        cg.strokeRoundedRect(cx, cy, cColW, cRowH, 5)
-        cg.fillStyle(isLocked ? InkColor.cinnabar : cand.isMain ? 0xa0782f : pal.color, isLocked ? 0.96 : 0.55)
-        cg.fillRoundedRect(cx, cy, 3.5, cRowH, { tl: 5, bl: 5, tr: 0, br: 0 })
-        dynamicGroup.add(cg)
-
-        const roleG = scene.add.graphics()
-        roleG.fillStyle(cand.isMain ? 0xf6ece8 : 0xeee8da, 0.96)
-        roleG.fillRoundedRect(cx + 10, cy + 12, 36, 20, 3)
-        dynamicGroup.add(roleG)
         dynamicGroup.add(
-          inkText(scene, cx + 28, cy + 22, cand.gemRole, {
+          inkText(scene, rx + 14, pickY + 19, '◆ 跨石词条继承台（点选任意 2 条实时锁入产出）', {
             size: 12,
-            color: cand.isMain ? InkText.cinnabar : '#484236',
+            color: '#1f1b16',
             bold: true,
-            originX: 0.5,
+            originX: 0,
+            originY: 0.5
+          })
+        )
+        if (candidates.length >= 2) {
+          dynamicGroup.add(
+            createInkButton(scene, rx + rw - 114, pickY + 19, 92, 20, '优选最高2条', {
+              fill: 0xf4ecd8,
+              hoverFill: 0xfffdf8,
+              textColor: '#78520e',
+              fontSize: 12,
+              stroke: 0xa0782f,
+              onClick: () => {
+                const topTwo = candidates
+                  .map((c, idx) => ({ idx, pct: c.percentile }))
+                  .sort((a, b) => b.pct - a.pct)
+                  .slice(0, 2)
+                  .map((x) => x.idx)
+                lockedAffixIndices = topTwo
+                SoundFX.tick(0.22)
+                renderModal()
+              }
+            })
+          )
+        }
+        dynamicGroup.add(
+          inkText(scene, rx + rw - 14, pickY + 19, `已锁 ${lockedAffixIndices.length}/2`, {
+            size: 12,
+            color: lockedAffixIndices.length === 2 ? '#2c5929' : InkText.cinnabar,
+            bold: true,
+            originX: 1,
             originY: 0.5
           })
         )
 
-        dynamicGroup.add(
-          inkText(
-            scene,
-            cx + 54,
-            cy + 22,
-            `${GEM_STAT_LABELS[cand.stat]} +${(cand.affix.value * 100).toFixed(1)}%`,
-            {
+        const cColW = 280
+        const cRowH = 44
+        const cGapX = 12
+        const cGapY = 7
+        const cStartX = rx + 13
+        const cStartY = pickY + 36
+
+        candidates.slice(0, 6).forEach((cand, idx) => {
+          const col = idx % 2
+          const row = Math.floor(idx / 2)
+          const cx = cStartX + col * (cColW + cGapX)
+          const cy = cStartY + row * (cRowH + cGapY)
+          const isLocked = lockedAffixIndices.includes(idx)
+
+          const cg = scene.add.graphics()
+          const drawCand = (hovered: boolean) => {
+            cg.clear()
+            cg.fillStyle(isLocked ? 0xfffaf2 : hovered ? 0xfffdf8 : 0xf6f2e8, 0.98)
+            cg.fillRoundedRect(cx, cy, cColW, cRowH, 5)
+            cg.lineStyle(
+              isLocked ? 1.5 : hovered ? 1.3 : 1,
+              isLocked ? InkColor.cinnabar : hovered ? pal.color : InkColor.inkFaint,
+              isLocked ? 0.94 : hovered ? 0.85 : 0.36
+            )
+            cg.strokeRoundedRect(cx, cy, cColW, cRowH, 5)
+            cg.fillStyle(isLocked ? InkColor.cinnabar : cand.isMain ? 0xa0782f : pal.color, isLocked ? 0.96 : 0.55)
+            cg.fillRoundedRect(cx, cy, 3.5, cRowH, { tl: 5, bl: 5, tr: 0, br: 0 })
+          }
+          drawCand(false)
+          dynamicGroup.add(cg)
+
+          const roleG = scene.add.graphics()
+          roleG.fillStyle(cand.isMain ? 0xf6ece8 : 0xeee8da, 0.96)
+          roleG.fillRoundedRect(cx + 10, cy + 12, 36, 20, 3)
+          dynamicGroup.add(roleG)
+          dynamicGroup.add(
+            inkText(scene, cx + 28, cy + 22, cand.gemRole, {
               size: 12,
-              color: isLocked ? InkText.cinnabar : '#1f1b16',
+              color: cand.isMain ? InkText.cinnabar : '#484236',
               bold: true,
-              originX: 0,
+              originX: 0.5,
               originY: 0.5
-            }
+            })
           )
-        )
-        dynamicGroup.add(
-          inkText(
-            scene,
-            cx + cColW - 10,
-            cy + 22,
-            `${isLocked ? '✓ ' : ''}→+${(cand.expectedVal * 100).toFixed(1)}%`,
-            {
-              size: 12,
-              color: isLocked ? '#2c5929' : '#484236',
-              bold: isLocked,
-              originX: 1,
-              originY: 0.5
-            }
-          )
-        )
 
-        const hit = scene.add
-          .zone(cx + Math.round(cColW / 2), cy + Math.round(cRowH / 2), cColW, cRowH)
-          .setInteractive({ useHandCursor: true })
-        hit.on('pointerdown', () => {
-          SoundFX.bowSnap(0.18)
-          if (isLocked) {
-            if (lockedAffixIndices.length > 1) {
-              lockedAffixIndices = lockedAffixIndices.filter((i) => i !== idx)
-            }
-          } else {
-            if (lockedAffixIndices.length >= 2) {
-              lockedAffixIndices = [lockedAffixIndices[1], idx]
+          dynamicGroup.add(
+            inkText(
+              scene,
+              cx + 52,
+              cy + 22,
+              `${GEM_STAT_LABELS[cand.stat]} +${(cand.affix.value * 100).toFixed(1)}%`,
+              {
+                size: 12,
+                color: isLocked ? InkText.cinnabar : '#1f1b16',
+                bold: true,
+                originX: 0,
+                originY: 0.5
+              }
+            )
+          )
+          dynamicGroup.add(
+            inkText(
+              scene,
+              cx + cColW - 10,
+              cy + 22,
+              `${isLocked ? '✓ 升' : '升'} +${(cand.expectedVal * 100).toFixed(1)}%`,
+              {
+                size: 12,
+                color: isLocked ? '#2c5929' : '#484236',
+                bold: isLocked,
+                originX: 1,
+                originY: 0.5
+              }
+            )
+          )
+
+          const hit = scene.add
+            .zone(cx + Math.round(cColW / 2), cy + Math.round(cRowH / 2), cColW, cRowH)
+            .setInteractive({ useHandCursor: true })
+          hit.on('pointerover', () => drawCand(true))
+          hit.on('pointerout', () => drawCand(false))
+          hit.on('pointerup', () => {
+            SoundFX.tick(0.2)
+            if (isLocked) {
+              if (lockedAffixIndices.length > 1) {
+                lockedAffixIndices = lockedAffixIndices.filter((i) => i !== idx)
+              }
             } else {
-              lockedAffixIndices.push(idx)
+              if (lockedAffixIndices.length >= 2) {
+                lockedAffixIndices = [lockedAffixIndices[1], idx]
+              } else {
+                lockedAffixIndices.push(idx)
+              }
             }
-          }
-          renderModal()
+            renderModal()
+          })
+          dynamicGroup.add(hit)
         })
-        dynamicGroup.add(hit)
-      })
 
-      // --- 右栏底部合炼行动条（y = 466..520, centerY = 493） ---
-      const actY = topY + bodyH - 22
-      const readyToCraft = canSynth && lockedAffixIndices.length === 2
-      const mainBtnW = lastCraftedGem ? 380 : rw
-      const mainBtnCx = lastCraftedGem ? rx + Math.round(mainBtnW / 2) : Math.round(rx + rw / 2)
-
-      dynamicGroup.add(
-        createInkButton(
-          scene,
-          mainBtnCx,
-          actY,
-          mainBtnW,
-          38,
-          readyToCraft
-            ? `◆ 三才合炼 · 铸成 Lv.${nextLv} ${nextGemName} ◆`
-            : !canSynth
-              ? `尚缺 ${3 - activeGrp.gems.length} 颗同系同级灵石（当前 ${activeGrp.gems.length}/3）`
-              : '请先点选锁定 2 条继承词条',
-          {
-            fill: readyToCraft ? InkColor.cinnabar : 0xf1ece0,
-            hoverFill: readyToCraft ? 0xb2362e : 0xe8e0ce,
-            textColor: readyToCraft ? '#fbf7ee' : '#484236',
-            fontSize: 13,
-            stroke: readyToCraft ? InkColor.cinnabar : InkColor.inkFaint,
-            onClick: () => {
-              if (!readyToCraft) {
-                host.showMessage(
-                  !canSynth
-                    ? `需满 3 颗同系同级灵石方可升阶（当前 ${activeGrp.gems.length}/3）`
-                    : '请锁定 2 条想要继承的词条'
-                )
-                return
-              }
-              const fodders =
-                selectedFodderIds.length === 2
-                  ? selectedFodderIds
-                  : autoFillLowPercentileFodder(mainGem, activeGrp.gems)
-              const chosenAffixes = lockedAffixIndices.map((i) => ({
-                stat: candidates[i].stat,
-                percentile: candidates[i].percentile
-              }))
-              const newGem = host.equipmentManager.synthesizeGems(
-                activeGrp.wuXing,
-                activeGrp.level,
-                mainGem.id,
-                chosenAffixes,
-                [mainGem.id, ...fodders]
-              )
-              if (newGem) {
-                SoundFX.stamp(0.45)
-                lastCraftedGem = newGem
-                selectedMainGemId = null
-                selectedFodderIds = []
-                lockedAffixIndices = [0, 1]
-                host.renderHeaderResources()
-                host.showMessage(`三才升阶成功！出炉 Lv.${newGem.level} ${getGemName(newGem)}`)
-                renderModal()
-                spawnFusionBurst(outCenterX, altarY + 62, pal.glow)
-              }
-            }
-          }
+        // --- 右栏底部合炼行动条（支持连合高阶直通车） ---
+        const actY = topY + bodyH - 22
+        const readyToCraft = canSynth && lockedAffixIndices.length === 2
+        const canChainNextTier = Boolean(
+          lastCraftedGem &&
+            lastCraftedGem.level < 5 &&
+            host.equipmentManager.canSynthesize(lastCraftedGem.wuXing, lastCraftedGem.level)
         )
-      )
+        const mainBtnW = lastCraftedGem ? 396 : rw
+        const mainBtnCx = lastCraftedGem ? rx + Math.round(mainBtnW / 2) : Math.round(rx + rw / 2)
 
-      if (lastCraftedGem) {
-        const craftedRef = lastCraftedGem
         dynamicGroup.add(
           createInkButton(
             scene,
-            rx + rw - 94,
+            mainBtnCx,
             actY,
-            188,
+            mainBtnW,
             38,
-            `检视新石 Lv.${craftedRef.level} ▸`,
+            readyToCraft
+              ? `◆ 三才合炼 · 铸成 Lv.${nextLv} ${nextGemName} ◆`
+              : !canSynth
+                ? `尚缺 ${3 - activeGrp.gems.length} 颗同系同级灵石（当前 ${activeGrp.gems.length}/3）`
+                : '请先点选锁定 2 条继承词条',
             {
-              fill: 0xeaf0e3,
-              hoverFill: 0xfcf9f2,
-              textColor: '#2c5929',
-              fontSize: 12,
-              stroke: 0x3b6b38,
+              fill: readyToCraft ? InkColor.cinnabar : 0xf1ece0,
+              hoverFill: readyToCraft ? 0xb2362e : 0xe8e0ce,
+              textColor: readyToCraft ? '#fbf7ee' : '#484236',
+              fontSize: 13,
+              stroke: readyToCraft ? InkColor.cinnabar : InkColor.inkFaint,
               onClick: () => {
-                SoundFX.bowSnap(0.22)
-                closeAll()
-                host.setCurrentTab('gem')
-                host.selectGem(craftedRef)
+                if (!readyToCraft) {
+                  host.showMessage(
+                    !canSynth
+                      ? `需满 3 颗同系同级灵石方可升阶（当前 ${activeGrp.gems.length}/3）`
+                      : '请锁定 2 条想要继承的词条'
+                  )
+                  return
+                }
+                const fodders =
+                  selectedFodderIds.length === 2
+                    ? selectedFodderIds
+                    : autoFillLowPercentileFodder(mainGem, activeGrp.gems)
+                const chosenAffixes = lockedAffixIndices.map((i) => ({
+                  stat: candidates[i].stat,
+                  percentile: candidates[i].percentile
+                }))
+                const newGem = host.equipmentManager.synthesizeGems(
+                  activeGrp.wuXing,
+                  activeGrp.level,
+                  mainGem.id,
+                  chosenAffixes,
+                  [mainGem.id, ...fodders]
+                )
+                if (newGem) {
+                  SoundFX.chime(0.42, 1.15)
+                  lastCraftedGem = newGem
+                  selectedMainGemId = null
+                  selectedFodderIds = []
+                  lockedAffixIndices = [0, 1]
+                  host.renderHeaderResources()
+                  host.showMessage(`三才升阶成功！出炉 Lv.${newGem.level} ${getGemName(newGem)}`)
+                  renderModal()
+                  spawnFusionBurst(outCenterX, altarY + 61, pal.glow)
+                }
               }
             }
           )
         )
+
+        if (lastCraftedGem) {
+          const craftedRef = lastCraftedGem
+          dynamicGroup.add(
+            createInkButton(
+              scene,
+              rx + rw - 96,
+              actY,
+              192,
+              38,
+              canChainNextTier
+                ? `继续合 Lv.${craftedRef.level}→${craftedRef.level + 1} ▸`
+                : `检视新石 Lv.${craftedRef.level} ▸`,
+              {
+                fill: canChainNextTier ? 0xf6ece8 : 0xeaf0e3,
+                hoverFill: 0xfcf9f2,
+                textColor: canChainNextTier ? InkText.cinnabar : '#2c5929',
+                fontSize: 12,
+                stroke: canChainNextTier ? InkColor.cinnabar : 0x3b6b38,
+                onClick: () => {
+                  if (canChainNextTier) {
+                    SoundFX.tick(0.22)
+                    selectedGroupKey = `${craftedRef.wuXing}_${craftedRef.level}`
+                    syncPageToSelected = true
+                    selectedMainGemId = craftedRef.id
+                    selectedFodderIds = []
+                    lockedAffixIndices = [0, 1]
+                    lastCraftedGem = null
+                    renderModal()
+                  } else {
+                    SoundFX.tick(0.22)
+                    closeAll()
+                    host.setCurrentTab('gem')
+                    host.selectGem(craftedRef)
+                  }
+                }
+              }
+            )
+          )
+        }
       }
     }
 
     dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2), dialogH - 22, 118, 28, '关闭升阶坊', {
+      inkText(
+        scene,
+        24,
+        dialogH - 20,
+        mode === 'synth'
+          ? '↑/↓ 切换灵石组 · Q/E 切灵石鉴 · Esc 关闭'
+          : '↑↓←→ 切换矩阵格 · Q/E 切三才升阶 · Esc 关闭',
+        {
+          size: 12,
+          color: '#484236',
+          bold: false,
+          originX: 0,
+          originY: 0.5
+        }
+      )
+    )
+    dynamicGroup.add(
+      createInkButton(scene, Math.round(dialogW / 2), dialogH - 20, 118, 28, '关闭炼石坊', {
         fill: 0xf1ece0,
         hoverFill: 0xfcf9f2,
         textColor: '#1f1b16',
@@ -1589,6 +1971,32 @@ export function showGemSynthesisPanel(
   renderModal()
 }
 
+/** 兼容入口：直接打开【三才炼石坊】的「三才合炼升阶」模式 */
+export function showGemSynthesisPanel(
+  scene: Phaser.Scene,
+  host: EquipmentWorkshopHost,
+  initialFilterWx: WuXing | 'all' = 'all'
+): void {
+  showGemWorkshopDialog(scene, host, {
+    initialMode: 'synth',
+    initialFilterWx
+  })
+}
+
+/** 兼容入口：直接打开【三才炼石坊】的「灵石鉴 · 5×5 矩阵」模式 */
+export function showGemCompendiumMatrixDialog(
+  scene: Phaser.Scene,
+  host: EquipmentWorkshopHost,
+  initialWuXing: WuXing = 'wood',
+  initialLevel: 1 | 2 | 3 | 4 | 5 = 5
+): void {
+  showGemWorkshopDialog(scene, host, {
+    initialMode: 'compendium',
+    initialWuXing,
+    initialLevel
+  })
+}
+
 /**
  * 【蒲元铸剑 · 熔炉双态锻造台】（V3 结构与交互级重塑）
  * - 模式 A（本命神兵定向锻造）：左栏五虎神兵锻谱 + 右栏深宣铸剑展台（神兵大图 + 圣兽暗纹 + 主材/玄铁双台 + 阶Ⅱ战法质变与圣兽大招预展 + 原位开炉锻造礼赞）
@@ -1596,24 +2004,44 @@ export function showGemSynthesisPanel(
  */
 export function showPuyuanForgeDialog(
   scene: Phaser.Scene,
-  host: EquipmentWorkshopHost
+  host: EquipmentWorkshopHost,
+  initialMode: 'forge' | 'smelt' = 'forge'
 ): void {
   const dialogW = 920
   const dialogH = 568
-  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
-    stroke: InkColor.ink,
-    strokeWidth: 2
-  })
-
+  let closed = false
+  let navKeyHandler: ((e: KeyboardEvent) => void) | undefined
   const activeTweens: Phaser.Tweens.Tween[] = []
   const clearTweens = () => {
     while (activeTweens.length > 0) activeTweens.pop()?.stop()
   }
-  const closeAll = () => {
+  const cleanupListeners = () => {
+    if (navKeyHandler && scene.input?.keyboard) {
+      scene.input.keyboard.off('keydown', navKeyHandler)
+      navKeyHandler = undefined
+    }
+  }
+
+  let closeAll = () => {}
+  const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
+    stroke: InkColor.ink,
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
+  })
+
+  closeAll = () => {
+    if (closed) return
+    closed = true
     clearTweens()
+    cleanupListeners()
     overlay.destroy()
     panel.destroy()
   }
+  overlay.once('destroy', cleanupListeners)
+  animateDialogEntrance(scene, panel)
 
   const rarityIronMap: Record<string, number> = {
     common: 15,
@@ -1629,10 +2057,36 @@ export function showPuyuanForgeDialog(
       host.equipmentManager.getDivineMaterialCount(r.materialId) >= 1
   )
 
-  let mode: 'forge' | 'smelt' = 'forge'
+  let mode: 'forge' | 'smelt' = initialMode
   let selectedArtifactId: string = initialForgeable?.artifactId || recipes[0]?.artifactId || 'artifact_qinglong'
   let smeltPage = 0
   let checkedWeaponIds: Set<string> | null = null
+
+  if (scene.input?.keyboard) {
+    navKeyHandler = (e: KeyboardEvent) => {
+      if (closed) return
+      if (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
+        e.preventDefault()
+        mode = mode === 'forge' ? 'smelt' : 'forge'
+        SoundFX.tick(0.22)
+        renderContent()
+        return
+      }
+      if (mode !== 'forge') return
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault()
+        const curIdx = Math.max(0, recipes.findIndex((r) => r.artifactId === selectedArtifactId))
+        const nextIdx =
+          e.key === 'ArrowUp'
+            ? (curIdx - 1 + recipes.length) % recipes.length
+            : (curIdx + 1) % recipes.length
+        selectedArtifactId = recipes[nextIdx].artifactId
+        SoundFX.tick(0.18)
+        renderContent()
+      }
+    }
+    scene.input.keyboard.on('keydown', navKeyHandler)
+  }
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
@@ -1677,13 +2131,15 @@ export function showPuyuanForgeDialog(
       checkedWeaponIds = new Set([...checkedWeaponIds].filter((id) => validIds.has(id)))
     }
 
+    const goldHeader = SaveManager.getInstance().getGold()
     renderWorkshopHeader(scene, dynamicGroup, dialogW, {
       sealChar: '炉',
       sealColor: InkColor.cinnabar,
       title: '蒲元铸剑 · 神兵熔炉',
       pills: [
         { text: `神材 ${ownedMatCount}/${recipes.length}`, fill: 0xf4ecd8, border: 0xa0782f, hex: '#78520e' },
-        { text: `百炼玄铁 ${ironCount}`, fill: 0xf6ece8, border: InkColor.cinnabar, hex: InkText.cinnabar }
+        { text: `百炼玄铁 ${ironCount}`, fill: 0xf6ece8, border: InkColor.cinnabar, hex: InkText.cinnabar },
+        { text: `军饷 ${goldHeader} 金`, fill: 0xefe9db, border: InkColor.inkFaint, hex: '#383228' }
       ],
       onClose: closeAll
     })
@@ -1761,22 +2217,26 @@ export function showPuyuanForgeDialog(
         const artCfg = artifacts.find((a) => a.id === r.artifactId)
 
         const cG = scene.add.graphics()
-        cG.fillStyle(isSel ? 0xfffaf2 : isOwned ? 0xf5f0e5 : 0xfcf9f2, 0.98)
-        cG.fillRoundedRect(leftX, ry, leftW, rowH, 6)
-        cG.lineStyle(
-          isSel ? 1.7 : 1,
-          isSel ? InkColor.cinnabar : canForge ? InkColor.cinnabar : pal.border,
-          isSel ? 0.96 : canForge ? 0.72 : 0.45
-        )
-        cG.strokeRoundedRect(leftX, ry, leftW, rowH, 6)
-        cG.fillStyle(isSel ? InkColor.cinnabar : pal.color, isOwned && !isSel ? 0.65 : 0.95)
-        cG.fillRoundedRect(leftX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+        const drawRecipeCard = (hovered: boolean) => {
+          cG.clear()
+          cG.fillStyle(isSel ? 0xfffaf2 : hovered ? 0xfffdf8 : isOwned ? 0xf5f0e5 : 0xfcf9f2, 0.98)
+          cG.fillRoundedRect(leftX, ry, leftW, rowH, 6)
+          cG.lineStyle(
+            isSel ? 1.7 : hovered ? 1.35 : 1,
+            isSel ? InkColor.cinnabar : hovered ? pal.color : canForge ? InkColor.cinnabar : pal.border,
+            isSel ? 0.96 : hovered ? 0.9 : canForge ? 0.72 : 0.45
+          )
+          cG.strokeRoundedRect(leftX, ry, leftW, rowH, 6)
+          cG.fillStyle(isSel ? InkColor.cinnabar : pal.color, isOwned && !isSel && !hovered ? 0.65 : 0.95)
+          cG.fillRoundedRect(leftX, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
 
-        // 左侧 46×46 神兵缩略框
-        cG.fillStyle(0x26211b, 0.94)
-        cG.fillRoundedRect(leftX + 12, ry + 16, 46, 46, 5)
-        cG.lineStyle(1, pal.border, 0.78)
-        cG.strokeRoundedRect(leftX + 12, ry + 16, 46, 46, 5)
+          // 左侧 46×46 神兵缩略框
+          cG.fillStyle(0x26211b, 0.94)
+          cG.fillRoundedRect(leftX + 12, ry + 16, 46, 46, 5)
+          cG.lineStyle(1, pal.border, 0.78)
+          cG.strokeRoundedRect(leftX + 12, ry + 16, 46, 46, 5)
+        }
+        drawRecipeCard(false)
         dynamicGroup.add(cG)
 
         if (artCfg?.image && scene.textures.exists(artCfg.image)) {
@@ -1821,8 +2281,14 @@ export function showPuyuanForgeDialog(
         const hit = scene.add
           .zone(leftX + Math.round(leftW / 2), ry + Math.round(rowH / 2), leftW, rowH)
           .setInteractive({ useHandCursor: true })
-        hit.on('pointerdown', () => {
-          SoundFX.bowSnap(0.18)
+        hit.on('pointerover', () => {
+          if (!isSel) drawRecipeCard(true)
+        })
+        hit.on('pointerout', () => {
+          if (!isSel) drawRecipeCard(false)
+        })
+        hit.on('pointerup', () => {
+          SoundFX.tick(0.2)
           selectedArtifactId = r.artifactId
           renderContent()
         })
@@ -1868,7 +2334,7 @@ export function showPuyuanForgeDialog(
           scene.add
             .image(rx + 84, bodyTop + 88, beastKey)
             .setDisplaySize(134, 134)
-            .setBlendMode(Phaser.BlendModes.SCREEN)
+            .setBlendMode('SCREEN')
             .setAlpha(0.36)
         )
       }
@@ -1912,61 +2378,65 @@ export function showPuyuanForgeDialog(
         )
       )
 
-      // 3 座锻材基座（宿命主材 ×3 + 百炼玄铁 ×60 + 军饷金币 ×800）
+      // 3 座锻材基座（双行分区布局：上排标题+实时存量/状态，下排需求全宽展示，彻底杜绝重叠与已铸误标 ✓）
       const pedW = 126
       const pedH = 68
       const pedY = bodyTop + 80
       ;[
         {
           title: '宿命主材',
-          val: r.materialName.slice(0, 5),
-          qty: `${matCount}/${matCost}`,
-          ok: isOwned || hasMat
+          val: r.materialName,
+          qty: isOwned ? `存 ${matCount}` : `${hasMat ? '✓ ' : ''}${matCount}/${matCost}`,
+          ok: hasMat,
+          neutral: isOwned
         },
         {
           title: '百炼玄铁',
-          val: `需 ${r.ironCost} 铁`,
-          qty: `存 ${ironCount}`,
-          ok: isOwned || hasIron
+          val: `需 ${r.ironCost} 玄铁`,
+          qty: isOwned ? `存 ${ironCount}` : `${hasIron ? '✓ ' : ''}存${ironCount}`,
+          ok: hasIron,
+          neutral: isOwned
         },
         {
           title: '铸剑工费',
           val: `需 ${r.goldCost} 金`,
-          qty: `存 ${curGold}`,
-          ok: isOwned || hasGold
+          qty: isOwned ? `存 ${curGold}` : `${hasGold ? '✓ ' : ''}存${curGold}`,
+          ok: hasGold,
+          neutral: isOwned
         }
       ].forEach((ped, idx) => {
         const px = infoL + idx * (pedW + 6)
         const pg = scene.add.graphics()
-        pg.fillStyle(ped.ok ? 0x1e2c1d : 0x2c201b, 0.96)
+        pg.fillStyle(ped.neutral ? 0x22201c : ped.ok ? 0x1e2c1d : 0x2c201b, 0.96)
         pg.fillRoundedRect(px, pedY, pedW, pedH, 5)
-        pg.lineStyle(1.1, ped.ok ? 0x5c9c58 : InkColor.cinnabar, 0.78)
+        pg.lineStyle(1.1, ped.neutral ? 0x7a705e : ped.ok ? 0x5c9c58 : InkColor.cinnabar, 0.78)
         pg.strokeRoundedRect(px, pedY, pedW, pedH, 5)
         dynamicGroup.add(pg)
 
         dynamicGroup.add(
-          inkText(scene, px + 10, pedY + 17, ped.title, {
+          inkText(scene, px + 9, pedY + 18, ped.title, {
             size: 12,
             color: '#c9bca4',
+            bold: false,
             originX: 0,
             originY: 0.5
           })
         )
         dynamicGroup.add(
-          inkText(scene, px + 10, pedY + 44, ped.val, {
-            size: 13,
-            color: '#fbf7ee',
-            bold: true,
-            originX: 0,
-            originY: 0.5
-          })
-        )
-        dynamicGroup.add(
-          inkText(scene, px + pedW - 10, pedY + 44, `${ped.ok ? '✓ ' : ''}${ped.qty}`, {
+          inkText(scene, px + pedW - 9, pedY + 18, ped.qty, {
             size: 12,
-            color: ped.ok ? '#a8e6a3' : '#f5a67a',
+            color: ped.neutral ? '#c9bca4' : ped.ok ? '#a8e6a3' : '#f5a67a',
             bold: true,
             originX: 1,
+            originY: 0.5
+          })
+        )
+        dynamicGroup.add(
+          inkText(scene, px + 9, pedY + 46, ped.val, {
+            size: 13,
+            color: ped.neutral ? '#e6dec9' : '#fbf7ee',
+            bold: true,
+            originX: 0,
             originY: 0.5
           })
         )
@@ -2034,16 +2504,11 @@ export function showPuyuanForgeDialog(
         })
       )
 
-      // 下半并列预展：2★同源满阶（精炼完整芯片，零中途截断） + 5★圣兽终极大招
+      // 下半并列预展：2★同源满阶（按完整分句提炼，零半截数值/零截字） + 5★圣兽终极大招
       const subW = Math.floor((rw - 42) / 2)
-      const sameLv5 = (resCfg?.sameLevelDescs?.[5] || resCfg?.sameEffectDesc || '')
-        .replace(/^Lv\.\d+\s*[^:：]+[:：]\s*/, '')
-        .replace(/\n/g, ' ')
-        .trim()
-      const sameChips = extractForgeChips(sameLv5)
-      const sameFirstClause = sameLv5.split(/[。！!]/)[0].split(/[，,]/).slice(0, 2).join('，')
-      const sameCleanSummary =
-        sameChips.length >= 2 ? sameChips.join('  ·  ') : sameFirstClause || sameLv5
+      const sameCleanSummary = formatForgeResonanceSummary(
+        resCfg?.sameLevelDescs?.[5] || resCfg?.sameEffectDesc || ''
+      )
       const ultTitle = (resCfg?.ultimateName || '五行圣兽法相').replace(/[《》]/g, '')
 
       ;[
@@ -2059,13 +2524,14 @@ export function showPuyuanForgeDialog(
         }
       ].forEach((blk, idx) => {
         const bx = rx + 16 + idx * (subW + 10)
-        const by = prevY + 124
+        const by = prevY + 122
+        const subH = 62
         const bg = scene.add.graphics()
         bg.fillStyle(0xf5f0e5, 0.96)
-        bg.fillRoundedRect(bx, by, subW, 56, 4)
+        bg.fillRoundedRect(bx, by, subW, subH, 4)
         dynamicGroup.add(bg)
         dynamicGroup.add(
-          inkText(scene, bx + 10, by + 15, blk.title, {
+          inkText(scene, bx + 10, by + 14, blk.title, {
             size: 12,
             color: blk.col,
             bold: true,
@@ -2073,15 +2539,18 @@ export function showPuyuanForgeDialog(
             originY: 0.5
           })
         )
-        dynamicGroup.add(
-          inkText(scene, bx + 10, by + 28, blk.body, {
-            size: 12,
-            color: '#383228',
-            wrapWidth: subW - 20,
-            originX: 0,
-            originY: 0
-          })
-        )
+        const bodyTxt = inkText(scene, bx + 10, by + 26, blk.body, {
+          size: 12,
+          color: '#383228',
+          wrapWidth: subW - 20,
+          lineSpacing: 1,
+          originX: 0,
+          originY: 0
+        })
+        if (bodyTxt.height > subH - 30) {
+          bodyTxt.setScale(Math.max(0.86, (subH - 30) / bodyTxt.height))
+        }
+        dynamicGroup.add(bodyTxt)
       })
 
       // 底部锻造主操作条（y = bodyTop + bodyH - 22）
@@ -2225,7 +2694,25 @@ export function showPuyuanForgeDialog(
         const currentPageSlice = idleWeapons.slice(smeltPage * pageSize, (smeltPage + 1) * pageSize)
 
         dynamicGroup.add(
-          createInkButton(scene, dialogW - 224, bodyTop + 24, 74, 22, '勾选本页', {
+          createInkButton(scene, dialogW - 304, bodyTop + 24, 78, 22, '仅选白/蓝', {
+            fill: 0xf4ecd8,
+            hoverFill: 0xfcf9f2,
+            textColor: '#78520e',
+            fontSize: 12,
+            stroke: 0xa0782f,
+            onClick: () => {
+              checkedWeaponIds = new Set(
+                idleWeapons
+                  .filter((w) => w.rarity === 'common' || w.rarity === 'rare')
+                  .map((w) => w.instanceId)
+              )
+              SoundFX.tick(0.2)
+              renderContent()
+            }
+          })
+        )
+        dynamicGroup.add(
+          createInkButton(scene, dialogW - 220, bodyTop + 24, 74, 22, '勾选本页', {
             fill: 0xf1ece0,
             hoverFill: 0xfcf9f2,
             textColor: '#1f1b16',
@@ -2233,13 +2720,13 @@ export function showPuyuanForgeDialog(
             stroke: InkColor.inkFaint,
             onClick: () => {
               currentPageSlice.forEach((w) => checkedWeaponIds!.add(w.instanceId))
-              SoundFX.bowSnap(0.18)
+              SoundFX.tick(0.2)
               renderContent()
             }
           })
         )
         dynamicGroup.add(
-          createInkButton(scene, dialogW - 144, bodyTop + 24, 74, 22, `全选(${idleWeapons.length})`, {
+          createInkButton(scene, dialogW - 140, bodyTop + 24, 74, 22, `全选(${idleWeapons.length})`, {
             fill: 0xf1ece0,
             hoverFill: 0xfcf9f2,
             textColor: InkText.cinnabar,
@@ -2247,13 +2734,13 @@ export function showPuyuanForgeDialog(
             stroke: InkColor.cinnabar,
             onClick: () => {
               checkedWeaponIds = new Set(idleWeapons.map((w) => w.instanceId))
-              SoundFX.bowSnap(0.18)
+              SoundFX.tick(0.2)
               renderContent()
             }
           })
         )
         dynamicGroup.add(
-          createInkButton(scene, dialogW - 70, bodyTop + 24, 62, 22, '清空', {
+          createInkButton(scene, dialogW - 68, bodyTop + 24, 58, 22, '清空', {
             fill: 0xf1ece0,
             hoverFill: 0xfcf9f2,
             textColor: '#484236',
@@ -2261,7 +2748,7 @@ export function showPuyuanForgeDialog(
             stroke: InkColor.inkFaint,
             onClick: () => {
               checkedWeaponIds = new Set()
-              SoundFX.bowSnap(0.18)
+              SoundFX.tick(0.2)
               renderContent()
             }
           })
@@ -2302,18 +2789,26 @@ export function showPuyuanForgeDialog(
           const rStyle = INK_RARITY[w.rarity as Rarity]
 
           const cg = scene.add.graphics()
-          cg.fillStyle(checked ? 0xfffaf2 : 0xf4efe4, 0.98)
-          cg.fillRoundedRect(cx, cy, colW, rowH, 5)
-          cg.lineStyle(checked ? 1.5 : 1, checked ? InkColor.cinnabar : InkColor.inkFaint, checked ? 0.92 : 0.4)
-          cg.strokeRoundedRect(cx, cy, colW, rowH, 5)
-          cg.fillStyle(rStyle.border, 0.94)
-          cg.fillRoundedRect(cx, cy, 4, rowH, { tl: 5, bl: 5, tr: 0, br: 0 })
+          const drawSmeltCard = (hovered: boolean) => {
+            cg.clear()
+            cg.fillStyle(checked ? (hovered ? 0xfffdf8 : 0xfffaf2) : hovered ? 0xfcf9f2 : 0xf4efe4, 0.98)
+            cg.fillRoundedRect(cx, cy, colW, rowH, 5)
+            cg.lineStyle(
+              checked ? 1.5 : hovered ? 1.3 : 1,
+              checked ? InkColor.cinnabar : hovered ? rStyle.border : InkColor.inkFaint,
+              checked ? 0.92 : hovered ? 0.85 : 0.4
+            )
+            cg.strokeRoundedRect(cx, cy, colW, rowH, 5)
+            cg.fillStyle(rStyle.border, 0.94)
+            cg.fillRoundedRect(cx, cy, 4, rowH, { tl: 5, bl: 5, tr: 0, br: 0 })
 
-          // 复选框
-          cg.fillStyle(checked ? InkColor.cinnabar : 0xfcf9f2, 1)
-          cg.fillRoundedRect(cx + 14, cy + 23, 22, 22, 4)
-          cg.lineStyle(1.2, checked ? InkColor.cinnabar : InkColor.inkFaint, 0.85)
-          cg.strokeRoundedRect(cx + 14, cy + 23, 22, 22, 4)
+            // 复选框
+            cg.fillStyle(checked ? InkColor.cinnabar : 0xfcf9f2, 1)
+            cg.fillRoundedRect(cx + 14, cy + 23, 22, 22, 4)
+            cg.lineStyle(1.2, checked || hovered ? InkColor.cinnabar : InkColor.inkFaint, 0.85)
+            cg.strokeRoundedRect(cx + 14, cy + 23, 22, 22, 4)
+          }
+          drawSmeltCard(false)
           dynamicGroup.add(cg)
 
           if (checked) {
@@ -2349,7 +2844,10 @@ export function showPuyuanForgeDialog(
           const parts: string[] = []
           if (detail?.bonuses) {
             if (detail.bonuses.attack) parts.push(`攻击+${detail.bonuses.attack}`)
-            if (detail.bonuses.attackSpeed) parts.push(`攻速+${detail.bonuses.attackSpeed.toFixed(1)}`)
+            if (detail.bonuses.attackSpeed) {
+              const spdPct = Math.round(detail.bonuses.attackSpeed * 100)
+              parts.push(`攻速+${spdPct}%`)
+            }
             if (detail.bonuses.attackRange) parts.push(`射程+${detail.bonuses.attackRange}`)
           }
           dynamicGroup.add(
@@ -2377,8 +2875,10 @@ export function showPuyuanForgeDialog(
           const hit = scene.add
             .zone(cx + Math.round(colW / 2), cy + Math.round(rowH / 2), colW, rowH)
             .setInteractive({ useHandCursor: true })
-          hit.on('pointerdown', () => {
-            SoundFX.bowSnap(0.18)
+          hit.on('pointerover', () => drawSmeltCard(true))
+          hit.on('pointerout', () => drawSmeltCard(false))
+          hit.on('pointerup', () => {
+            SoundFX.tick(0.18)
             if (checked) checkedWeaponIds!.delete(w.instanceId)
             else checkedWeaponIds!.add(w.instanceId)
             renderContent()
@@ -2479,7 +2979,7 @@ export function showPuyuanForgeDialog(
                   }
                 }
                 if (count > 0) {
-                  SoundFX.thud(0.45)
+                  SoundFX.chime(0.38, 1.05)
                   checkedWeaponIds = new Set()
                   host.renderHeaderResources()
                   host.showMessage(`熔炼 ${count} 件闲置兵械，提炼【百炼玄铁】+${gained}`)
@@ -2493,6 +2993,21 @@ export function showPuyuanForgeDialog(
       }
     }
 
+    dynamicGroup.add(
+      inkText(
+        scene,
+        24,
+        dialogH - 22,
+        mode === 'forge' ? '↑/↓ 切换神兵 · Q/E 切熔炼炉 · Esc 关闭' : 'Q/E 切神兵锻造 · Esc 关闭熔炉',
+        {
+          size: 12,
+          color: '#484236',
+          bold: false,
+          originX: 0,
+          originY: 0.5
+        }
+      )
+    )
     dynamicGroup.add(
       createInkButton(scene, Math.round(dialogW / 2), dialogH - 22, 118, 28, '关闭熔炉', {
         fill: 0xf1ece0,
@@ -2526,15 +3041,21 @@ export function showWorkshopGemSocketDialog(
 
   const dialogW = 580
   const dialogH = 516
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: pal.border,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
   })
 
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
@@ -2579,7 +3100,7 @@ export function showWorkshopGemSocketDialog(
       const tipG = scene.add.graphics()
       tipG.fillStyle(0xf6eed8, 0.96)
       tipG.fillRoundedRect(22, cursorY, dialogW - 44, tipH, 5)
-      tipG.lineStyle(1, 0xa0782f, 0.58)
+      tipG.lineStyle(1.1, 0xa0782f, 0.72)
       tipG.strokeRoundedRect(22, cursorY, dialogW - 44, tipH, 5)
       dynamicGroup.add(tipG)
 
@@ -2588,7 +3109,7 @@ export function showWorkshopGemSocketDialog(
           scene,
           34,
           cursorY + Math.round(tipH / 2),
-          `${ownerInfo.heroName}当前 ${ownerInfo.star}★（需 ${requiredStar}★ 激活槽位共鸣，可提前预嵌）`,
+          `${ownerInfo.heroName}当前 ${ownerInfo.star}★ · 需晋升至 ${requiredStar}★ 打通【${slotTitle}】`,
           { size: 12, color: '#78520e', bold: true, originX: 0, originY: 0.5 }
         )
       )
@@ -2596,9 +3117,9 @@ export function showWorkshopGemSocketDialog(
       if (ownerInfo.heroId) {
         dynamicGroup.add(
           createInkButton(scene, dialogW - 68, cursorY + Math.round(tipH / 2), 78, 24, '去升星 ▸', {
-            fill: 0xfcf9f2,
-            hoverFill: 0xf6ece8,
-            textColor: InkText.cinnabar,
+            fill: InkColor.cinnabar,
+            hoverFill: 0xb2362e,
+            textColor: '#fbf7ee',
             fontSize: 12,
             stroke: InkColor.cinnabar,
             onClick: () => {
@@ -2679,6 +3200,7 @@ export function showWorkshopGemSocketDialog(
 
       const rowH = 60
       const rowGap = 7
+      const curSocketedPct = currentSocketed ? Math.round(getGemAveragePercentile(currentSocketed) * 100) : 0
       slice.forEach((gem, idx) => {
         const ry = cursorY + idx * (rowH + rowGap)
         const isCurrent = currentSocketed?.id === gem.id
@@ -2687,13 +3209,32 @@ export function showWorkshopGemSocketDialog(
         const qBadge = getQualityBadge(avgPct)
 
         const rG = scene.add.graphics()
-        rG.fillStyle(isCurrent ? 0xfffaf2 : 0xfcf9f2, 0.98)
-        rG.fillRoundedRect(22, ry, dialogW - 44, rowH, 6)
-        rG.lineStyle(1.1, isCurrent ? InkColor.cinnabar : pal.border, isCurrent ? 0.92 : 0.55)
-        rG.strokeRoundedRect(22, ry, dialogW - 44, rowH, 6)
-        rG.fillStyle(isCurrent ? InkColor.cinnabar : pal.color, 0.92)
-        rG.fillRoundedRect(22, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+        const drawGemRow = (hovered: boolean) => {
+          rG.clear()
+          rG.fillStyle(isCurrent ? 0xfffaf2 : hovered ? 0xfffdf8 : 0xfcf9f2, 0.98)
+          rG.fillRoundedRect(22, ry, dialogW - 44, rowH, 6)
+          rG.lineStyle(
+            isCurrent || hovered ? 1.4 : 1.1,
+            isCurrent ? InkColor.cinnabar : hovered ? pal.color : pal.border,
+            isCurrent ? 0.92 : hovered ? 0.88 : 0.55
+          )
+          rG.strokeRoundedRect(22, ry, dialogW - 44, rowH, 6)
+          rG.fillStyle(isCurrent ? InkColor.cinnabar : pal.color, 0.92)
+          rG.fillRoundedRect(22, ry, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+        }
+        drawGemRow(false)
         dynamicGroup.add(rG)
+
+        const rowHover = scene.add
+          .zone(Math.round(dialogW / 2) - 48, ry + Math.round(rowH / 2), dialogW - 148, rowH)
+          .setInteractive()
+        rowHover.on('pointerover', () => {
+          if (!isCurrent) drawGemRow(true)
+        })
+        rowHover.on('pointerout', () => {
+          if (!isCurrent) drawGemRow(false)
+        })
+        dynamicGroup.add(rowHover)
 
         const iconKey = `gem_icon_${gem.wuXing}_${gem.level}`
         if (scene.textures.exists(iconKey)) {
@@ -2724,21 +3265,40 @@ export function showWorkshopGemSocketDialog(
         qG.fillRoundedRect(qx, ry + 10, qw, 18, 3)
         dynamicGroup.add([qG, qT])
 
-        if (isCurrent || loc) {
-          dynamicGroup.add(
-            inkText(
-              scene,
-              dialogW - 122,
-              ry + 19,
-              isCurrent ? '当前已嵌' : `已嵌《${loc!.artifactName}》`,
-              {
+        // 若当前槽位已有灵石，为其他候选灵石展示极简强弱对比标签
+        if (!isCurrent && currentSocketed) {
+          let cmpLabel = ''
+          let cmpCol = '#484236'
+          if (gem.level > currentSocketed.level) {
+            cmpLabel = `▲ 阶位 +${gem.level - currentSocketed.level}`
+            cmpCol = '#2c5929'
+          } else if (gem.level === currentSocketed.level && avgPct > curSocketedPct + 1) {
+            cmpLabel = `▲ 品相 +${avgPct - curSocketedPct}%`
+            cmpCol = '#2c5929'
+          } else if (loc) {
+            cmpLabel = `已嵌《${loc.artifactName}》`
+            cmpCol = '#484236'
+          }
+          if (cmpLabel) {
+            dynamicGroup.add(
+              inkText(scene, dialogW - 122, ry + 19, cmpLabel, {
                 size: 12,
-                color: isCurrent ? InkText.cinnabar : '#484236',
+                color: cmpCol,
                 bold: true,
                 originX: 1,
                 originY: 0.5
-              }
+              })
             )
+          }
+        } else if (!isCurrent && loc) {
+          dynamicGroup.add(
+            inkText(scene, dialogW - 122, ry + 19, `已嵌《${loc.artifactName}》`, {
+              size: 12,
+              color: '#484236',
+              bold: true,
+              originX: 1,
+              originY: 0.5
+            })
           )
         }
 
@@ -2752,14 +3312,31 @@ export function showWorkshopGemSocketDialog(
           })
         )
 
-        if (!isCurrent) {
+        if (isCurrent) {
+          const curTagG = scene.add.graphics()
+          curTagG.fillStyle(0xf6ece8, 0.98)
+          curTagG.fillRoundedRect(dialogW - 111, ry + Math.round(rowH / 2) - 13, 82, 26, 4)
+          curTagG.lineStyle(1, InkColor.cinnabar, 0.65)
+          curTagG.strokeRoundedRect(dialogW - 111, ry + Math.round(rowH / 2) - 13, 82, 26, 4)
+          dynamicGroup.add(curTagG)
           dynamicGroup.add(
-            createInkButton(scene, dialogW - 70, ry + Math.round(rowH / 2), 82, 28, loc ? '移嵌此槽' : '镶嵌', {
-              fill: InkColor.cinnabar,
-              hoverFill: 0xb53a32,
-              textColor: '#fbf7ee',
+            inkText(scene, dialogW - 70, ry + Math.round(rowH / 2), '✓ 当前已嵌', {
+              size: 12,
+              color: InkText.cinnabar,
+              bold: true,
+              originX: 0.5,
+              originY: 0.5
+            })
+          )
+        } else {
+          const btnLbl = starLocked ? `需 ${requiredStar}★` : loc ? '移嵌此槽' : '镶嵌'
+          dynamicGroup.add(
+            createInkButton(scene, dialogW - 70, ry + Math.round(rowH / 2), 82, 28, btnLbl, {
+              fill: starLocked ? 0xe8e2d4 : InkColor.cinnabar,
+              hoverFill: starLocked ? 0xdfd7c5 : 0xb53a32,
+              textColor: starLocked ? '#5a5244' : '#fbf7ee',
               fontSize: 12,
-              stroke: InkColor.cinnabar,
+              stroke: starLocked ? InkColor.inkFaint : InkColor.cinnabar,
               onClick: () => {
                 const detailArt = host.equipmentManager.getEquipmentDetail(artifact.instanceId) as any
                 const ownerHeroId =
@@ -2776,12 +3353,13 @@ export function showWorkshopGemSocketDialog(
                   heroStar
                 )
                 if (ok) {
-                  SoundFX.stamp(0.42)
+                  SoundFX.chime(0.38, 1.08)
                   host.showMessage(`已镶嵌 Lv.${gem.level} ${getGemName(gem)}`)
                   host.renderHeaderResources()
                   host.selectEquipment(artifact)
                   closeAll()
                 } else if (typeof heroStar === 'number') {
+                  SoundFX.thud(0.22)
                   const gate = EquipmentManager.canSocketSlotByStar(slotType, heroStar)
                   host.showMessage(gate.reason || '灵石镶嵌失败')
                 }
@@ -2891,17 +3469,42 @@ export function showQuartermasterDialog(
 ): void {
   const dialogW = 860
   const dialogH = 548
+  let closeAll = () => {}
   const { overlay, panel } = createInkDialog(scene, dialogW, dialogH, {
     stroke: 0x8f6b18,
-    strokeWidth: 2
+    strokeWidth: 2,
+    overlayAlpha: 0.46,
+    closeOnEsc: true,
+    closeOnBackdrop: true,
+    onClose: () => closeAll()
   })
-  const closeAll = () => {
+  closeAll = () => {
     overlay.destroy()
     panel.destroy()
   }
+  animateDialogEntrance(scene, panel)
 
   const dynamicGroup = scene.add.container(0, 0)
   panel.add(dynamicGroup)
+
+  const spawnPurchasePulse = (x: number, y: number, goldCost: number) => {
+    const floatTxt = inkText(scene, x, y - 16, `-${goldCost} 金`, {
+      size: 13,
+      color: InkText.cinnabar,
+      bold: true,
+      originX: 0.5,
+      originY: 0.5
+    })
+    panel.add(floatTxt)
+    scene.tweens.add({
+      targets: floatTxt,
+      y: y - 44,
+      alpha: 0,
+      duration: 620,
+      ease: 'Cubic.easeOut',
+      onComplete: () => floatTxt.destroy()
+    })
+  }
 
   const renderContent = () => {
     dynamicGroup.removeAll(true)
@@ -2925,8 +3528,8 @@ export function showQuartermasterDialog(
       inkText(
         scene,
         24,
-        74,
-        '◆ 每周一自动刷新限购 · 定向补齐三合一缺口灵石、玄铁、灵砂与虎将将魂（每把神兵铸造另需 800 金）',
+        66,
+        '◆ 每周一自动刷新限购 · 实显当前库藏与三合缺口，定向补齐灵石、玄铁、灵砂与虎将将魂',
         {
           size: 12,
           color: '#484236',
@@ -2939,10 +3542,10 @@ export function showQuartermasterDialog(
 
     const colW = 398
     const colGap = 16
-    const rowH = 92
+    const rowH = 94
     const rowGap = 10
     const startX = 24
-    const startY = 94
+    const startY = 86
 
     QUARTERMASTER_CATALOG.forEach((item, idx) => {
       const col = idx % 2
@@ -2952,37 +3555,92 @@ export function showQuartermasterDialog(
 
       const bought = saveMgr.getQuartermasterPurchased(item.id)
       const remaining = Math.max(0, item.weeklyLimit - bought)
-      const canBuy = remaining > 0 && gold >= item.goldCost
+      const affordable = gold >= item.goldCost
+      const canBuy = remaining > 0 && affordable
       const pal = item.wuXing ? WUXING_PALETTE[item.wuXing] : null
       const accent = pal ? pal.color : item.category === 'soul' ? InkColor.cinnabar : 0x8f6b18
 
+      // 实时库存策略洞察（买 1 颗刚好凑齐三合一时直接朱砂点亮！）
+      let stockNote = ''
+      let stockHighlight = false
+      if (item.category === 'gem' && item.wuXing) {
+        const lv = item.gemLevel || 2
+        const ownedCnt = host.equipmentManager.getGemCountByWuXingAndLevel(item.wuXing, lv)
+        if (ownedCnt % 3 === 2) {
+          stockNote = `库藏 ${ownedCnt} 颗 · 购1可三合!`
+          stockHighlight = true
+        } else {
+          stockNote = `库藏 Lv.${lv} ×${ownedCnt}`
+        }
+      } else if (item.ironAmount) {
+        stockNote = `当前存铁 ${iron} · 可洗 ${Math.floor(iron / 10)} 次`
+      } else if (item.dustAmount) {
+        stockNote = `当前存砂 ${dust} · 可淬 ${Math.floor(dust / 20)} 次`
+      } else if (item.category === 'soul') {
+        stockNote = '加速点亮将星命盘 · 2★/4★开槽'
+      }
+
       const cG = scene.add.graphics()
-      cG.fillStyle(remaining > 0 ? 0xfcf9f2 : 0xf1ece0, 0.98)
-      cG.fillRoundedRect(cx, cy, colW, rowH, 6)
-      cG.lineStyle(1.1, remaining > 0 ? accent : InkColor.inkFaint, remaining > 0 ? 0.62 : 0.4)
-      cG.strokeRoundedRect(cx, cy, colW, rowH, 6)
-      cG.fillStyle(accent, remaining > 0 ? 0.92 : 0.45)
-      cG.fillRoundedRect(cx, cy, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      const drawCard = (hovered: boolean) => {
+        cG.clear()
+        cG.fillStyle(
+          remaining > 0 ? (hovered ? 0xfffdf8 : 0xfcf9f2) : 0xf1ece0,
+          0.98
+        )
+        cG.fillRoundedRect(cx, cy, colW, rowH, 6)
+        cG.lineStyle(
+          hovered && canBuy ? 1.5 : 1.1,
+          stockHighlight && remaining > 0 ? InkColor.cinnabar : remaining > 0 ? accent : InkColor.inkFaint,
+          hovered && canBuy ? 0.92 : remaining > 0 ? 0.65 : 0.4
+        )
+        cG.strokeRoundedRect(cx, cy, colW, rowH, 6)
+        cG.fillStyle(accent, remaining > 0 ? 0.92 : 0.45)
+        cG.fillRoundedRect(cx, cy, 4, rowH, { tl: 6, bl: 6, tr: 0, br: 0 })
+      }
+      drawCard(false)
       dynamicGroup.add(cG)
 
-      const sealChar = pal ? pal.char : item.category === 'soul' ? '魂' : item.ironAmount ? '铁' : '砂'
-      const sG = scene.add.graphics()
-      sG.fillStyle(accent, 0.94)
-      sG.fillRoundedRect(cx + 14, cy + 16, 36, 36, 5)
-      dynamicGroup.add(sG)
-      dynamicGroup.add(
-        inkText(scene, cx + 32, cy + 34, sealChar, {
-          size: 17,
-          variant: 'calligraphy',
-          color: '#fbf7ee',
-          bold: true,
-          originX: 0.5,
-          originY: 0.5
-        })
-      )
+      if (canBuy) {
+        const hoverZone = scene.add
+          .zone(cx + Math.round((colW - 104) / 2), cy + Math.round(rowH / 2), colW - 104, rowH)
+          .setInteractive()
+        hoverZone.on('pointerover', () => drawCard(true))
+        hoverZone.on('pointerout', () => drawCard(false))
+        dynamicGroup.add(hoverZone)
+      }
+
+      // 灵石类展示真实实景灵石图标标本盒，其余资材展示古典朱砂/泥金方印
+      const gemIconKey = item.wuXing ? `gem_icon_${item.wuXing}_${item.gemLevel || 2}` : ''
+      if (item.category === 'gem' && gemIconKey && scene.textures.exists(gemIconKey)) {
+        const boxG = scene.add.graphics()
+        boxG.fillStyle(0x221d18, 0.94)
+        boxG.fillRoundedRect(cx + 12, cy + 16, 42, 42, 6)
+        boxG.lineStyle(1.1, pal ? pal.border : accent, 0.85)
+        boxG.strokeRoundedRect(cx + 12, cy + 16, 42, 42, 6)
+        dynamicGroup.add(boxG)
+        dynamicGroup.add(scene.add.image(cx + 33, cy + 37, gemIconKey).setScale(0.62))
+      } else {
+        const sealChar = pal ? pal.char : item.category === 'soul' ? '魂' : item.ironAmount ? '铁' : '砂'
+        const sG = scene.add.graphics()
+        sG.fillStyle(accent, 0.94)
+        sG.fillRoundedRect(cx + 14, cy + 16, 38, 38, 5)
+        sG.lineStyle(0.9, 0xf8f3e6, 0.58)
+        sG.strokeRoundedRect(cx + 16.5, cy + 18.5, 33, 33, 3)
+        dynamicGroup.add(sG)
+        dynamicGroup.add(
+          inkText(scene, cx + 33, cy + 35, sealChar, {
+            size: 17,
+            variant: 'calligraphy',
+            color: '#fbf7ee',
+            bold: true,
+            originX: 0.5,
+            originY: 0.5
+          })
+        )
+      }
 
       dynamicGroup.add(
-        inkText(scene, cx + 60, cy + 20, item.name, {
+        inkText(scene, cx + 62, cy + 19, item.name, {
           size: 13,
           color: '#1f1b16',
           bold: true,
@@ -2991,7 +3649,7 @@ export function showQuartermasterDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, cx + colW - 14, cy + 20, `本周余 ${remaining}/${item.weeklyLimit}`, {
+        inkText(scene, cx + colW - 14, cy + 19, `本周余 ${remaining}/${item.weeklyLimit}`, {
           size: 12,
           color: remaining > 0 ? '#2c5929' : '#484236',
           bold: true,
@@ -3000,39 +3658,63 @@ export function showQuartermasterDialog(
         })
       )
       dynamicGroup.add(
-        inkText(scene, cx + 60, cy + 36, item.desc, {
+        inkText(scene, cx + 62, cy + 34, item.desc, {
           size: 12,
           color: '#383228',
-          wrapWidth: colW - 166,
-          lineSpacing: 2,
+          wrapWidth: colW - 168,
+          lineSpacing: 1,
           originX: 0,
           originY: 0
         })
       )
 
+      // 底部实时库存决策胶囊
+      if (stockNote) {
+        const snTxt = inkText(scene, cx + 68, cy + rowH - 15, stockNote, {
+          size: 12,
+          color: stockHighlight ? InkText.cinnabar : '#484236',
+          bold: true,
+          originX: 0,
+          originY: 0.5
+        })
+        const snW = Math.round(snTxt.width + 12)
+        const snG = scene.add.graphics()
+        snG.fillStyle(stockHighlight ? 0xf6ece8 : 0xf1ece0, 0.96)
+        snG.fillRoundedRect(cx + 62, cy + rowH - 24, snW, 18, 3)
+        if (stockHighlight) {
+          snG.lineStyle(0.9, InkColor.cinnabar, 0.6)
+          snG.strokeRoundedRect(cx + 62, cy + rowH - 24, snW, 18, 3)
+        }
+        dynamicGroup.add([snG, snTxt])
+      }
+
+      const btnText =
+        remaining <= 0 ? '已售罄' : !affordable ? `缺${item.goldCost - gold}金` : `${item.goldCost} 金购`
       dynamicGroup.add(
         createInkButton(
           scene,
           cx + colW - 52,
           cy + rowH - 24,
-          86,
+          88,
           28,
-          remaining <= 0 ? '已售罄' : `${item.goldCost} 金购`,
+          btnText,
           {
             fill: canBuy ? InkColor.cinnabar : 0xe5dfd0,
-            hoverFill: canBuy ? 0xb53a32 : 0xe5dfd0,
-            textColor: canBuy ? '#fbf7ee' : '#484236',
+            hoverFill: canBuy ? 0xb53a32 : 0xdfd7c5,
+            textColor: canBuy ? '#fbf7ee' : '#5a5244',
             fontSize: 12,
             stroke: canBuy ? InkColor.cinnabar : InkColor.inkFaint,
+            disabled: remaining <= 0,
             onClick: () => {
               const res = ProgressionManager.purchaseQuartermasterItem(item.id, saveMgr)
               host.showMessage(res.message)
               if (res.success) {
-                SoundFX.stamp(0.35)
+                SoundFX.chime(0.36, 1.08)
                 host.renderHeaderResources()
                 renderContent()
+                spawnPurchasePulse(cx + colW - 52, cy + rowH - 24, item.goldCost)
               } else {
-                SoundFX.bowSnap(0.18)
+                SoundFX.thud(0.22)
               }
             }
           }
@@ -3041,7 +3723,16 @@ export function showQuartermasterDialog(
     })
 
     dynamicGroup.add(
-      createInkButton(scene, Math.round(dialogW / 2), dialogH - 26, 128, 30, '关闭军需坊', {
+      inkText(scene, 24, dialogH - 24, '每把神兵铸造另需 800 金 · Esc 关闭', {
+        size: 12,
+        color: '#484236',
+        bold: false,
+        originX: 0,
+        originY: 0.5
+      })
+    )
+    dynamicGroup.add(
+      createInkButton(scene, Math.round(dialogW / 2), dialogH - 24, 128, 30, '关闭军需坊', {
         fill: 0xf1ece0,
         hoverFill: 0xfcf9f2,
         textColor: '#1f1b16',
